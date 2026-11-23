@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#25493c" />
+    <meta name="description" content="A 3D life inside and beyond the office. Build a career, make something of your own, grow friendships, care for your home and follow the lives unfolding beside yours." />
+    <title>Office Hours — A 3D Life Simulator</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="Interactive 3D office. Click a destination to walk, or use WASD. Use the Places menu for keyboard navigation."></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <main id="app"></main>
+    <div id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+    <div id="modal-layer"></div>
+    <noscript><p class="no-script">Office Hours needs JavaScript to run its 3D world. Please enable JavaScript, then reload.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
