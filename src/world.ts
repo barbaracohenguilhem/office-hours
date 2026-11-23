@@ -4,6 +4,9 @@ import { SoftwareRenderer } from './software-renderer';
 import { createFloorProps, type FloorVisualState } from './floor-props';
 import type { FloorEngine } from './floor-engine';
 import { createNeighborhood } from './neighborhood';
+import { CAST, STORIES } from './shared-moments';
+import type { HomePose } from './home-scenes';
+import type { Person } from './personal-life';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -20,7 +23,7 @@ export const STATIONS: Station[] = [
 
 export type CameraMode = 'overhead' | 'follow';
 export type Department = 'studio' | 'operations' | 'terrace';
-export type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair';
+export type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' | HomePose;
 export type RoomStyle = { layout: 'classic' | 'window' | 'social'; palette: 'sage' | 'clay' | 'ink'; desk: 'minimal' | 'creative' | 'focused' };
 export type CoworkerRoutine = { id: string; station: string; activity: string; mood: string | number };
 /** Presentation only. The simulation owns encounter timing, discoveries and consequences. */
@@ -107,7 +110,13 @@ export class OfficeWorld {
   private mementoGroup=new THREE.Group();
   private mementoSignature='';
   private personalHome=new THREE.Group();
+  private shelfObjects=new Map<Person,THREE.Group>();
+  private shelfStations:Station[]=[];
+  private visit:{person:Person;station:'coffee'|'lounge';talking:boolean}|null=null;
+  private rememberedCamera:{mode:CameraMode;yaw:number;zoom:number}|null=null;
   private personalHomeSignature='';
+  private homeTools=new Map<HomePose,THREE.Group>();
+  private growing=new THREE.Group();private growth=-2;
   private cat:THREE.Group|null=null;
   private catTail:THREE.Mesh|null=null;
   private catBond=0;
@@ -194,6 +203,7 @@ export class OfficeWorld {
     this.box(this.playerFolder, .08, -.29, .136, .34, .39, .016, PALETTE.paper, false);
     this.box(this.playerFolder, -.03, -.13, .149, .1, .035, .012, PALETTE.forest, false);
     this.player.leftArm.add(this.playerFolder); this.playerFolder.visible = false;
+    this.createHomeTools();
     this.makeTargetMarker();
     this.obstacles = this.officeObstacles; this.rebuildGrid();
     canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
@@ -818,7 +828,7 @@ export class OfficeWorld {
     this.cameraTarget.copy(this.player.root.position);this.resetCamera();this.setTime(this.time);if(department==='studio')this.refreshCoworkerRoutes();
   }
   public getDepartment(): Department { return this.department; }
-  public getHomeStations(): Station[] { const stations=this.homeStations.map(s=>({...s}));if(this.cat?.visible)stations.push({id:'home-cat',name:'Miso',x:-.7,z:1.5,color:'#c69c72',hint:'A little company · 20 min'});stations.push({id:'home-projects',name:'My own projects',x:-1.4,z:4.5,color:'#82986d',hint:'Make something that belongs to you'});return stations; }
+  public getHomeStations(): Station[] { const stations=this.homeStations.map(s=>({...s}));if(this.cat?.visible)stations.push({id:'home-cat',name:'Miso',x:-.7,z:2.16,color:'#c69c72',hint:'A little company · 20 min'});stations.push({id:'home-projects',name:'My own projects',x:-1.4,z:4.5,color:'#82986d',hint:'Make something that belongs to you'});return [...stations,...this.shelfStations,{id:'home-window',name:'The window garden',x:1.56,z:-4.18,color:'#82966c',hint:'Your plants and personal projects'}]; }
   public getDepartmentStations(department: Department): Station[] { return (department==='studio'?[...STATIONS,STUDIO_ELEVATOR]:DEPARTMENT_STATIONS[department]).map(s=>({...s})); }
   public getActiveStations(): Station[] { return this.isNeighborhood?this.neighborhoodData.stations.map(s=>({...s})):this.isHome?this.getHomeStations():this.getDepartmentStations(this.department); }
   public setEveningArea(area:'home'|'neighborhood'){
@@ -830,6 +840,24 @@ export class OfficeWorld {
   public setEveningCast(person:string|null,venue:'cafe'|'park'|'bookshop'|null){
     const signature=`${person}/${venue}`;if(signature===this.eveningCastSignature)return;this.eveningCastSignature=signature;
     for(const [id,c] of this.eveningActors){c.root.visible=id===person&&!!venue;if(c.root.visible&&venue){const p=this.neighborhoodData.gatherings[venue];c.root.position.set(p.x+.72,.04,p.z);c.root.rotation.y=-Math.PI/2;}}
+  }
+  private createHomeTools(){
+    const prop=(id:HomePose,hand:THREE.Object3D)=>{const g=new THREE.Group();g.visible=false;hand.add(g);this.homeTools.set(id,g);return g;};
+    const notebook=prop('sketch',this.player.leftArm);this.box(notebook,.05,-.46,.1,.36,.052,.42,'#ad795a');this.box(notebook,.05,-.45,.1,.33,.045,.39,'#eee3c8');
+    const phone=prop('phone',this.player.rightArm);this.box(phone,0,-.47,.07,.12,.22,.032,'#364d4a');this.box(phone,0,-.46,.091,.105,.168,.009,'#97b4a4');
+    const guitar=prop('music',this.player.body);this.sphere(guitar,.08,.8,.29,.24,'#b78353',[1.1,1.15,.37]);this.sphere(guitar,-.06,.91,.29,.17,'#b78353',[1,1,.42]);
+    const neck=this.box(guitar,-.3,1.06,.29,.52,.067,.06,'#6b4736');neck.rotation.z=-.42;this.sphere(guitar,.045,.86,.374,.073,'#4a3a33',[1,1,.2]);
+    const can=prop('garden',this.player.rightArm);this.cyl(can,0,-.48,.11,.105,.12,.21,'#738b80');this.rod(can,new THREE.Vector3(0,-.47,.11),new THREE.Vector3(.2,-.43,.23),.023,'#738b80');
+    const spoon=prop('stir',this.player.rightArm);this.rod(spoon,new THREE.Vector3(0,-.47,.06),new THREE.Vector3(0,-.76,.12),.019,'#a67a4c');this.sphere(spoon,0,-.78,.12,.045,'#b58a59',[1,.5,1]);
+  }
+  public setGardenGrowth(stage:number){
+    stage=Math.max(-1,Math.min(4,Math.floor(stage)));if(this.growth===stage)return;this.growth=stage;
+    if(!this.growing.parent)this.personalHome.add(this.growing);
+    this.growing.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});this.growing.clear();
+    if(stage<0)return;
+    for(let i=0;i<3;i++){const x=1.0+i*.43;this.cyl(this.growing,x,1.05,-5.44,.15,.11,.22,'#af775c');this.cyl(this.growing,x,1.16,-5.44,.13,.13,.022,'#725a42');
+      for(let j=0;j<stage+1;j++){this.sphere(this.growing,x+Math.sin(j*2+i)*.07,1.19+j*.085,-5.43+Math.cos(j*2+i)*.04,.056+j*.009,j%2?'#72905b':'#8aab75',[1,1.5,.6]);}
+    }
   }
   public setPersonalHome(pet:boolean,bond:number,completed:string[]){
     this.catBond=bond;
@@ -844,14 +872,14 @@ export class OfficeWorld {
       this.sphere(cat,.47,.4,.05,.023,'#8e6654');
       for(const x of [-.19,.2])for(const z of [-.12,.12])this.box(cat,x,.12,z,.1,.19,.1,'#b48f6c');
       this.catTail=this.cyl(cat,-.35,.41,0,.055,.065,.52,'#b99069',8);this.catTail.rotation.z=-.6;
-      const station={id:'home-cat',name:'Miso',x:-.7,z:1.5,color:'#c69c72',hint:'A little company · 20 min'};
+      const station={id:'home-cat',name:'Miso',x:-.7,z:2.16,color:'#c69c72',hint:'A little company · 20 min'};
       cat.traverse(o=>{if(o instanceof THREE.Mesh){o.userData.station=station;this.picks.push(o);}});
       const bowl=this.cyl(this.personalHome,-1.18,.09,1.62,.18,.21,.13,'#6e8d77');bowl.name='miso-bowl';
     }
     if(this.cat)this.cat.visible=pet;const bowl=this.personalHome.getObjectByName('miso-bowl');if(bowl)bowl.visible=pet;
     for(const id of ['zine','garden','music','community'])if(!completed.includes(id)){const previous=this.home.getObjectByName(`made-${id}`);if(previous){previous.removeFromParent();previous.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});}}
     for(const id of completed){if(this.home.getObjectByName(`made-${id}`))continue;const object=new THREE.Group();object.name=`made-${id}`;this.personalHome.add(object);
-      if(id==='garden'){for(let i=0;i<3;i++){this.cyl(object,1.3+i*.5,2.28,-5.4,.14,.1,.23,'#ae7054');for(let j=0;j<3;j++)this.sphere(object,1.3+i*.5+(j-1)*.09,2.48+j*.07,-5.4,.1,'#6d955b',[.8,1.2,.8]);}}
+      if(id==='garden'){/* setGardenGrowth renders the same plants from seed to harvest. */}
       else if(id==='music'){this.sphere(object,-6.75,.6,1.4,.28,'#ba8b55',[1,1.25,.4]);this.sphere(object,-6.75,.92,1.4,.2,'#ba8b55',[1,1,.5]);this.box(object,-6.75,1.23,1.4,.1,.6,.07,'#6e4c37');this.sphere(object,-6.75,.68,1.53,.08,'#53392e');}
       else {const x=id==='zine'?2.8:3.2;this.box(object,x,.61,1.28,.4,.07,.3,id==='zine'?'#d8a36d':'#9db087');const living=this.homeParts.get('living')?.group;if(living)living.add(object);}
     }
@@ -863,6 +891,66 @@ export class OfficeWorld {
       this.box(this.mementoGroup,x,y,-5.82,.62,.69,.085,'#80664f',false);this.box(this.mementoGroup,x,y,-5.765,.5,.57,.024,'#f7eed8',false);
       this.box(this.mementoGroup,x-.08,y+.035,-5.74,.2,.25,.015,color,false);this.box(this.mementoGroup,x+.1,y-.08,-5.72,.14,.12,.015,'#526b68',false);
     }
+  }
+  public setKeepsakes(who:Person[]){
+    if(!this.shelfObjects.size&&!who.length)return;
+    this.shelfStations=[];
+    for(const [i,person] of CAST.entries()){
+      let group=this.shelfObjects.get(person);
+      if(!who.includes(person)){if(group)group.visible=false;continue;}
+      const x=-1.84+i*1.04;
+      const station:Station={id:'home-keepsake:'+person,name:STORIES[person].item,x,z:-3.36,color:'#d6aa78',hint:'Remember how it got here'};
+      this.shelfStations.push(station);
+      if(group){group.visible=true;continue;}
+      group=new THREE.Group();group.position.set(x,2.14,-5.45);this.personalHome.add(group);this.shelfObjects.set(person,group);
+      this.box(group,0,0,0,.94,.09,.45,'#b68e62');
+      if(person==='maya'){
+        this.box(group,0,.36,.01,.65,.6,.055,'#785e45');this.box(group,0,.36,.05,.57,.5,.025,'#f7e7cb');
+        for(const a of [-.13,.1]){this.box(group,a,.31,.081,.145,.105,.012,'#729087');const rim=this.mesh(group,new THREE.TorusGeometry(.044,.009,5,8),'#546c60',a+.079,.325,.088,false);rim.scale.x=.8;}
+        this.box(group,0,.213,.081,.43,.014,.012,'#bd8e70');
+      }else if(person==='theo'){
+        const bowl=this.mesh(group,new THREE.LatheGeometry([new THREE.Vector2(.07,0),new THREE.Vector2(.16,.035),new THREE.Vector2(.29,.21),new THREE.Vector2(.265,.21),new THREE.Vector2(.13,.055),new THREE.Vector2(.06,.035)],16),'#7397a7',0,.065,.01);bowl.rotation.z=.12;
+      }else if(person==='jules'){
+        this.box(group,0,.255,0,.63,.40,.26,'#a87750');this.box(group,-.08,.255,.142,.32,.25,.025,'#544d42');for(let j=0;j<4;j++)this.box(group,-.08,.175+j*.05,.164,.28,.012,.012,'#c39b77');this.sphere(group,.18,.29,.149,.051,'#e8c173');this.box(group,0,.424,.14,.44,.025,.02,'#dbbc80');
+        this.rod(group,new THREE.Vector3(.23,.44,0),new THREE.Vector3(.36,.69,-.02),.012,'#8d9c98');
+      }else{
+        this.box(group,0,.236,0,.64,.37,.09,'#596760');this.box(group,0,.265,.055,.54,.22,.017,'#dfbc76');
+        for(const a of [-.14,.14]){const reel=this.mesh(group,new THREE.TorusGeometry(.049,.014,6,10),'#635446',a,.25,.075,false);reel.rotation.z=.3;}
+        this.box(group,0,.13,.065,.24,.027,.012,'#d9caa4');
+      }
+      group.traverse(o=>{if(o instanceof THREE.Mesh){o.userData.station=station;this.picks.push(o);}});
+    }
+  }
+  public startVisit(person:Person,station:'coffee'|'lounge'):boolean{
+    if(this.isHome||this.department!=='studio'||this.visit)return false;
+    const npc=this.npcs.find(n=>n.id===person),anchor=STATIONS.find(s=>s.id===station);if(!npc||!anchor)return false;
+    const here=npc.root.position.clone();if(!this.isClear(here.x,here.z)){const i=this.nearestGrid(here.x,here.z);if(i<0)return false;here.copy(this.gridPoint(i));}
+    const route=this.routeBetween(here,anchor.x-.65,anchor.z);if(!route||!this.goTo(anchor.x+.65,anchor.z))return false;
+    npc.root.position.copy(here);this.visit={person,station,talking:false};npc.seated=false;npc.overheard=false;npc.route=route.path;npc.routeIndex=0;npc.arrivalYaw=Math.PI/2;
+    return true;
+  }
+  public finishVisitWalk(){
+    if(!this.visit)return;
+    const npc=this.npcs.find(n=>n.id===this.visit!.person),end=this.path.at(-1),other=npc?.route?.at(-1);
+    if(end)this.player.root.position.copy(end);this.stop();
+    if(npc){if(other)npc.root.position.copy(other);npc.route=undefined;npc.routeIndex=0;}
+  }
+  public visitReady():boolean{
+    if(!this.visit||this.path.length)return false;
+    const npc=this.npcs.find(n=>n.id===this.visit!.person);
+    if(!npc||npc.route?.length||this.player.root.position.distanceTo(npc.root.position)>2.15)return false;
+    const a=this.player.root.position,b=npc.root.position;
+    this.player.root.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);npc.root.rotation.y=Math.atan2(a.x-b.x,a.z-b.z);this.visit.talking=true;return true;
+  }
+  public focusMoment(){
+    if(this.rememberedCamera)return;
+    this.rememberedCamera={mode:this.cameraMode,yaw:this.yaw,zoom:this.zoomLevel};
+    this.yaw=.22;this.zoomLevel=1.65;this.setCameraMode('follow');
+  }
+  public finishVisit(){
+    const v=this.visit;this.visit=null;
+    if(v){const npc=this.npcs.find(n=>n.id===v.person);if(npc&&!this.isHome&&this.department==='studio')this.scheduleCoworker(npc);}
+    if(this.rememberedCamera){const c=this.rememberedCamera;this.rememberedCamera=null;this.yaw=c.yaw;this.zoomLevel=c.zoom;this.setCameraMode(c.mode);}
   }
   public setFloorScene(view:ReturnType<FloorEngine['getSnapshot']>){
     const a=view.active;
@@ -877,9 +965,11 @@ export class OfficeWorld {
   }
   public getCameraMode(): CameraMode { return this.cameraMode; }
   public setPlayerActivity(activity: PlayerActivity) {
-    if(!['idle','typing','coffee','carry','rest','repair'].includes(activity)||activity===this.playerActivity)return;
+    if(!['idle','typing','coffee','carry','rest','repair','sketch','phone','music','garden','pet','stir'].includes(activity)||activity===this.playerActivity)return;
     if(this.standingPosition){this.player.root.position.copy(this.standingPosition);this.standingPosition=null;}
-    this.playerActivity=activity;this.playerMug.visible=activity==='coffee';this.playerFolder.visible=activity==='carry';
+    this.playerActivity=activity;for(const [pose,prop] of this.homeTools)prop.visible=pose===activity;
+    if(this.isHome&&!this.isNeighborhood&&['pet','garden','stir'].includes(activity)){const p=this.player.root.position,to=activity==='pet'?[-.7,1.5]:activity==='garden'?[1.56,-5.44]:[4.1,-4.85];this.player.root.rotation.y=Math.atan2(to[0]-p.x,to[1]-p.z);}
+    this.playerMug.visible=activity==='coffee';this.playerFolder.visible=activity==='carry';
     if(activity==='repair'&&this.floorVisual.incident){
       const anchors:Record<string,[number,number]>={desk:[-4.8,-.5],printer:[9.13,-.2],meeting:[6.4,-4.28],archive:[.05,-7.89],coffee:[-9.65,7.3],water:[-10.72,1.6]};
       const target=anchors[this.floorVisual.incident.target||this.floorVisual.incident.station];if(target){const p=this.player.root.position;this.player.root.rotation.y=Math.atan2(target[0]-p.x,target[1]-p.z);}
@@ -889,7 +979,7 @@ export class OfficeWorld {
       const position=this.department==='operations'?new THREE.Vector3(-4.2,.04,.28):new THREE.Vector3(-4.8,.04,.64);
       if(this.department!=='terrace'&&this.player.root.position.distanceTo(position)<3.5){this.standingPosition=this.player.root.position.clone();this.player.root.position.copy(position);this.player.root.rotation.y=Math.PI;this.stop();}
     }
-    if(activity==='rest'&&this.isHome&&!this.isNeighborhood){
+    if(['rest','sketch','phone','music'].includes(activity)&&this.isHome&&!this.isNeighborhood){
       const seat=this.transformedHomePoint('living',3.1,3.52);this.standingPosition=this.player.root.position.clone();this.player.root.position.set(seat.x,.14,seat.z);this.player.root.rotation.y=Math.PI+(this.homeParts.get('living')?.group.rotation.y??0);this.stop();
     } else if(activity==='rest'&&!this.isHome&&this.department==='terrace'){
       this.standingPosition=this.player.root.position.clone();this.player.root.position.set(-.8,.06,-4.73);this.player.root.rotation.y=0;this.stop();
@@ -929,6 +1019,7 @@ export class OfficeWorld {
   }
   private refreshCoworkerRoutes(){for(const npc of this.npcs)if(npc.id!=='visitor')this.scheduleCoworker(npc);}
   private scheduleCoworker(npc: NPC){
+    if(this.visit?.person===npc.id)return;
     const routine=npc.routine??{id:npc.id,station:npc.id,activity:'Working',mood:'Focused'};
     const index=this.npcs.indexOf(npc);const station=STATIONS.find(s=>s.id===routine.station)??STATIONS[0];
     const floorHelp=/Helping on the floor/.test(routine.activity);
@@ -1176,6 +1267,7 @@ export class OfficeWorld {
     return nearest;
   }
   public getPlayerPosition() { return { x: this.player.root.position.x, z: this.player.root.position.z }; }
+  public getWalkDestination(){const p=this.path.at(-1);return p?{x:p.x,z:p.z}:null;}
   public setPlayerColor(hex: string) { if (/^#[\da-f]{6}$/i.test(hex)) this.player.shirt.color.set(hex); }
   public setTime(minute: number) {
     this.time = Number.isFinite(minute) ? minute : 540;
@@ -1311,13 +1403,21 @@ export class OfficeWorld {
     if(activity==='carry'){if(carryingCase)right=.06;else left=-.72+idle*.02;}
     if(activity==='coffee'){const sip=Math.pow(Math.max(0,Math.sin(time*.9+character.phase)),5);right=-.95-sip*1.25;}
     if(activity==='rest'&&!moving){left=-.2;right=-.2;}
+    if(!moving){
+      if(activity==='sketch'){left=-.98;right=-1.04+Math.sin(time*7)*.12;}
+      if(activity==='phone'){right=-2.25+idle*.025;left=-.18;}
+      if(activity==='music'){left=-1.0;right=-.82+Math.sin(time*8)*.14;}
+      if(activity==='garden'){right=-1.15+Math.sin(time*2)*.23;left=-.42;}
+      if(activity==='pet'){right=-.65+Math.sin(time*3)*.22;left=-.3;}
+      if(activity==='stir'){right=-1.11+Math.sin(time*4)*.16;left=-.75;}
+    }
     if(repair){left=-1.0+Math.sin(time*5)*.09;right=-1.35+Math.sin(time*9)*.14;}
     if(talking&&!moving){left=-.24+Math.sin(time*1.8+character.phase)*.11;right=-.62+Math.sin(time*2.3+character.phase)*.24;}
     pose(character.leftArm,'x',left);pose(character.rightArm,'x',right);
     pose(character.leftArm,'z',activity==='carry'&&!carryingCase?-.1:talking?-.13:0);pose(character.rightArm,'z',activity==='coffee'?.14:talking?.2:0);
     character.body.position.y=THREE.MathUtils.lerp(character.body.position.y,sit?-.08+idle*.004:moving?Math.abs(wave)*.035:idle*.007,blend);
     character.body.position.z=THREE.MathUtils.lerp(character.body.position.z,typing?.1:0,blend);
-    pose(character.body,'x',repair?.24:typing?.07:activity==='rest'&&sit?-.05:0);pose(character.body,'y',moving?0:Math.sin(time*.5+character.phase)*.015);
+    pose(character.body,'x',activity==='pet'?.72:activity==='garden'?.2:repair?.24:typing?.07:activity==='rest'&&sit?-.05:0);pose(character.body,'y',moving?0:Math.sin(time*.5+character.phase)*.015);
   }
   public project(x: number, y: number, z: number) {
     const p = new THREE.Vector3(x, y, z).project(this.camera); return { x: (p.x * .5 + .5) * this.width, y: (-p.y * .5 + .5) * this.height };
@@ -1332,7 +1432,7 @@ export class OfficeWorld {
       if (d < .075) { p.x = target.x; p.z = target.z; this.path.shift(); }
       else { const distance = Math.min(d, dt * 3.55), dx = (target.x - p.x) / d, dz = (target.z - p.z) / d; p.x += dx * distance; p.z += dz * distance; this.player.root.rotation.y = Math.atan2(dx, dz); moving = true; }
     }
-    this.animateCharacter(this.player,dt,time,moving,this.playerActivity,!!this.standingPosition&&(this.playerActivity==='typing'||this.playerActivity==='rest'),false,this.floorVisual.carrying);
+    this.animateCharacter(this.player,dt,time,moving,this.playerActivity,!!this.standingPosition,!!this.visit?.talking&&Math.sin(time)<0,this.floorVisual.carrying);
     if(this.isNeighborhood)for(const c of this.eveningActors.values())if(c.root.visible){const p=this.player.root.position;c.root.rotation.y=Math.atan2(p.x-c.root.position.x,p.z-c.root.position.z);this.animateCharacter(c,dt,time,false,'idle',false,Math.sin(time*.4)>0);}
     if(this.isNeighborhood)for(const c of this.cityResidents){if(active){const z=2+Math.cos(time*.13)*3.8;c.root.rotation.y=z<c.root.position.z?Math.PI:0;c.root.position.z=z;}this.animateCharacter(c,dt,time,active,'idle');}
     if (!this.isHome && this.department==='studio') for (const npc of this.npcs) {
@@ -1346,12 +1446,13 @@ export class OfficeWorld {
       const partner=npc.overheard?this.npcs.find(other=>other.id!==npc.id&&this.overheardScene?.participants.includes(other.id)):undefined;
       const talking=!!partner&&atRest&&!partner.route?.length&&npc.root.position.distanceTo(partner.root.position)<2.1;
       if(talking){const p=partner!.root.position;npc.root.rotation.y=Math.atan2(p.x-npc.root.position.x,p.z-npc.root.position.z);}
-      const helping=!!routine&&/Helping on the floor/.test(routine.activity);
-      const coffee=!helping&&!npc.overheard&&atRest&&(routine?.station==='coffee'||routine?.station==='water');
-      const carry=!npc.overheard&&!coffee&&(walking||/file|deliver|handover|source/i.test(routine?.activity??''));
+      const visiting=this.visit?.person===npc.id;
+      const helping=!visiting&&!!routine&&/Helping on the floor/.test(routine.activity);
+      const coffee=atRest&&(visiting?this.visit!.station==='coffee':!helping&&!npc.overheard&&(routine?.station==='coffee'||routine?.station==='water'));
+      const carry=!visiting&&!npc.overheard&&!coffee&&(walking||/file|deliver|handover|source/i.test(routine?.activity??''));
       const activity:PlayerActivity=helping&&!walking?'repair':coffee?'coffee':carry?'carry':npc.seated&&atRest?'typing':'idle';
       if(npc.mug)npc.mug.visible=coffee;if(npc.folder)npc.folder.visible=carry;
-      const speaking=talking&&(Math.floor(time/3.2)%2===(this.overheardScene?.participants.indexOf(npc.id)??0));
+      const speaking=!!(visiting&&this.visit?.talking)||talking&&(Math.floor(time/3.2)%2===(this.overheardScene?.participants.indexOf(npc.id)??0));
       this.animateCharacter(npc,dt,time,walking,activity,!!npc.seated&&atRest,speaking);
       if(npc.speechMarker){
         npc.speechMarker.visible=speaking;npc.speechMarker.position.y=2.12+Math.sin(time*2+npc.phase)*.025;

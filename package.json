@@ -1,7 +1,7 @@
 {
   "name": "office-hours",
-  "version": "11.0.0",
-  "description": "A 3D office life simulator with connected personal projects, inner needs, home rituals, a companion cat and autonomous character lives",
+  "version": "12.0.0",
+  "description": "A 3D office life simulator with remembered conversations, physical keepsakes, personal projects and a life after work",
   "main": "index.js",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 4173",

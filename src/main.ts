@@ -1,4 +1,9 @@
 import {PersonalLife} from './personal-life';
+import type { Person } from './personal-life';
+import type { PersonalAction } from './personal-life';
+import { homeSceneFor } from './home-scenes';
+import { CAST, STORIES, type Answer } from './shared-moments';
+import './shared-moments.css';
 import {mountPersonalLife} from './personal-life-ui';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
@@ -79,6 +84,8 @@ let sim=saved||new Simulation();
 let life=new OfficeLife(sim);
 let personal=new PersonalLife(sim);
 let personalCleanup:(()=>void)|null=null;
+let walkingMoment:Person|null=null, inMoment=false;
+let homeScene:{action:PersonalAction;scene:NonNullable<ReturnType<typeof homeSceneFor>>;destination:{x:number;z:number};elapsed:number|null}|null=null;
 let politics=new OfficePolitics(sim);
 let pressure=new OfficePressure(sim);
 let evenings=new AfterHours(sim);
@@ -134,11 +141,11 @@ function syncLife(notify=false){
   world.setRoomStyle(s.room);
   const evening=evenings.getSnapshot();
   if(sim.state.phase==='home')world.setEveningArea(evening.area);
-  world.setMementos(evening.mementos);world.setPersonalHome(personal.data.home.pet,personal.data.home.petBond,personal.data.projects.filter(p=>p.stage===4).map(p=>p.id));world.setEveningCast(evening.appointment?.ready?evening.appointment.npcId:null,evening.appointment?.ready?evening.appointment.venue:null);
+  world.setKeepsakes(CAST.filter(p=>!!personal.data.moments.shelf[p]));world.setGardenGrowth(personal.data.projects.find(p=>p.id==='garden')?.stage??-1);world.setMementos(evening.mementos);world.setPersonalHome(personal.data.home.pet,personal.data.home.petBond,personal.data.projects.filter(p=>p.stage===4).map(p=>p.id));world.setEveningCast(evening.appointment?.ready?evening.appointment.npcId:null,evening.appointment?.ready?evening.appointment.venue:null);
   if(notify&&started)for(const m of evening.memories)if(!seenEveningMemories.has(m.id)){toast(m.title,m.body);seenEveningMemories.add(m.id);}
   if(sim.state.phase==='office'&&(sim.state.officeLife?.carryingPacket||floorView.active?.carrying)&&currentActivity!=='typing'&&currentActivity!=='repair')currentActivity='carry';
   else if(currentActivity==='carry')currentActivity='idle';
-  world.setPlayerActivity(currentActivity);
+  world.setPlayerActivity(homeScene&&homeScene.elapsed!==null?homeScene.scene.pose:currentActivity);
   if(pendingStation?.id.startsWith('npc:')){
     const moving=world.getCoworkerPosition(pendingStation.id.slice(4));
     if(moving&&Math.hypot(moving.x-pendingStation.x,moving.z-pendingStation.z)>1.25){
@@ -166,7 +173,7 @@ function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
   app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
-  <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">The inbox is full. The coffee is questionable.<br> And the office has plans of its own.</p>
+  <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <a class="founder-entry" href="/studio.html"><span>NEW / STUDIO STORIES</span><strong>Build your own studio ${icon('chevron')}</strong><small>Give people credit. Watch rivals notice. Decide what happens next.</small></a>
   ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>`:`<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
   <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><span>TWO WAYS TO MAKE A LIFE</span></div></section>
@@ -197,9 +204,9 @@ function startGame(resume:boolean){
 }
 function showWelcome(){
   const body=openModal('Every week starts somewhere.','MONDAY · YOUR FIRST DAY');
-  body.innerHTML=`<div class="welcome-note"><span class="letter-mark">M.</span><p>Welcome to Meridian, <strong>${escape(sim.state.name)}</strong>.</p><p>Your desk is ready. Within a few minutes, someone on the floor will need you. Follow the orange live objective: collect a real supply, carry it across the office and repair the equipment at a hands-on workbench.</p><p>The floor keeps moving while you work. Missed repairs affect office reliability. Colleagues can help when you have earned their trust; successful repairs unlock permanent equipment improvements.</p><p>Your normal work, career and evening life are still here. You decide what gets your attention.</p><span class="signature">Morgan<br><small>Your manager</small></span></div><div class="intro-controls"><span>${icon('map')} Click the floor to walk</span><span>${icon('bag')} Click a station to use it</span><span>${icon('tasks')} Your daily plan is in Tasks</span></div><button class="primary full" id="begin-day">Step into the office ${icon('chevron')}</button>`;
+  body.innerHTML=`<div class="welcome-note"><span class="letter-mark">M.</span><p>Welcome to Meridian, <strong>${escape(sim.state.name)}</strong>.</p><p>Your desk is ready. Maya usually pours more coffee than she needs. If she offers you a cup, join her from the note under your wellbeing or open People.</p><p>A colleague may also need a hand with the equipment. Follow the orange marker to collect supplies and make repairs, or start your daily work at your desk.</p><p>Your normal work, career and evening life are still here. You decide what gets your attention.</p><span class="signature">Morgan<br><small>Your manager</small></span></div><div class="intro-controls"><span>${icon('map')} Click the floor to walk</span><span>${icon('bag')} Click a station to use it</span><span>${icon('tasks')} Your daily plan is in Tasks</span></div><button class="primary full" id="begin-day">Step into the office ${icon('chevron')}</button>`;
   body.querySelector('.welcome-note .signature')?.insertAdjacentHTML('beforebegin','<p>Press <strong>O</strong> for the live floor, <strong>B</strong> for projects and <strong>L</strong> for life after work. Menus pause the clock; walking keeps the office moving.</p>');
-  $('#begin-day').onclick=()=>{closeModal();toast('Keep an eye on the floor','The live objective appears when someone needs help. You can begin your daily work at your desk.');};
+  $('#begin-day').onclick=()=>{closeModal();toast('Your first Monday','Maya has coffee on. You can find her invitation under your wellbeing or in People.');};
 }
 function renderHUD(){
   app.innerHTML=`<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="Change game speed">1×</button></div></header>
@@ -225,13 +232,14 @@ function renderHUD(){
   const photo=document.createElement('div');photo.className='photo-controls';photo.innerHTML='<span>OFFICE HOURS / A MOMENT OF YOUR OWN</span><button id="photo-save">Take photo</button><button id="photo-exit">Back to your life</button>';app.append(photo);
   $('#photo-save').onclick=savePhoto;$('#photo-exit').onclick=()=>togglePhoto(false);$('#photo-button').onclick=()=>togglePhoto(true);
   $('#life-button').onclick=()=>showPersonal();$('#floor-button').onclick=showFloorBoard;$('#floor-marker').onclick=goFloorStep;
-  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>showPersonal();$('#needs-help').parentElement!.append(thought);
+  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else showPersonal();};$('#needs-help').parentElement!.append(thought);
+  const strip=document.createElement('aside');strip.id='home-scene-strip';strip.hidden=true;strip.innerHTML='<span class="eyebrow">AT HOME</span><strong></strong><p role="status"></p><div><button class="small-button" data-home-finish>Finish now</button><button class="text-btn" data-home-stop>Stop</button></div>';app.append(strip);$('[data-home-stop]',strip).onclick=clearHomeScene;$('[data-home-finish]',strip).onclick=finishHomeScene;
   installJoystick();updateHUD();
 }
 function updateHUD(){
   if(!started)return;
   const s=sim.state;
-  personal.sync();const thought=document.querySelector('#inner-thought');if(thought)thought.innerHTML=`<span>${escape(personal.mood.name)}</span><em>“${escape(personal.mood.thought)}”</em>`;
+  personal.sync();const thought=document.querySelector('#inner-thought'),visit=availableMoment();if(thought){thought.classList.toggle('has-invite',!!(visit||walkingMoment));thought.innerHTML=walkingMoment?'<span>Walking with '+escape(STORIES[walkingMoment].name)+' · Meet now →</span><em>Skip the walk, or move to cancel.</em>':visit?'<span>'+escape(visit.story.name)+' · Join for 8 min →</span><em>“'+escape(visit.story.invite)+'”</em>':`<span>${escape(personal.mood.name)}</span><em>“${escape(personal.mood.thought)}”</em>`;}
   const evening=evenings.getSnapshot();
   $('#floor-button').hidden=s.phase!=='office';
   $('#projects-button').hidden=s.phase==='home';$('#promotion-button').hidden=s.phase==='home';$('#life-button span').textContent='Your life';$('#tasks-button span').textContent=s.phase==='home'?'Home':'Tasks';
@@ -260,6 +268,7 @@ function updateHUD(){
   $('#save-label').innerHTML=sim.state.storageAvailable?`${icon('check')} Saved on this device`:`${icon('info')} Saving unavailable in this browser`;
 }
 function openModal(title:string,kicker='',closable=true,wide=false){
+  leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
@@ -275,6 +284,7 @@ function openModal(title:string,kicker='',closable=true,wide=false){
   updateHUD();setTimeout(()=>$('.modal button, .modal input')?.focus(),30);return $('.modal-body');
 }
 function closeModal(){
+  leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(currentActivity==='repair'){currentActivity='idle';world.setPlayerActivity('idle');}
@@ -295,7 +305,7 @@ function showTasks(){
   body.querySelectorAll<HTMLButtonElement>('.go-task').forEach(b=>b.onclick=()=>{closeModal();travelTo(b.dataset.station!,b.dataset.action)});
 }
 function showPlaces(){
-  if(sim.state.phase==='home'){showEvening();return;}
+  if(sim.state.phase==='home'){if(evenings.getSnapshot().area==='home')showHomePlaces();else showEvening();return;}
   const body=openModal('A change of scene.','THE MERIDIAN BUILDING');
   renderDepartments(body,life,changeDepartment,showFloorStations);
 }
@@ -371,7 +381,89 @@ function updateFloorWorldUI(){
 
 function showPersonal(initial:'today'|'pursuits'|'people'|'memories'='today'){
  const body=openModal('A whole life.','OFFICE HOURS · BEYOND YOUR JOB TITLE',true,true);
- personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial);
+ personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial,stageHomeAction);
+}
+function availableMoment(){
+ const visit=personal.invitation;if(!visit||sim.state.officeLife?.department!=='studio')return null;
+ if(sim.state.floor?.active?.assistant?.npcId===visit.person||politics.getEncounter()?.npcIds.includes(visit.person))return null;
+ return visit;
+}
+function leaveMoment(){
+ if(!walkingMoment&&!inMoment)return;
+ world.stop();world.finishVisit();walkingMoment=null;inMoment=false;
+ if(started&&$('#movement-hint'))$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';
+}
+function clearHomeScene(){
+ if(!homeScene)return;
+ homeScene=null;world.stop();world.setPlayerActivity('idle');currentActivity='idle';world.finishVisit();
+ const strip=document.getElementById('home-scene-strip');if(strip)strip.hidden=true;
+}
+function stageHomeAction(action:PersonalAction):boolean{
+ const scene=homeSceneFor(action);if(!scene||sim.state.phase!=='home'||evenings.getSnapshot().area!=='home')return false;
+ const target=world.getHomeStations().find(s=>s.id===scene.station);if(!target)return false;
+ if(action.type==='ritual'&&personal.data.actions.includes(action.id)){result(personal.act(action));return true;}
+ closeModal();releaseSeatedPose();world.stop();keys.clear();pendingStation=null;pendingAction=null;
+ if(!world.goTo(target.x,target.z)){toast('Give yourself a little room','Try again from the middle of the room.');return true;}
+ homeScene={action,scene,destination:world.getWalkDestination()??target,elapsed:null};
+ const strip=$('#home-scene-strip');strip.hidden=false;$('strong',strip).textContent=scene.title;$('p',strip).textContent='Walking to '+target.name.toLowerCase()+'…';
+ $<HTMLButtonElement>('[data-home-finish]',strip).disabled=true;return true;
+}
+function finishHomeScene(){
+ const stage=homeScene;if(!stage||stage.elapsed===null)return;clearHomeScene();result(personal.act(stage.action));
+}
+function updateHomeScene(dt:number){
+ const h=homeScene;if(!h)return;
+ if(h.elapsed===null){const p=world.getPlayerPosition();if(Math.hypot(p.x-h.destination.x,p.z-h.destination.z)>.2)return;
+  world.stop();world.setPlayerActivity(h.scene.pose);world.focusMoment();h.elapsed=0;
+  const strip=$('#home-scene-strip');$('p',strip).textContent=h.scene.detail;$<HTMLButtonElement>('[data-home-finish]',strip).disabled=false;
+ }else{h.elapsed+=dt;if(h.elapsed>=4.5)finishHomeScene();}
+}
+function meetForMoment(){
+ const v=availableMoment();if(!v||walkingMoment)return;
+ closeModal();world.stop();releaseSeatedPose();keys.clear();joystick={x:0,y:0};pendingStation=null;pendingAction=null;
+ if(!world.startVisit(v.person,v.story.station)){toast('A crowded aisle','The invitation is still open. Try from the main aisle.');return;}
+ walkingMoment=v.person;$('#movement-hint').textContent='Meeting '+v.story.name+' at '+v.story.place.toLowerCase()+'…';updateHUD();
+}
+function showSharedMoment(person:Person){
+ const v=personal.invitation;if(!v||v.person!==person){leaveMoment();return;}
+ walkingMoment=null;world.focusMoment();
+ const body=openModal(v.script.title,'WITH '+v.story.name.toUpperCase()+' · '+v.story.place.toUpperCase());
+ inMoment=true;body.closest('.modal-backdrop')?.classList.add('moment-scene');
+ body.innerHTML='<p class="moment-line">'+escape(v.opening)+'</p><div class="moment-replies"></div><button class="text-btn" id="moment-pass">Another time</button>';
+ for(const answer of ['listen','share'] as const){
+  const b=document.createElement('button');b.className='moment-answer';b.textContent=v.script[answer].label;
+  b.onclick=()=>finishSharedMoment(person,answer,body);body.querySelector('.moment-replies')!.append(b);
+ }
+ $('#moment-pass').onclick=()=>{personal.passInvitation(person);closeModal();persist();};
+}
+function finishSharedMoment(person:Person,answer:Answer,body:HTMLElement){
+ const hadGift=!!personal.data.moments.shelf[person],r=personal.shareMoment(person,answer);
+ if(!r.ok){closeModal();return;}
+ seenPersonal.add('shared-'+person+'-'+sim.state.day);
+ const story=STORIES[person];persist();updateHUD();
+ body.innerHTML='<p class="moment-line">'+escape(r.message)+'</p>'+(!hadGift?'<p class="moment-object-note">'+icon('home')+'<span>On your windowsill tonight: <strong>'+escape(story.item)+'</strong>.</span></p>':'')+'<button class="primary" id="end-shared-moment">Back to the day</button>';
+ $('#end-shared-moment').onclick=closeModal;$('#end-shared-moment').focus();
+}
+function showKeepsake(person:Person){
+ const k=personal.data.moments.shelf[person];if(!k)return;
+ const story=STORIES[person],beat=story.beats[Math.min(2,k.beat)],response=beat[k.answer];
+ const body=openModal(story.item,'YOUR WINDOWSILL · FROM DAY '+k.day);
+ body.closest('.modal-backdrop')?.classList.add('moment-scene');world.focusMoment();inMoment=true;
+ body.innerHTML='<p class="moment-line">'+escape(story.stillLife)+'</p><p class="moment-origin"><strong>'+escape(beat.title)+'</strong><br>'+escape(response.reply)+'</p>';
+ if(k.used)body.insertAdjacentHTML('beforeend','<p class="moment-object-note">'+escape(story.evening)+'</p>');
+ else{
+  const b=document.createElement('button');b.className='primary';b.textContent=story.use+' · 10 min';b.disabled=!!personal.reason(10);
+  b.onclick=()=>{const r=personal.useKeepsake(person);if(!r.ok){toast(r.title,r.message);return;}persist();updateHUD();b.remove();const note=document.createElement('p');note.className='moment-line';note.textContent=r.message;body.prepend(note);body.querySelector<HTMLButtonElement>('.text-btn')?.focus();};
+  body.append(b);
+  if(b.disabled){const n=document.createElement('small');n.textContent=personal.reason(10);body.append(n);}
+ }
+ const close=document.createElement('button');close.className='text-btn';close.textContent='Back to my evening';close.onclick=closeModal;body.append(close);
+}
+function addInvitation(host:HTMLElement){
+ const v=availableMoment();if(!v)return;
+ const card=document.createElement('aside');card.className='moment-letter';
+ card.innerHTML='<span class="eyebrow">A WORD FROM '+escape(v.story.name.toUpperCase())+'</span><p>“'+escape(v.story.invite)+'”</p><div><button class="primary">Join '+escape(v.story.name)+' · 8 min</button><button class="text-btn">Not today</button></div>';host.prepend(card);
+ card.querySelector<HTMLButtonElement>('.primary')!.onclick=meetForMoment;card.querySelector<HTMLButtonElement>('.text-btn')!.onclick=()=>{personal.passInvitation(v.person);card.remove();persist();updateHUD();};
 }
 function showEvening(initialTab:'tonight'|'ambitions'|'memories'='tonight',venue?:EveningVenue){
   const body=openModal(venue?VENUE_NAMES[venue]:'A life beyond the desk.',venue?'THE NEIGHBORHOOD · YOUR EVENING':'PLANS · PEOPLE · THE THINGS THAT MATTER',true,true);
@@ -391,7 +483,7 @@ function submitEveningAction(action:EveningAction,venue:EveningVenue){
   if(!station||Math.hypot(p.x-station.x,p.z-station.z)>2){toast('Be there for it',`Walk to ${VENUE_NAMES[venue]} first.`,'bad');return;}
   const r=evenings.act(action);result(r);if(sim.state.phase==='home')showEvening('tonight',venue);
 }
-function togglePhoto(value:boolean){if(!started||modalOpen)return;photoMode=value;keys.clear();pendingStation=null;pendingAction=null;world.stop();document.body.classList.toggle('photo-mode',value);}
+function togglePhoto(value:boolean){if(!started||modalOpen)return;leaveMoment();clearHomeScene();photoMode=value;keys.clear();pendingStation=null;pendingAction=null;world.stop();document.body.classList.toggle('photo-mode',value);}
 let capturedPhotoUrl:string|null=null;
 async function savePhoto(){
  const button=$<HTMLButtonElement>('#photo-save');button.disabled=true;button.textContent='Preparing photo…';
@@ -455,7 +547,8 @@ function showCustomize(){
 }
 function showHomePlaces(){
   const body=openModal('A little room to live.','YOUR APARTMENT');
-  body.innerHTML=`<div class="places-grid">${world.getHomeStations().map(s=>`<button class="place-card" data-home-station="${s.id}"><span class="place-icon">${icon(s.id==='home-bed'?'moon':s.id==='home-kitchen'?'food':s.id==='home-seat'?'sun':'home')}</span><span><strong>${escape(s.name)}</strong><small>${escape(s.hint)}</small></span>${icon('chevron')}</button>`).join('')}</div><button class="secondary full" id="home-style">Rearrange & decorate</button>`;
+  body.innerHTML=`<div class="places-grid">${world.getHomeStations().map(s=>`<button class="place-card" data-home-station="${s.id}"><span class="place-icon">${icon(s.id==='home-bed'?'moon':s.id==='home-kitchen'?'food':s.id==='home-seat'?'sun':'home')}</span><span><strong>${escape(s.name)}</strong><small>${escape(s.hint)}</small></span>${icon('chevron')}</button>`).join('')}</div><button class="secondary full" id="home-style">Rearrange & decorate</button><button class="text-btn" id="places-neighborhood">Out in the neighborhood</button>`;
+  $('#places-neighborhood').onclick=()=>showEvening();
   body.querySelectorAll<HTMLButtonElement>('[data-home-station]').forEach(b=>b.onclick=()=>{closeModal();travelTo(b.dataset.homeStation!)});$('#home-style').onclick=showCustomize;
 }
 function physicalMoment(activity:'coffee'|'carry'|'rest'){
@@ -483,8 +576,9 @@ function sleepAndContinue(){
   if(sim.state.phase==='office'){setHomeScene(false);lastPhase=sim.state.phase;updateHUD();showMorning();}
 }
 function interactHome(id:string){
-  if(id==='home-cat'){const r=personal.act({type:'ritual',id:'pet'});result(r);return;}
-  if(id==='home-projects'){showPersonal('pursuits');return;}
+  if(id.startsWith('home-keepsake:')){const who=CAST.find(p=>id==='home-keepsake:'+p);if(who)showKeepsake(who);return;}
+  if(id==='home-cat'){stageHomeAction({type:'ritual',id:'pet'});return;}
+  if(id==='home-projects'||id==='home-window'){showPersonal('pursuits');return;}
   if(id==='home-door'){showEvening();return;}
   const body=openModal(id==='home-bed'?'Tomorrow can wait.':id==='home-kitchen'?'Something warm.':'Your favorite corner.','HOME · OFF THE CLOCK');
   const action=id==='home-bed'?'sleep':id==='home-kitchen'?'cook':'read';
@@ -495,6 +589,7 @@ function interactHome(id:string){
 }
 function stationIcon(id:string){return ({desk:'mail',coffee:'coffee',water:'water',printer:'printer',meeting:'people',lounge:'sun',archive:'archive',boss:'bag',exit:'home'} as Record<string,string>)[id]||'bag';}
 function travelTo(id:string,action?:string){
+  leaveMoment();clearHomeScene();
   if(id.startsWith('npc:')){meetCoworker(id.slice(4));return;}
   let station=world.getActiveStations().find(s=>s.id===id);
   if(!station&&sim.state.phase==='office'&&STATIONS.some(s=>s.id===id)){const r=life.act({type:'department',department:'studio'});result(r);if(!r.ok||sim.state.phase!=='office')return;world.setDepartment('studio');station=STATIONS.find(s=>s.id===id);}
@@ -502,6 +597,7 @@ function travelTo(id:string,action?:string){
   releaseSeatedPose();
   pendingStation=station;pendingAction=action||null;
   if(!world.goTo(station.x,station.z)){pendingStation=null;pendingAction=null;toast('Find a clear path','Try moving into the main aisle first.','bad');return;}
+  if(id.startsWith('home-')){const dest=world.getWalkDestination();if(dest)pendingStation={...station,...dest};}
   $('#movement-hint').textContent=`Walking to ${station.name.toLowerCase()}…`;
 }
 function interact(station:Station){
@@ -550,7 +646,7 @@ function playActivity(kind:MinigameKind){
 }
 function showPeople(){
   const body=openModal('People, not just coworkers.','THE LIVES AROUND YOU');
-  renderCoworkers(body,life,meetCoworker);
+  renderCoworkers(body,life,meetCoworker);addInvitation(body);
 }
 function meetCoworker(id:string,topic?:string){
   if(id==='morgan'){closeModal();travelTo('boss');return;}
@@ -570,6 +666,7 @@ function showDialogue(id:string){
   const body=openModal(d.speaker,d.role);
   body.innerHTML=`<div class="dialogue-quote"><span class="person-avatar large" style="background:${p?.color||'#365a47'}">${escape(d.speaker.slice(0,1))}</span><blockquote>${escape(d.text)}</blockquote></div><div class="dialogue-options">${d.choices.map((c,i)=>`<button class="dialogue-choice" data-choice="${i}"><span class="choice-index">${i+1}</span><span>${escape(c.label||c.text)}${c.description?`<small>${escape(c.description)}</small>`:''}</span>${icon('chevron')}</button>`).join('')}</div>`;
   body.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{closeModal();result(sim.chooseDialogue(id,Number(b.dataset.choice)))});
+  if(availableMoment()?.person===id)addInvitation(body);
 }
 function showShop(){
   const body=openModal('Little upgrades. Better days.','THE AFTER-HOURS CATALOGUE');
@@ -613,11 +710,13 @@ function showHome(){
   if(recovery.active){const note=document.createElement('div');note.className='pressure-intro';note.innerHTML=`<strong>Accumulated fatigue · ${Math.round(recovery.fatigue)} / 100</strong><p>${escape(recovery.recovery)}</p>`;body.prepend(note);}
   const city=document.createElement('div');city.className='evening-home-invite';const appointment=evenings.getSnapshot().appointment;city.innerHTML=`<span>BEYOND THE DESK</span><strong>${appointment?`${escape(appointment.name)} is waiting for tonight.`:'There is a whole evening outside.'}</strong><p>${appointment?`${escape(VENUE_NAMES[appointment.venue])} · 18:30–22:00. Leave time for your plan. Sleeping now counts as a missed meeting.`:'A café, a bookshop, a pocket park. Explore the neighborhood and make time for your own life.'}</p><button class="primary" id="home-evening">${appointment?'See tonight’s plan':'Explore your evening'}</button>`;body.prepend(city);$('#home-evening').onclick=()=>showEvening();
   const notebook=document.createElement('button');notebook.className='action-card';notebook.innerHTML=`<span class="action-icon">${icon('heart')}</span><span><strong>My life, at home</strong><small>${escape(personal.mood.name)} · Personal projects, home rituals, your phone and Miso.</small></span>${icon('chevron')}`;notebook.onclick=()=>showPersonal();body.querySelector('.home-actions')?.prepend(notebook);
+  const shelf=CAST.filter(p=>personal.data.moments.shelf[p]);if(shelf.length){const objects=document.createElement('aside');objects.className='moment-letter';objects.innerHTML='<span class="eyebrow">YOUR WINDOWSILL</span><p>'+escape(shelf.length===1?'You brought something home.':'A few stories live here now.')+'</p>';for(const who of shelf){const b=document.createElement('button');b.className='moment-answer';b.textContent=STORIES[who].item;b.onclick=()=>{closeModal();travelTo('home-keepsake:'+who);};objects.append(b);}body.prepend(objects);}
   $('#home-journal').onclick=()=>showComputer('journal');$('#home-decorate').onclick=showCustomize;$('#home-shop').onclick=showShop;$('#enjoy-home').onclick=closeModal;$('#sleep-next-day').onclick=sleepAndContinue;
 }
 function showMorning(){
   const body=openModal(`Morning, ${sim.state.name}.`,`DAY ${sim.state.day} · A FRESH START`);
   body.innerHTML=`<p>Yesterday’s choices are still part of today. Your inbox has the latest from the team.</p><button class="secondary full" id="morning-inbox">See what happened overnight ${icon('mail')}</button><div class="morning-task-list">${sim.state.tasks.map(t=>`<span>${icon('tasks')} ${escape(t.title)}</span>`).join('')}</div><button class="primary full" id="start-morning">Make something of today ${icon('chevron')}</button>`;$('#start-morning').onclick=closeModal;$('#morning-inbox').onclick=()=>useComputer();
+  const notes=personal.data.memories.filter(m=>m.day===sim.state.day&&m.id.startsWith('morning-'));if(notes.length){const letter=document.createElement('aside');letter.className='moment-letter';letter.innerHTML=notes.map(m=>'<span class="eyebrow">'+escape(m.title)+'</span><p>“'+escape(m.body)+'”</p>').join('');body.prepend(letter);}
   const commitments=pressure.getSnapshot(),project=commitments.projects.find(p=>p.status==='active');
   if(project){const note=document.createElement('div');note.className='pressure-intro';note.innerHTML=`<strong>${escape(project.title)} · ${escape(project.deadline)}</strong><p>${escape(project.capacityLabel)} ${escape(commitments.warnings[0]||'Your client is counting on the scope you agreed.')}</p><button class="small-button" id="morning-projects">Plan today’s commitments</button>`;body.prepend(note);$('#morning-projects').onclick=()=>showProjects();}
 }
@@ -666,7 +765,7 @@ function installJoystick(){
 
 document.addEventListener('keydown',e=>{
   if(e.key==='Tab'&&modalOpen){const all=Array.from(modalLayer.querySelectorAll<HTMLElement>('button:not([disabled]), input, select, [tabindex="0"]')).filter(e=>e.offsetParent!==null);if(all.length){if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus()}}return;}
-  if(e.key==='Escape'){if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
+  if(e.key==='Escape'){if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
   if(modalOpen||!started)return;
   const key=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)){e.preventDefault();keys.add(key)}
@@ -694,7 +793,7 @@ canvas.addEventListener('pointerleave',()=>{if(started)$('#station-hover').hidde
 canvas.addEventListener('pointerup',e=>{
   const wasDrag=drag;drag=false;if(!started||modalOpen||paused||photoMode||wasDrag||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>12)return;
   const p=world.pick(e.clientX,e.clientY);if(!p)return;
-  if(p.station)travelTo(p.station.id);else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
+  leaveMoment();clearHomeScene();if(p.station)travelTo(p.station.id);else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
 });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
@@ -710,21 +809,23 @@ function frame(now:number){
   if(active){
     let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joystick.x;
     let dz=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0)+joystick.y;
-    if(dx||dz){pendingStation=null;pendingAction=null;releaseSeatedPose();const dir=world.screenMovement(dx,dz);world.manualMove(dir.x,dir.z,dt);}
-    if(sim.state.phase==='office'){const r=sim.tick(elapsed*speed);if(r)result(r)}
+    if(dx||dz){leaveMoment();clearHomeScene();pendingStation=null;pendingAction=null;releaseSeatedPose();const dir=world.screenMovement(dx,dz);world.manualMove(dir.x,dir.z,dt);}
+    if(sim.state.phase==='office'&&!walkingMoment){const r=sim.tick(elapsed*speed);if(r)result(r)}
     lifeClock+=elapsed;if(lifeClock>.6){syncLife(true);lifeClock=0;}
     saveClock+=dt;if(saveClock>12){persist();saveClock=0;}
   }
   world.update(dt,worldTime,active);world.setTime(started?sim.state.minute:570);
+  if(active&&walkingMoment&&world.visitReady())showSharedMoment(walkingMoment);
+  if(active&&homeScene)updateHomeScene(dt);
   if(started){
     uiClock+=dt;if(uiClock>.2){updateHUD();uiClock=0;}
     nearest=world.nearestStation();
-    const nearby=active?nearbyConversation():null;
+    const nearby=active&&!modalOpen&&!walkingMoment?nearbyConversation():null;
     const listen=$<HTMLButtonElement>('#listen-button');listen.hidden=!nearby;
     if(nearby)$('span',listen).textContent=nearby.prompt;
     updateFloorWorldUI();
     const btn=$<HTMLButtonElement>('#interact-button');
-    if(active&&(nearFloorStep()||nearest||sim.state.phase==='home')){btn.hidden=false;$('span',btn).textContent=nearFloorStep()?floor.getSnapshot().active!.instruction:nearest?.name||'Your evening';}
+    if(active&&!modalOpen&&!walkingMoment&&(nearFloorStep()||nearest||sim.state.phase==='home')){btn.hidden=false;$('span',btn).textContent=nearFloorStep()?floor.getSnapshot().active!.instruction:nearest?.name||'Your evening';}
     else btn.hidden=true;
     if(active&&pendingStation){const pos=world.getPlayerPosition();if(Math.hypot(pos.x-pendingStation.x,pos.z-pendingStation.z)<(pendingStation.id.startsWith('npc:')?2.5:.65)){
       const target=pendingStation,action=pendingAction;pendingStation=null;

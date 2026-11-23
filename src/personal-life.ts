@@ -1,4 +1,5 @@
 import type { Simulation, ActionResult } from './simulation.ts';
+import { CAST, STORIES, afterword, invitation, restoreMoments, type MomentHistory, type Answer, type Encounter } from './shared-moments.ts';
 
 export const PEOPLE = ['maya','theo','jules','leon'] as const;
 export type Person = typeof PEOPLE[number];
@@ -8,6 +9,7 @@ export interface LifeMemory { id:string; day:number; title:string; body:string; 
 export interface PersonalMessage { id:string; day:number; from:string; title:string; body:string; kind:'family'|'person'|'invitation'; person?:Person; answered:string; due:number; resolved:boolean }
 export interface PersonalProject { id:Pursuit; stage:number; sessions:number; total:number; direction:string; completed:number; sharedWith:string }
 export interface PersonalData {
+ moments:MomentHistory;
  version:1; day:number; lastMinute:number; phase:string; value:Value; needs:{novelty:number;belonging:number;purpose:number;comfort:number};
  home:{tidy:number;pantry:number;plant:number;pet:boolean;petBond:number}; habits:Record<string,{total:number;streak:number;lastDay:number}>;
  projects:PersonalProject[]; people:Record<Person,{chapter:number;progress:number;support:number;lastContact:number;lastObservedRelation:number}>;
@@ -35,7 +37,7 @@ const arr=(v:unknown,max:number)=>Array.isArray(v)?v.slice(-max):[];
 const choose=<T extends string>(v:unknown,allow:T[],f:T):T=>allow.includes(v as T)?v as T:f;
 export function sanitizePersonalLife(value:unknown,day:number,minute:number,phase:string):PersonalData {
  const r=rec(value),v=r.version===1?r:{},n=rec(v.needs),h=rec(v.home),sl=rec(v.sleep);
- const data:PersonalData={version:1,day:Math.floor(number(v.day,day,day))||day,lastMinute:number(v.lastMinute,minute,1440),phase:text(v.phase,phase,20),value:choose(v.value,Object.keys(VALUES) as Value[],'curiosity'),needs:{novelty:number(n.novelty,64),belonging:number(n.belonging,60),purpose:number(n.purpose,58),comfort:number(n.comfort,70)},home:{tidy:number(h.tidy,75),pantry:Math.floor(number(h.pantry,2,8)),plant:number(h.plant,68),pet:h.pet===true,petBond:number(h.petBond,20)},habits:{},projects:[],people:{} as PersonalData['people'],messages:[],memories:[],actions:arr(v.actions,30).filter(x=>typeof x==='string'),observed:arr(v.observed,100).filter(x=>typeof x==='string'),pending:[],sleep:{hours:number(sl.hours,8,12),quality:text(sl.quality,'A fresh start',60),bedtime:number(sl.bedtime,1320,1440)},weather:text(v.weather,'Soft sunshine',40),serial:Math.floor(number(v.serial,1,1e7))};
+ const data:PersonalData={moments:restoreMoments(v.moments,day),version:1,day:Math.floor(number(v.day,day,day))||day,lastMinute:number(v.lastMinute,minute,1440),phase:text(v.phase,phase,20),value:choose(v.value,Object.keys(VALUES) as Value[],'curiosity'),needs:{novelty:number(n.novelty,64),belonging:number(n.belonging,60),purpose:number(n.purpose,58),comfort:number(n.comfort,70)},home:{tidy:number(h.tidy,75),pantry:Math.floor(number(h.pantry,2,8)),plant:number(h.plant,68),pet:h.pet===true,petBond:number(h.petBond,20)},habits:{},projects:[],people:{} as PersonalData['people'],messages:[],memories:[],actions:arr(v.actions,30).filter(x=>typeof x==='string'),observed:arr(v.observed,100).filter(x=>typeof x==='string'),pending:[],sleep:{hours:number(sl.hours,8,12),quality:text(sl.quality,'A fresh start',60),bedtime:number(sl.bedtime,1320,1440)},weather:text(v.weather,'Soft sunshine',40),serial:Math.floor(number(v.serial,1,1e7))};
  for(const id of ['care','reflect','explore','family','pet','project','support','cook','read','exercise']){const h=rec(rec(v.habits)[id]);data.habits[id]={total:Math.floor(number(h.total,0,1e6)),streak:Math.floor(number(h.streak,0,10000)),lastDay:Math.floor(number(h.lastDay,0,day))};}
  for(const id of PEOPLE){const p=rec(rec(v.people)[id]);data.people[id]={chapter:Math.floor(number(p.chapter,0,3)),progress:number(p.progress,0,4),support:Math.floor(number(p.support,0,10000)),lastContact:Math.floor(number(p.lastContact,0,day)),lastObservedRelation:number(p.lastObservedRelation,20)};}
  data.projects=arr(v.projects,4).map(rec).filter(p=>Object.hasOwn(PROJECTS,p.id)).map(p=>({id:p.id,stage:Math.floor(number(p.stage,0,4)),sessions:Math.floor(number(p.sessions,0,2)),total:Math.floor(number(p.total,0,1e6)),direction:choose(p.direction,PROJECTS[p.id as Pursuit].directions as string[],''),completed:Math.floor(number(p.completed,0,10000)),sharedWith:choose(p.sharedWith,[...PEOPLE,'neighbours'],'')})).filter((p,i,a)=>a.findIndex(x=>x.id===p.id)===i);
@@ -60,6 +62,11 @@ export class PersonalLife {
   const s=this.s,d=this.data;
   if(d.day<s.day){
    const old=d.day;
+   for(const person of CAST){
+    const encounter=d.moments.latest[person],item=d.moments.shelf[person],sender=STORIES[person].name;
+    if(encounter?.day===s.day-1)this.note('A note from '+sender,afterword(encounter),'person','morning-visit-'+person+'-'+s.day);
+    if(item?.used===s.day-1)this.note(sender+' wrote back',STORIES[person].fromHome,'person','morning-object-'+person+'-'+s.day);
+   }
    for(const id of PEOPLE){const p=d.people[id];p.progress++;if(p.progress>=3&&p.chapter<3){const chapter=NPC_LIVES[id].chapters[p.chapter];this.note(`${NPC_LIVES[id].name} · ${chapter.title}`,chapter.advance,'person',`life-${id}-${p.chapter}`);p.chapter++;p.progress=0;this.need('novelty',2);}}
    const bedtime=d.phase==='home'?d.lastMinute:d.sleep.bedtime;const hours=clamp((1920-bedtime)/60,6,10);d.sleep={hours,quality:hours>=8?'Room to recover':'A shorter night, a gentler morning',bedtime};
    const bonus=hours>=8?5:0;s.energy=clamp(s.energy+bonus);this.need('comfort',bonus);d.home.tidy=clamp(d.home.tidy-3);d.home.plant=clamp(d.home.plant-2);
@@ -87,6 +94,27 @@ export class PersonalLife {
   if(d.phase==='home'&&s.phase==='ending'){const bedtime=d.lastMinute;d.sleep={hours:clamp((1920-bedtime)/60,6,10),quality:'Your last evening of the first week',bedtime};}
   d.lastMinute=s.minute;d.phase=s.phase;
  }finally{this.syncing=false;}}
+ get invitation(){return invitation(this.data.moments,this.s.day,this.s.minute,this.s.phase);}
+ passInvitation(person:Person){if(this.invitation?.person!==person)return false;this.data.moments.offeredDay=this.s.day;return true;}
+ shareMoment(person:Person,answer:Answer):ActionResult{
+  const visit=this.invitation;
+  if(!visit||visit.person!==person||!['listen','share'].includes(answer))return {ok:false,title:'Another time',message:'This moment is no longer waiting.'};
+  const s=this.s,d=this.data,m=d.moments,entry:Encounter={person,answer,beat:visit.beat,day:s.day},response=visit.script[answer];
+  m.offeredDay=s.day;m.latest[person]=entry;m.visits[person]=Math.min(10000,m.visits[person]+1);
+  if(!m.shelf[person])m.shelf[person]={...entry,used:0};
+  this.relation(person,3);this.need('belonging',5);d.people[person].lastContact=s.day;
+  this.note(visit.story.name+' · '+visit.script.title,response.label+' '+response.reply,'person','shared-'+person+'-'+s.day);
+  this.sim.tick(8);
+  return {ok:true,title:visit.script.title,message:response.reply};
+ }
+ useKeepsake(person:Person):ActionResult{
+  const item=this.data.moments.shelf[person],story=STORIES[person];
+  if(!item||!story||this.s.phase!=='home'||this.s.afterHours?.area==='neighborhood'||item.used)return {ok:false,title:'An object with a story',message:'You can always come back and remember.'};
+  const reason=this.spend(10);if(reason)return {ok:false,title:'Tomorrow is fine',message:reason};
+  item.used=this.s.day;this.need('comfort',5);
+  this.note(story.item,story.evening,'moment','home-keepsake-'+person);
+  return {ok:true,title:story.item,message:story.evening};
+ }
  private sendDailyMessage(){const s=this.s,d=this.data;if(d.messages.some(m=>m.day===s.day))return;const index=(s.day-1)%6;
   if(index===0||index===4){const from=index===0?'Someone from home':'An old friend';d.messages.push({id:`personal-msg-${s.day}`,day:s.day,from,title:index===0?'How are you, really?':'Remember this?',body:index===0?'“I know you have a lot going on. No impressive news required. Tell me one small thing from your day.”':'“Found a photo of us from years ago. Want to catch up? I miss hearing what you are thinking about.”',kind:'family',answered:'',due:s.day+2,resolved:false});}
   else{const id=PEOPLE[(s.day-1)%4],p=d.people[id],chapter=NPC_LIVES[id].chapters[Math.min(p.chapter,2)];d.messages.push({id:`personal-msg-${s.day}`,day:s.day,from:NPC_LIVES[id].name,title:p.chapter===3?'A life still unfolding':chapter.title,body:p.chapter===3?`“The week has been full. I’m still making time for ${id==='maya'?'drawing':id==='theo'?'pottery':id==='jules'?'the repair table':'music'}. Want to hear about it?”`:chapter.setup,kind:'person',person:id,answered:'',due:s.day+2,resolved:false});}d.messages=d.messages.slice(-32);
