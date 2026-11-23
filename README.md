@@ -2,6 +2,14 @@
 
 A complete single-player 3D office life simulator for desktop and touch browsers. A five-day campaign follows a new hire through work, friendships, promotions and evenings at home, then opens into endless play.
 
+## Shared moments — from the coffee bar to your windowsill
+
+On your first Monday, join Maya for coffee from her note under wellbeing or from **People**. Walk there together, or tap **Meet now** to skip the walk. Both answers are valid. Each of the four colleagues has three conversations and remembers how you answered last time. Passing or walking away has no penalty; only a finished conversation uses eight minutes.
+
+Your first meeting with each person leaves a different object in the apartment: a drawing, a crooked bowl, a pocket radio or a demo tape. Click the object, or use **Places** at home, to remember the day it came from. Spend a little of your evening with it and the sender writes back the next morning. Your keepsakes and the choices behind them survive reloading.
+
+You can also see your own routines taking shape. On **Your life**, choose a phone call, time with Miso or a session on a personal project. Your avatar walks to the right part of the apartment and does it there. Move or choose **Stop** to leave without spending the time. A window garden grows from seeds as you work on it.
+
 ## Studio Stories — a place with a memory
 
 Independent now follows the people behind the work. Actual contributions open a conversation about authorship. Credit can bring a specialist to a rival’s attention; answering that offer changes payroll, the working relationship or who sits at the desk. Departing colleagues keep their history, and a rival engagement temporarily makes them unavailable to hire back. Client deliveries can lead to a case-study conversation that asks what the work really supports. Protected handovers reserve real time for two people, then ask the learner to apply the lesson on a real commission.

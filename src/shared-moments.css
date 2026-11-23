@@ -1,0 +1,29 @@
+/* Letters belong with the existing paper HUD; a conversation leaves its room in view. */
+body:has(.moment-scene) #app,body:has(.moment-scene) #toast-stack{visibility:hidden}
+#home-scene-strip{position:absolute;pointer-events:auto;left:50%;bottom:16px;transform:translateX(-50%);width:min(410px,94%);padding:12px 16px;background:#fbf5e8f5;color:#2c473b;border:1px solid #b9b99e;border-radius:7px;box-shadow:0 4px 19px #21332930;z-index:8}
+#home-scene-strip[hidden]{display:none}#home-scene-strip strong{display:block;font:1.35rem/1.15 var(--display,Georgia,serif);margin-top:3px}#home-scene-strip p{font-size:.95rem;line-height:1.4;margin:5px 0}#home-scene-strip div{display:flex;align-items:center;gap:10px}#home-scene-strip .eyebrow{font-size:.75rem}
+@media(max-width:700px){#home-scene-strip{bottom:calc(7px + env(safe-area-inset-bottom))}}
+.inner-thought.has-invite{border-color:#b6c5ac;color:#284d40}
+.inner-thought.has-invite span{color:#315d4d}.inner-thought.has-invite em{font-style:normal}
+.moment-letter{color:#273f35;background:#f6efdf;border:1px solid #cfbea1;border-left:4px solid #b57e50;border-radius:6px;padding:1rem 1.15rem;margin:0 0 1rem}
+.moment-letter .eyebrow{font-size:.75rem;letter-spacing:.1em;color:#5c6549}
+.moment-letter p,.moment-line{font-size:1.05rem;line-height:1.55;margin:.4rem 0 1rem}
+.moment-letter>div{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.moment-letter>button+.moment-answer{margin-top:.35rem}
+.moment-scene.modal-backdrop{align-items:flex-end;justify-content:center;background:linear-gradient(to bottom,transparent 32%,#21372a33);backdrop-filter:none;padding:max(14px,env(safe-area-inset-bottom)) 16px}
+.moment-scene .modal{width:min(540px,100%);max-height:56dvh;overflow:auto;background:#fbf5e8;border:1px solid #bead8f;box-shadow:0 6px 32px #16372c30}
+.moment-scene .modal-header{padding:14px 20px 6px;border-bottom:0}
+.moment-scene .modal-header h2{font-size:clamp(1.65rem,3vw,2.15rem);margin-top:3px}
+.moment-scene .modal-header .eyebrow{font-size:.75rem;color:#52664f;letter-spacing:.09em}
+.moment-scene .modal-body{padding:4px 20px 14px;overflow:visible}
+.moment-scene .modal-pause{display:none}
+.moment-line{color:#284136}
+.moment-replies{display:grid;gap:6px}
+.moment-answer{display:block;width:100%;min-height:42px;text-align:left;padding:.55rem .8rem;color:#284c3e;background:#eef1e3;border:1px solid #a9bb9f;border-radius:5px;font-size:.94rem;line-height:1.35}
+.moment-answer:hover,.moment-answer:focus-visible{background:#dce6d3;outline-offset:2px}
+.moment-scene .text-btn{display:block;margin-top:.6rem;color:#52644c}
+.moment-origin{background:#eee7d6;border-left:2px solid #aa8963;padding:.6rem .8rem;line-height:1.5;margin:0 0 .75rem}
+.moment-object-note{display:flex;align-items:flex-start;gap:.55rem;color:#455b4a;font-size:.94rem;line-height:1.45;margin:0 0 .9rem}
+.moment-object-note .icon{width:1.15rem;height:1.15rem;flex:none}
+@media(max-width:650px){.moment-scene.modal-backdrop{padding:0 8px max(6px,env(safe-area-inset-bottom))}.moment-scene .modal-header{padding:12px 14px 3px}.moment-scene .modal-body{padding:5px 14px 12px}.moment-line{font-size:1rem;margin:.25rem 0 .55rem}.inner-thought.has-invite span{display:block}.moment-scene .modal{max-height:62dvh}}
+@media(max-height:530px){.moment-scene.modal-backdrop{align-items:center;justify-content:flex-end}.moment-scene .modal{width:min(410px,55vw);max-height:94dvh}}
