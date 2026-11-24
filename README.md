@@ -5,7 +5,7 @@ A complete single-player 3D office life simulator for desktop and touch browsers
 ## Your first Monday
 
 New office-life stories begin with a skippable, three-part introduction: find your desk,
-complete the real five-message inbox assignment, then join Maya for “The chipped cup.”
+complete the real five-message inbox assignment with its introductory routing guide, then join Maya for “The chipped cup.”
 Her drawing becomes the same persistent keepsake you can revisit at home. The opening
 keeps the wider management controls out of the way, pauses passive shift time and delays
 timed repair incidents. Completed work and conversations still charge their usual time.

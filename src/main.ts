@@ -691,7 +691,7 @@ function playActivity(kind:MinigameKind){
   const session={finished:false};
   minigameCleanup=launchMinigame(kind,body,quality=>{
     if(session.finished)return;session.finished=true;closeModal();const r=sim.act(kind,quality);if(r.ok&&kind==='inbox')progressOpening('worked');result(r);
-  },sim.state.day*163+sim.state.completed*31+Math.floor(sim.state.minute),{difficulty:currentWorkDifficulty()});
+  },sim.state.day*163+sim.state.completed*31+Math.floor(sim.state.minute),{difficulty:openingActive()&&kind==='inbox'?'relaxed':currentWorkDifficulty()});
 }
 function showPeople(){
   const body=openModal('People, not just coworkers.','THE LIVES AROUND YOU');
