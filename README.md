@@ -9,8 +9,28 @@ complete the real five-message inbox assignment with its introductory routing gu
 Her drawing becomes the same persistent keepsake you can revisit at home. The opening
 keeps the wider management controls out of the way, pauses passive shift time and delays
 timed repair incidents. Completed work and conversations still charge their usual time.
-Finish the conversation to open the full day, or choose **Skip introduction** at any point.
+Finish the conversation to open daily work and exploration, or choose **Skip introduction** at any point.
 Each step saves with your story; existing saves and Independent mode are unchanged.
+
+## A little at a time
+
+New office-life stories introduce the wider systems through authored scenes, not a row
+of management buttons. After the first-Monday opening, Jules offers help with equipment
+once you have completed two daily tasks or reached 10:00. Your first evening invites a
+personal ambition. Morgan brings a client folder from Day 2; Theo talks about the director
+selection from Day 3. The objective holds one invitation at a time. Each conversation
+reveals the matching shortcut and explains where to find it again; keyboard and workstation
+routes respect the same introduction.
+
+**Another time** leaves a scene unaccepted and reoffers it next shift. You can return via
+its keyboard shortcut when ready (O equipment, L life, B contracts, V elections). Nothing
+is charged for the conversation. No repair, client contract or election deadline runs
+before that system is introduced. A late client/selection introduction starts the next
+shift; an early one starts that morning. The selection retains five working days, so a
+Day 3 start ends on Day 7 in continued play, rather than cutting the window short at Friday.
+Accepted contracts keep their normal terms. Unlocks and deferrals save with the story.
+Existing stories—including saves from the earlier first-Monday update—retain all access
+and accepted deadlines. Independent mode is unchanged.
 
 ## Shared moments — from the coffee bar to your windowsill
 

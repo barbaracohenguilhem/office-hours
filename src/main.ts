@@ -1,3 +1,4 @@
+import {featureKnown, discoveryReady, nextDiscovery, deferDiscovery, introduceFeature, DISCOVERY_STORIES, type Feature} from './discovery';
 import {advanceFirstDay, firstDayActive, FIRST_DAY_COPY, type FirstDayEvent} from './first-day';
 import {PersonalLife} from './personal-life';
 import type { Person } from './personal-life';
@@ -199,7 +200,7 @@ function confirmNewGame(){
 }
 function startGame(resume:boolean){
   if(resume){const latest=Simulation.load();if(latest){sim=latest;resetOfficeSystems();seenJournal=new Set();}}
-  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';sim=new Simulation();sim.state.name=name;sim.state.characterColor=color;sim.state.firstDay={step:'walk'};resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
+  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';sim=new Simulation();sim.state.name=name;sim.state.characterColor=color;sim.state.firstDay={step:'walk'};sim.state.discovery={unlocked:[],deferred:{}};resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
   if(sim.state.phase==='summary')showSummary();else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
@@ -211,9 +212,27 @@ function progressOpening(event:FirstDayEvent){
   if(event==='skip'||event==='finish'){leaveMoment();world.stop();pendingStation=null;pendingAction=null;}
   persist();updateHUD();
   if(!openingActive()){
-    toast('Monday is yours now.', 'Tasks shows your next small win. People is there whenever you want company.');
+    toast('Monday is yours now.', 'Start with your daily work and the people around you. The rest will find you, one story at a time.');
     $('#tasks-button').focus();
   }
+}
+function showDiscovery(id:Feature,after=()=>{}):boolean {
+  if(featureKnown(sim.state,id))return false;
+  const story=DISCOVERY_STORIES[id];
+  if(!discoveryReady(sim.state,id)){toast(story.speaker,story.wait);return true;}
+  const body=openModal(story.title,story.speaker.toUpperCase());
+  body.closest('.modal-backdrop')?.classList.add('moment-scene');
+  body.innerHTML=`<p class="moment-line">${escape(story.scene)}</p><button class="primary full" id="discovery-accept">${escape(story.action)}</button><button class="text-btn" id="discovery-later">Another time · no deadline starts</button>`;
+  $('#discovery-later').onclick=()=>{deferDiscovery(sim.state,id);persist();closeModal();after();};
+  $('#discovery-accept').onclick=()=>{
+    if(!introduceFeature(sim.state,id))return;
+    syncLife();persist();updateHUD();
+    body.innerHTML=`<p class="moment-line">${escape(story.reply)}</p><div class="button-row"><button class="secondary" id="discovery-back">Back to my day</button><button class="primary" id="discovery-open">${id==='equipment'?'See where to help':id==='ambitions'?'Open my life notebook':id==='contracts'?'See the agreement':'See the selection'}</button></div>`;
+    $('#discovery-back').onclick=()=>{closeModal();after();};
+    $('#discovery-open').onclick=()=>{closeModal();if(id==='equipment')showFloorBoard();else if(id==='ambitions')showPersonal('pursuits');else if(id==='contracts')showProjects();else showPolitics();};
+    $('#discovery-open').focus();
+  };
+  return true;
 }
 function openingAction(){
   const step=sim.state.firstDay?.step;
@@ -258,7 +277,7 @@ function renderHUD(){
   <div class="touch-joystick" id="joystick" aria-label="Drag to move"><div id="joystick-knob"></div></div>
   <span class="autosave-label" id="save-label">${icon('check')} Saved on this device</span>`;
   $('#tasks-button').onclick=showTasks;$('#places-button').onclick=showPlaces;$('#people-button').onclick=()=>sim.state.phase==='home'?showEvening():showPeople();$('#shop-button').onclick=showShop;$('#computer-button').onclick=()=>sim.state.phase==='home'?showCustomize():useComputer();
-  $('#career-button').onclick=showCareer;$('#pause-button').onclick=showPause;$('#objective-button').onclick=()=>{if(sim.state.phase==='office'&&floor.getSnapshot().active){goFloorStep();return;}const a=evenings.getSnapshot().appointment;if(sim.state.phase==='home'&&a)visitVenue(a.venue);else if(sim.state.phase==='home')showEvening();else showTasks()};$('#needs-help').onclick=showNeeds;
+  $('#career-button').onclick=showCareer;$('#pause-button').onclick=showPause;$('#objective-button').onclick=()=>{const discovery=nextDiscovery(sim.state);if(discovery&&!openingActive()){showDiscovery(discovery);return;}if(sim.state.phase==='office'&&floor.getSnapshot().active){goFloorStep();return;}const a=evenings.getSnapshot().appointment;if(sim.state.phase==='home'&&a)visitVenue(a.venue);else if(sim.state.phase==='home')showEvening();else showTasks()};$('#needs-help').onclick=showNeeds;
   $('#speed-button').onclick=()=>{speed=speed===1?2:speed===2?3:1;updateHUD()};
   $('#rotate-left').onclick=()=>world.rotate(Math.PI/4);$('#zoom-in').onclick=()=>world.zoom(.15);$('#zoom-out').onclick=()=>world.zoom(-.15);$('#camera-reset').onclick=()=>world.resetCamera();$('#camera-mode').onclick=toggleCamera;
   $('#listen-button').onclick=listenNearby;
@@ -268,7 +287,7 @@ function renderHUD(){
   const photo=document.createElement('div');photo.className='photo-controls';photo.innerHTML='<span>OFFICE HOURS / A MOMENT OF YOUR OWN</span><button id="photo-save">Take photo</button><button id="photo-exit">Back to your life</button>';app.append(photo);
   $('#photo-save').onclick=savePhoto;$('#photo-exit').onclick=()=>togglePhoto(false);$('#photo-button').onclick=()=>togglePhoto(true);
   $('#life-button').onclick=()=>showPersonal();$('#floor-button').onclick=showFloorBoard;$('#floor-marker').onclick=goFloorStep;
-  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else showPersonal();};$('#needs-help').parentElement!.append(thought);
+  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else if(featureKnown(sim.state,'ambitions'))showPersonal();else showPeople();};$('#needs-help').parentElement!.append(thought);
   const strip=document.createElement('aside');strip.id='home-scene-strip';strip.hidden=true;strip.innerHTML='<span class="eyebrow">AT HOME</span><strong></strong><p role="status"></p><div><button class="small-button" data-home-finish>Finish now</button><button class="text-btn" data-home-stop>Stop</button></div>';app.append(strip);$('[data-home-stop]',strip).onclick=clearHomeScene;$('[data-home-finish]',strip).onclick=finishHomeScene;
   const opening=document.createElement('aside');opening.id='first-day-card';opening.hidden=true;opening.setAttribute('aria-labelledby','first-day-title');
   opening.innerHTML='<span class="eyebrow" id="first-day-progress"></span><div role="status" aria-live="polite" aria-atomic="true"><h2 id="first-day-title"></h2><p id="first-day-detail"></p></div><button class="primary full" id="first-day-action"></button><small id="first-day-clock"></small><button class="text-btn" id="first-day-skip">Skip introduction · explore freely</button>';app.append(opening);
@@ -281,8 +300,9 @@ function updateHUD(){
   updateOpening();
   personal.sync();const thought=document.querySelector('#inner-thought'),visit=availableMoment();if(thought){thought.classList.toggle('has-invite',!!(visit||walkingMoment));thought.innerHTML=walkingMoment?'<span>Walking with '+escape(STORIES[walkingMoment].name)+' · Meet now →</span><em>Skip the walk, or move to cancel.</em>':visit?'<span>'+escape(visit.story.name)+' · Join for 8 min →</span><em>“'+escape(visit.story.invite)+'”</em>':`<span>${escape(personal.mood.name)}</span><em>“${escape(personal.mood.thought)}”</em>`;}
   const evening=evenings.getSnapshot();
-  $('#floor-button').hidden=s.phase!=='office';
-  $('#projects-button').hidden=s.phase==='home';$('#promotion-button').hidden=s.phase==='home';$('#life-button span').textContent='Your life';$('#tasks-button span').textContent=s.phase==='home'?'Home':'Tasks';
+  $('#floor-button').hidden=s.phase!=='office'||!featureKnown(s,'equipment');
+  $('#life-button').hidden=!featureKnown(s,'ambitions');
+  $('#projects-button').hidden=s.phase==='home'||!featureKnown(s,'contracts');$('#promotion-button').hidden=s.phase==='home'||!featureKnown(s,'elections');$('#life-button span').textContent='Your life';$('#tasks-button span').textContent=s.phase==='home'?'Home':'Tasks';
   const workload=pressure.getSnapshot();
   $('#project-alert').hidden=!workload.active||(!workload.workload.overloaded&&!workload.warnings.length);
   $('#projects-button').setAttribute('aria-label',workload.active&&workload.workload.overloaded?'Projects · overcommitted':'Projects');
@@ -301,6 +321,12 @@ function updateHUD(){
   $('#objective-meta').textContent=s.phase==='home'?(evening.appointment?'TONIGHT · 18:30–22:00':'BEYOND THE DESK'):`${done} / ${s.tasks.length} DAILY TASKS COMPLETE`;
   const issue=floor.getSnapshot().active;$('#objective-button').classList.toggle('floor-objective',s.phase==='office'&&!!issue);
   if(s.phase==='office'&&issue){$('#objective-text').textContent=issue.instruction;$('#objective-meta').textContent=`LIVE · ${Math.ceil(issue.remaining)} MIN LEFT · ${issue.step+1}/3`;$('#objective-button').setAttribute('aria-label',`${issue.title}. ${issue.instruction}. ${Math.ceil(issue.remaining)} minutes left`);}else $('#objective-button').removeAttribute('aria-label');
+  const discovery=nextDiscovery(s);
+  if(discovery&&!openingActive()){
+    $('#objective-meta').textContent=DISCOVERY_STORIES[discovery].speaker.toUpperCase()+' · A MOMENT TOGETHER';
+    $('#objective-text').textContent=DISCOVERY_STORIES[discovery].invitation;
+    $('#objective-button').classList.remove('floor-objective');$('#objective-button').removeAttribute('aria-label');
+  }
   $('#task-count').textContent=String(s.tasks.length-done);$('#task-count').hidden=s.phase!=='office';
   const unread=life.getSnapshot().messages.filter(m=>!m.read).length;$('#mail-count').textContent=String(unread);$('#mail-count').hidden=s.phase!=='office'||!unread;$('#computer-button span').textContent=s.phase==='home'?'Style':'Computer';
   for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);$(`#value-${key}`).textContent=String(val);$(`#bar-${key}`).style.width=`${val}%`;$(`#need-${key}`).classList.toggle('low',val<25);}
@@ -377,9 +403,10 @@ function useComputer(initialApp:ComputerApp='mail'){
 function showComputer(initialApp:ComputerApp='mail'){
   const body=openModal('Meridian OS',sim.state.phase==='home'?'YOUR NOTEBOOK · OFF THE CLOCK':'YOUR DESKTOP · YOUR WORKDAY',true,true);
   body.closest('.modal')?.classList.add('computer-modal');currentActivity='typing';world.setPlayerActivity('typing');
-  computerCleanup=mountComputer(body,life,{initialApp,onProjects:()=>showProjects(),onPolitics:()=>showPolitics(),onResult:result,onClose:closeModal,onWork:kind=>{closeModal();if(['inbox','report'].includes(kind))playActivity(kind);else travelTo(kind,kind)},onTravel:changeDepartment});
+  computerCleanup=mountComputer(body,life,{initialApp,onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal,onWork:kind=>{closeModal();if(['inbox','report'].includes(kind))playActivity(kind);else travelTo(kind,kind)},onTravel:changeDepartment});
 }
 function showFloorBoard(){
+  if(showDiscovery('equipment'))return;
  if(sim.state.phase!=='office'){toast('Back tomorrow','The office floor is quiet after your shift.');return;}
  const body=openModal('The office has a life of its own.','LIVE FLOOR · PEOPLE & EQUIPMENT',true,true);
  renderFloorBoard(body,floor,{onGo:()=>{closeModal();goFloorStep();},onResult:result,onRefresh:showFloorBoard});
@@ -421,6 +448,7 @@ function updateFloorWorldUI(){
 }
 
 function showPersonal(initial:'today'|'pursuits'|'people'|'memories'='today'){
+  if(showDiscovery('ambitions'))return;
  const body=openModal('A whole life.','OFFICE HOURS · BEYOND YOUR JOB TITLE',true,true);
  personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial,stageHomeAction);
 }
@@ -509,6 +537,7 @@ function addInvitation(host:HTMLElement){
  card.querySelector<HTMLButtonElement>('.primary')!.onclick=meetForMoment;card.querySelector<HTMLButtonElement>('.text-btn')!.onclick=()=>{personal.passInvitation(v.person);card.remove();persist();updateHUD();};
 }
 function showEvening(initialTab:'tonight'|'ambitions'|'memories'='tonight',venue?:EveningVenue){
+  if(showDiscovery('ambitions'))return;
   const body=openModal(venue?VENUE_NAMES[venue]:'A life beyond the desk.',venue?'THE NEIGHBORHOOD · YOUR EVENING':'PLANS · PEOPLE · THE THINGS THAT MATTER',true,true);
   eveningCleanup=mountAfterHours(body,evenings,{initialTab,venue,onResult:result,onVisit:visitVenue,onTravel:area=>changeEveningArea(area,area==='home'),onChoice:(choiceId,place)=>submitEveningAction({type:'choice',choiceId,venue:place},place),onActivity:(id,place)=>submitEveningAction({type:'activity',id,venue:place},place),onClose:closeModal});
 }
@@ -536,6 +565,7 @@ async function savePhoto(){
 }
 function currentWorkDifficulty():PressureDifficulty {return pressure.getSnapshot().active?pressure.getSnapshot().difficulty:'standard';}
 function showProjects(){
+  if(showDiscovery('contracts'))return;
   const body=openModal('The promises you make.','PROJECTS · PRESSURE · YOUR CAPACITY',true,true);
   body.closest('.modal')?.classList.add('pressure-modal');
   pressureCleanup=mountPressure(body,pressure,{onResult:result,onWork:beginProjectStage,onClose:closeModal});
@@ -561,6 +591,7 @@ function playProjectStage(projectId:string,stageId:string,approach:WorkApproach)
   },seed,{difficulty:currentWorkDifficulty()});
 }
 function showPolitics(initialTab:'promotion'|'notes'|'results'='promotion'){
+  if(showDiscovery('elections'))return;
   politics.sync();const body=openModal('One chair. Three candidates.','THE DIRECTOR SELECTION',true,true);
   body.closest('.modal')?.classList.add('politics-modal');
   politicsCleanup=mountPolitics(body,politics,{initialTab,onResult:result,onFindEncounter:findEncounter});
@@ -730,6 +761,7 @@ function showShop(){
 function showCareer(){
   const career=sim.getCareer(),s=sim.state,body=openModal('Make a life. Build a career.','YOUR STORY SO FAR');
   body.innerHTML=`<div class="career-overview"><span class="person-avatar large" style="background:${s.characterColor}">${escape(s.name.charAt(0))}</span><div><h3>${escape(s.name)}</h3><p>${escape(career.title)} at Meridian Studio</p></div></div><div class="stat-row"><div><strong>${Math.round(s.xp)}</strong><span>EXPERIENCE</span></div><div><strong>${Math.round(s.reputation)}</strong><span>REPUTATION</span></div><div><strong>${s.completed}</strong><span>TASKS DONE</span></div></div><div class="career-ladder">${CAREERS.map(c=>`<div class="career-step ${s.xp>=c.xp?'reached':''}"><span>${icon(s.xp>=c.xp?'check':'bag')}</span><div><strong>${escape(c.title)}</strong><small>${c.xp} XP · ${money(c.salary)} daily salary</small></div>${career.title===c.title?'<b>YOU ARE HERE</b>':''}</div>`).join('')}</div><button class="primary full" id="career-selection">The director selection ${icon('star')}</button><p class="small-note">${escape(politics.getSnapshot().currentBoss.detail)}</p><button class="secondary full" id="career-management">Open your team workspace ${icon('people')}</button>${s.history.length?`<h3 class="section-title">The days that got you here</h3><div class="history-list">${s.history.slice(-5).reverse().map(h=>`<div><span>Day ${h.day}</span><strong>${escape(h.headline)}</strong><b>${escape(h.grade)}</b></div>`).join('')}</div>`:''}<p class="small-note">Good work earns experience. Choices, relationships and balance shape the story you take home.</p>`;
+  $('#career-selection').hidden=!featureKnown(sim.state,'elections');
   $('#career-selection').onclick=()=>showPolitics();
   $('#career-management').onclick=()=>useComputer('team');
 }
@@ -749,6 +781,7 @@ function showSummary(){
   $('#go-home').onclick=()=>{sim.goHome();closeModal();setHomeScene(true);lastPhase=sim.state.phase;persist();updateHUD();showHome();};
 }
 function showHome(){
+  if(!featureKnown(sim.state,'ambitions')&&sim.state.discovery?.deferred.ambitions!==sim.state.day&&showDiscovery('ambitions',showHome))return;
   if(evenings.getSnapshot().area==='neighborhood'){changeEveningArea('home',true);return;}
   const body=openModal('The rest of your life.','HOME · EVENING');
   const eveningNote=life.getSnapshot().journal.find(j=>j.id===`d${sim.state.day}-evening-work`);
@@ -757,8 +790,8 @@ function showHome(){
   body.querySelectorAll<HTMLButtonElement>('[data-home]').forEach(b=>{if(sim.state.dailyStats.homeActivities.includes(b.dataset.home!)){b.disabled=true;const detail=b.querySelector('small');if(detail)detail.textContent='Enjoyed this evening.'}});
   const recovery=pressure.getSnapshot();
   if(recovery.active){const note=document.createElement('div');note.className='pressure-intro';note.innerHTML=`<strong>Accumulated fatigue · ${Math.round(recovery.fatigue)} / 100</strong><p>${escape(recovery.recovery)}</p>`;body.prepend(note);}
-  const city=document.createElement('div');city.className='evening-home-invite';const appointment=evenings.getSnapshot().appointment;city.innerHTML=`<span>BEYOND THE DESK</span><strong>${appointment?`${escape(appointment.name)} is waiting for tonight.`:'There is a whole evening outside.'}</strong><p>${appointment?`${escape(VENUE_NAMES[appointment.venue])} · 18:30–22:00. Leave time for your plan. Sleeping now counts as a missed meeting.`:'A café, a bookshop, a pocket park. Explore the neighborhood and make time for your own life.'}</p><button class="primary" id="home-evening">${appointment?'See tonight’s plan':'Explore your evening'}</button>`;body.prepend(city);$('#home-evening').onclick=()=>showEvening();
-  const notebook=document.createElement('button');notebook.className='action-card';notebook.innerHTML=`<span class="action-icon">${icon('heart')}</span><span><strong>My life, at home</strong><small>${escape(personal.mood.name)} · Personal projects, home rituals, your phone and Miso.</small></span>${icon('chevron')}`;notebook.onclick=()=>showPersonal();body.querySelector('.home-actions')?.prepend(notebook);
+  const city=document.createElement('div');city.className='evening-home-invite';city.hidden=!featureKnown(sim.state,'ambitions');const appointment=evenings.getSnapshot().appointment;city.innerHTML=`<span>BEYOND THE DESK</span><strong>${appointment?`${escape(appointment.name)} is waiting for tonight.`:'There is a whole evening outside.'}</strong><p>${appointment?`${escape(VENUE_NAMES[appointment.venue])} · 18:30–22:00. Leave time for your plan. Sleeping now counts as a missed meeting.`:'A café, a bookshop, a pocket park. Explore the neighborhood and make time for your own life.'}</p><button class="primary" id="home-evening">${appointment?'See tonight’s plan':'Explore your evening'}</button>`;body.prepend(city);$('#home-evening').onclick=()=>showEvening();
+  const notebook=document.createElement('button');notebook.className='action-card';notebook.hidden=!featureKnown(sim.state,'ambitions');notebook.innerHTML=`<span class="action-icon">${icon('heart')}</span><span><strong>My life, at home</strong><small>${escape(personal.mood.name)} · Personal projects, home rituals, your phone and Miso.</small></span>${icon('chevron')}`;notebook.onclick=()=>showPersonal();body.querySelector('.home-actions')?.prepend(notebook);
   const shelf=CAST.filter(p=>personal.data.moments.shelf[p]);if(shelf.length){const objects=document.createElement('aside');objects.className='moment-letter';objects.innerHTML='<span class="eyebrow">YOUR WINDOWSILL</span><p>'+escape(shelf.length===1?'You brought something home.':'A few stories live here now.')+'</p>';for(const who of shelf){const b=document.createElement('button');b.className='moment-answer';b.textContent=STORIES[who].item;b.onclick=()=>{closeModal();travelTo('home-keepsake:'+who);};objects.append(b);}body.prepend(objects);}
   $('#home-journal').onclick=()=>showComputer('journal');$('#home-decorate').onclick=showCustomize;$('#home-shop').onclick=showShop;$('#enjoy-home').onclick=closeModal;$('#sleep-next-day').onclick=sleepAndContinue;
 }

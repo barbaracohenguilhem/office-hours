@@ -1,3 +1,4 @@
+import {featureKnown} from './discovery.ts';
 import { floorReservedNpc, floorWorkPenalty } from './floor-state.ts';
 import {COWORKERS,type Simulation,type GameState,type ActionResult,type WorkAction} from './simulation.ts';
 import {sanitizePressure,pressureWorkPenalty,PRESSURE_DIFFICULTIES,type PressureData,type PressureProjectData,type PressureStageData,type PressureJobData} from './pressure-state.ts';
@@ -72,6 +73,7 @@ export class OfficePressure implements PressureBridge {
   if(this.syncing)return;this.syncing=true;
   try{
    const s=this.s,d=this.data;
+   if(!featureKnown(s,'contracts')){d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;}
    if(d.day!==s.day){
     // Jobs cannot complete overnight when the player ended the assigned shift early.
     for(const j of d.jobs.filter(j=>j.status==='working'&&j.dueDay<s.day))this.interrupt(j);
@@ -81,7 +83,7 @@ export class OfficePressure implements PressureBridge {
     if(d.pendingDifficulty){d.difficulty=d.pendingDifficulty;d.pendingDifficulty=null;this.note(`difficulty-${s.day}`,'A different pace',`${d.difficulty[0].toUpperCase()+d.difficulty.slice(1)} mode begins today. Accepted contracts keep their original terms.`);}
     d.day=s.day;d.observedTaskIds=[];d.homeActivities=[];d.recoveryApplied=false;d.dayPeakStress=0;d.lateMinutes=0;d.lastMinute=540;
    }
-   const active=s.day>=d.startsDay;
+   const active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
    if(active){
     for(const task of s.tasks.filter(t=>t.done&&!d.observedTaskIds.includes(t.id))){
      d.observedTaskIds.push(task.id);
@@ -122,7 +124,7 @@ export class OfficePressure implements PressureBridge {
  }
  private estimate(p:PressureProjectData):number {return this.required(p).filter(s=>!s.complete).length*40+(p.setback==='resolved'?0:40)+Math.ceil(p.debt/4)*25+10;}
  getSnapshot():PressureSnapshot {
-  this.sync();const s=this.s,d=this.data,active=s.day>=d.startsDay;
+  this.sync();const s=this.s,d=this.data,active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
   const projects=d.projects.map(p=>this.projectView(p)),dailyTaskMinutes=s.tasks.filter(t=>!t.done&&!s.officeLife?.delegated.some(j=>j.taskId===t.id&&j.status==='working')).reduce((n,t)=>n+this.sim.getActionCost(t.action),0);
   const today=s.phase==='office'?Math.max(0,1020-s.minute):0,committed=projects.filter(p=>p.status==='active').reduce((n,p)=>n+Math.ceil(p.estimatedMinutes/Math.max(1,p.deadlineDay-s.day+1)),0)+dailyTaskMinutes;
   const stretchReason=!active?`Opens on Day ${d.startsDay}.`:s.phase!=='office'?'Review new commitments during your shift.':d.standing<35?'Rebuild client standing to 35 before taking extra work.':d.projects.some(p=>p.stretch&&p.status==='active')?'You already have a stretch commitment.':!d.projects.some(p=>!p.stretch&&p.status==='active')?'Finish the current cycle; new offers arrive next shift.':this.roomFor(10);
@@ -151,6 +153,7 @@ export class OfficePressure implements PressureBridge {
   return{id:p.id,title:p.title,client:p.client,brief:p.brief,stretch:p.stretch,scope:p.scope,status:p.status,deadline:stamp(p.deadlineDay,p.deadlineMinute),deadlineDay:p.deadlineDay,deadlineMinute:p.deadlineMinute,remainingMinutes:Math.round(this.remaining(p)),reward:this.reward(p),standingReward:p.recovery?20:p.scope==='bold'?14:p.scope==='lean'?7:11,estimatedMinutes:this.estimate(p),capacityLabel:`${this.estimate(p)} minutes of focused work and checks remain`,quality:this.projectQuality(p),qualityTarget:target,debt:p.debt,stages,scopeChoices,choices,setback:{title:def.setback,forecast:def.forecast,status:p.setback,detail:p.setback==='forecast'?def.forecast:p.setback==='resolved'?p.recovery?'Recovery briefs avoid uncertain outside dependencies.':`Resolved: ${p.setbackChoice||'agreed scope'}.`:def.detail,choices:[choice('verify','Verify it yourself','40 minutes and 8 energy. Preserves the full promise and client standing.',resolveReason||this.roomFor(40)),choice('specialist','Commission a specialist','5 minutes and $25 team budget, then 2 correction points to review. Preserves scope; does not finish the next stage.',resolveReason||((s.officeLife?.budget??0)<25?'Needs $25 team budget; Morgan can provide support.':this.roomFor(5))),choice('cut','Reduce the promise','10 minutes, −2 client standing and lean-scope payout. Removes uncertainty by committing to less.',resolveReason||this.roomFor(10))]},deliverable:!deliveryReason,deliveryReason,outcome:p.outcome};
  }
  act(action:PressureAction):ActionResult {
+  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   this.sync();const s=this.s,d=this.data;
   if(action.type==='difficulty'){
    if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return fail('Choose a valid pace','Choose relaxed, standard or demanding.');

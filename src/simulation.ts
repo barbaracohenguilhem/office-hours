@@ -1,3 +1,4 @@
+import {restoreDiscovery, type Discovery} from './discovery.ts';
 import {restoreFirstDay, type FirstDay} from './first-day.ts';
 import {sanitizePersonalLife, type PersonalData} from './personal-life.ts';
 /** Office Hours — deterministic career and life simulation. */
@@ -38,6 +39,7 @@ export interface DailyStats {
   breaks: number; homeSpent: number;
 }
 export interface GameState {
+  discovery?: Discovery;
   firstDay?: FirstDay;
   version: number; name: string; day: number; minute: number; phase: Phase;
   money: number; xp: number; reputation: number; energy: number; hunger: number;
@@ -228,6 +230,7 @@ function restore(value: unknown): GameState {
   state.inventory = listOf(data.inventory, UPGRADES.map(item => item.id));
   state.achievements = listOf(data.achievements, ACHIEVEMENTS);
   state.storyFlags = listOf(data.storyFlags, FLAGS);
+  state.discovery = restoreDiscovery(data.discovery,state.day);
   state.firstDay = state.day === 1 && state.phase === 'office' ? restoreFirstDay(data.firstDay) : undefined;
   state.focus = data.focus === 'craft' || data.focus === 'people' ? data.focus : 'balance';
   state.endless = data.endless === true;

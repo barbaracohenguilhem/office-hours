@@ -1,3 +1,4 @@
+import {featureKnown} from './discovery.ts';
 import {firstDayActive} from './first-day.ts';
 import type {Simulation,GameState,ActionResult} from './simulation.ts';
 import {sanitizeFloor,floorWorkPenalty,type FloorData,type FloorEvent,type FloorPerson,type FloorScenario,type FloorStation,type FloorPuzzle,type FloorUpgrade} from './floor-state.ts';
@@ -48,7 +49,7 @@ export class FloorEngine {
   if(this.syncing)return;this.syncing=true;
   try {const d=this.data,s=this.state;
    // Let new players find their feet before introducing a timed repair.
-   if(firstDayActive(s.firstDay)){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
+   if(firstDayActive(s.firstDay)||!featureKnown(s,'equipment')){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
    if(d.day!==s.day){if(d.active)this.finishEvent(d.active,false);d.day=s.day;d.phase=s.phase;d.spawned=0;d.seenToday=[];d.nextSpawn=s.minute<=880?s.minute+3:1021;d.serviceHealth=clamp(d.serviceHealth+5,25,100);}
    if(s.phase!=='office'){if(d.active)this.finishEvent(d.active,false);d.phase=s.phase;d.lastMinute=s.minute;return;}
    d.phase=s.phase;
@@ -86,6 +87,7 @@ export class FloorEngine {
   return '';
  }
  act(action:FloorAction):ActionResult {
+  if(!featureKnown(this.state,'equipment'))return fail('Talk with Jules first','No repair deadline is running until Jules introduces the equipment.');
   this.sync();const d=this.data,s=this.state;
   if(s.phase!=='office')return fail('The floor is closed','Take care of your evening. The next shift brings new opportunities.');
   if(action.type==='upgrade'){
