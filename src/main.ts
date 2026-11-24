@@ -1,3 +1,4 @@
+import {advanceFirstDay, firstDayActive, FIRST_DAY_COPY, type FirstDayEvent} from './first-day';
 import {PersonalLife} from './personal-life';
 import type { Person } from './personal-life';
 import type { PersonalAction } from './personal-life';
@@ -11,6 +12,7 @@ import '@fontsource/dm-sans/600.css';
 import '@fontsource/dm-sans/700.css';
 import '@fontsource/libre-caslon-display/400.css';
 import './style.css';
+import './first-day.css';
 import './life-ui.css';
 import { OfficeWorld, STATIONS } from './world';
 import type { Station } from './world';
@@ -134,7 +136,7 @@ function syncLife(notify=false){
   const floorView=floor.getSnapshot();
   world.setCoworkerRoutines(s.coworkers.map(p=>({id:p.id,station:p.station,activity:p.activity,mood:p.mood})));
   world.setFloorScene(floorView);
-  if(notify&&started)for(const n of floorView.notices)if(!seenFloorNotices.has(n.id)){toast(n.title,n.body);seenFloorNotices.add(n.id);}
+  if(notify&&started&&!openingActive())for(const n of floorView.notices)if(!seenFloorNotices.has(n.id)){toast(n.title,n.body);seenFloorNotices.add(n.id);}
   if(floorView.active?.id!==floorSpeechId){floorSpeechId=floorView.active?.id||'';floorSpeechUntil=worldTime+14;}
   const encounter=politics.getEncounter();
   world.setOverheardScene(encounter?{id:encounter.id,station:encounter.station,participants:encounter.npcIds.map(id=>id==='boss'?'morgan':id)}:null);
@@ -142,7 +144,7 @@ function syncLife(notify=false){
   const evening=evenings.getSnapshot();
   if(sim.state.phase==='home')world.setEveningArea(evening.area);
   world.setKeepsakes(CAST.filter(p=>!!personal.data.moments.shelf[p]));world.setGardenGrowth(personal.data.projects.find(p=>p.id==='garden')?.stage??-1);world.setMementos(evening.mementos);world.setPersonalHome(personal.data.home.pet,personal.data.home.petBond,personal.data.projects.filter(p=>p.stage===4).map(p=>p.id));world.setEveningCast(evening.appointment?.ready?evening.appointment.npcId:null,evening.appointment?.ready?evening.appointment.venue:null);
-  if(notify&&started)for(const m of evening.memories)if(!seenEveningMemories.has(m.id)){toast(m.title,m.body);seenEveningMemories.add(m.id);}
+  if(notify&&started&&!openingActive())for(const m of evening.memories)if(!seenEveningMemories.has(m.id)){toast(m.title,m.body);seenEveningMemories.add(m.id);}
   if(sim.state.phase==='office'&&(sim.state.officeLife?.carryingPacket||floorView.active?.carrying)&&currentActivity!=='typing'&&currentActivity!=='repair')currentActivity='carry';
   else if(currentActivity==='carry')currentActivity='idle';
   world.setPlayerActivity(homeScene&&homeScene.elapsed!==null?homeScene.scene.pose:currentActivity);
@@ -152,10 +154,10 @@ function syncLife(notify=false){
       pendingStation={...pendingStation,x:moving.x,z:moving.z};world.goTo(moving.x,moving.z);
     }
   }
-  if(notify&&started){for(const item of personal.data.memories){if(!seenPersonal.has(item.id)){if(item.kind==='person'||item.kind==='milestone')toast(item.title,item.body);seenPersonal.add(item.id);}}}
-  if(notify&&started){for(const item of s.journal){if(!seenJournal.has(item.id)){toast(item.title,item.body);seenJournal.add(item.id)}}}
+  if(notify&&started&&!openingActive()){for(const item of personal.data.memories){if(!seenPersonal.has(item.id)){if(item.kind==='person'||item.kind==='milestone')toast(item.title,item.body);seenPersonal.add(item.id);}}}
+  if(notify&&started&&!openingActive()){for(const item of s.journal){if(!seenJournal.has(item.id)){toast(item.title,item.body);seenJournal.add(item.id)}}}
   else s.journal.forEach(j=>seenJournal.add(j.id));
-  if(notify&&started){for(const item of pressure.getSnapshot().journal){if(!seenPressureJournal.has(item.id)){toast(item.title,item.body);seenPressureJournal.add(item.id)}}}
+  if(notify&&started&&!openingActive()){for(const item of pressure.getSnapshot().journal){if(!seenPressureJournal.has(item.id)){toast(item.title,item.body);seenPressureJournal.add(item.id)}}}
   return s;
 }
 function actLife(action:OfficeAction){const r=life.act(action);result(r);return r;}
@@ -171,6 +173,7 @@ function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);w
 
 function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
+  document.body.classList.remove('first-day');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
   app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
@@ -196,17 +199,50 @@ function confirmNewGame(){
 }
 function startGame(resume:boolean){
   if(resume){const latest=Simulation.load();if(latest){sim=latest;resetOfficeSystems();seenJournal=new Set();}}
-  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';sim=new Simulation();sim.state.name=name;sim.state.characterColor=color;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
+  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';sim=new Simulation();sim.state.name=name;sim.state.characterColor=color;sim.state.firstDay={step:'walk'};resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
   if(sim.state.phase==='summary')showSummary();else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
   else if(!resume)showWelcome();else toast(`Welcome back, ${sim.state.name}.`,'Your story picks up right where you left it.');
 }
+function openingActive(){return firstDayActive(sim.state.firstDay);}
+function progressOpening(event:FirstDayEvent){
+  if(!advanceFirstDay(sim.state.firstDay,event))return;
+  if(event==='skip'||event==='finish'){leaveMoment();world.stop();pendingStation=null;pendingAction=null;}
+  persist();updateHUD();
+  if(!openingActive()){
+    toast('Monday is yours now.', 'Tasks shows your next small win. People is there whenever you want company.');
+    $('#tasks-button').focus();
+  }
+}
+function openingAction(){
+  const step=sim.state.firstDay?.step;
+  if(step==='walk')travelTo('desk');
+  else if(step==='work')travelTo('desk','inbox');
+  else if(step==='coffee'){
+    if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}
+    else meetForMoment();
+  }else if(step==='ready')progressOpening('finish');
+}
+function updateOpening(){
+  const active=openingActive(),card=$('#first-day-card');
+  document.body.classList.toggle('first-day',active);card.hidden=!active;
+  if(!active)return;
+  const step=sim.state.firstDay!.step as keyof typeof FIRST_DAY_COPY,copy=FIRST_DAY_COPY[step];
+  if(card.dataset.step!==step){
+    card.dataset.step=step;
+    $('#first-day-progress').textContent=`YOUR FIRST MONDAY · ${copy.number} / 3`;
+    $('#first-day-title').textContent=copy.title;
+    $('#first-day-detail').textContent=copy.detail;
+  }
+  $('#first-day-action').textContent=walkingMoment?'Meet Maya now · skip the walk':copy.action;
+  $('#first-day-clock').textContent='Take your time. Only finished activities spend shift time.';
+}
 function showWelcome(){
-  const body=openModal('Every week starts somewhere.','MONDAY · YOUR FIRST DAY');
-  body.innerHTML=`<div class="welcome-note"><span class="letter-mark">M.</span><p>Welcome to Meridian, <strong>${escape(sim.state.name)}</strong>.</p><p>Your desk is ready. Maya usually pours more coffee than she needs. If she offers you a cup, join her from the note under your wellbeing or open People.</p><p>A colleague may also need a hand with the equipment. Follow the orange marker to collect supplies and make repairs, or start your daily work at your desk.</p><p>Your normal work, career and evening life are still here. You decide what gets your attention.</p><span class="signature">Morgan<br><small>Your manager</small></span></div><div class="intro-controls"><span>${icon('map')} Click the floor to walk</span><span>${icon('bag')} Click a station to use it</span><span>${icon('tasks')} Your daily plan is in Tasks</span></div><button class="primary full" id="begin-day">Step into the office ${icon('chevron')}</button>`;
-  body.querySelector('.welcome-note .signature')?.insertAdjacentHTML('beforebegin','<p>Press <strong>O</strong> for the live floor, <strong>B</strong> for projects and <strong>L</strong> for life after work. Menus pause the clock; walking keeps the office moving.</p>');
-  $('#begin-day').onclick=()=>{closeModal();toast('Your first Monday','Maya has coffee on. You can find her invitation under your wellbeing or in People.');};
+  const body=openModal('You don’t have to know everything yet.','MONDAY · 09:00');
+  body.innerHTML=`<div class="welcome-note"><span class="letter-mark">M.</span><p>Welcome to Meridian, <strong>${escape(sim.state.name)}</strong>.</p><p>Your desk is by the window. Start with the inbox—just five messages. Then find Maya. She’s already put a second cup on the counter.</p><p>The rest can wait until you’ve found your feet.</p><span class="signature">Morgan<br><small>Your manager</small></span></div><button class="primary full" id="begin-day">Find my feet ${icon('chevron')}</button><button class="text-btn" id="skip-welcome">I know my way around · skip introduction</button>`;
+  $('#begin-day').onclick=()=>{closeModal();$('#first-day-action').focus();};
+  $('#skip-welcome').onclick=()=>{closeModal();progressOpening('skip');};
 }
 function renderHUD(){
   app.innerHTML=`<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="Change game speed">1×</button></div></header>
@@ -234,11 +270,15 @@ function renderHUD(){
   $('#life-button').onclick=()=>showPersonal();$('#floor-button').onclick=showFloorBoard;$('#floor-marker').onclick=goFloorStep;
   const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else showPersonal();};$('#needs-help').parentElement!.append(thought);
   const strip=document.createElement('aside');strip.id='home-scene-strip';strip.hidden=true;strip.innerHTML='<span class="eyebrow">AT HOME</span><strong></strong><p role="status"></p><div><button class="small-button" data-home-finish>Finish now</button><button class="text-btn" data-home-stop>Stop</button></div>';app.append(strip);$('[data-home-stop]',strip).onclick=clearHomeScene;$('[data-home-finish]',strip).onclick=finishHomeScene;
+  const opening=document.createElement('aside');opening.id='first-day-card';opening.hidden=true;opening.setAttribute('aria-labelledby','first-day-title');
+  opening.innerHTML='<span class="eyebrow" id="first-day-progress"></span><div role="status" aria-live="polite" aria-atomic="true"><h2 id="first-day-title"></h2><p id="first-day-detail"></p></div><button class="primary full" id="first-day-action"></button><small id="first-day-clock"></small><button class="text-btn" id="first-day-skip">Skip introduction · explore freely</button>';app.append(opening);
+  $('#first-day-action').onclick=openingAction;$('#first-day-skip').onclick=()=>progressOpening('skip');
   installJoystick();updateHUD();
 }
 function updateHUD(){
   if(!started)return;
   const s=sim.state;
+  updateOpening();
   personal.sync();const thought=document.querySelector('#inner-thought'),visit=availableMoment();if(thought){thought.classList.toggle('has-invite',!!(visit||walkingMoment));thought.innerHTML=walkingMoment?'<span>Walking with '+escape(STORIES[walkingMoment].name)+' · Meet now →</span><em>Skip the walk, or move to cancel.</em>':visit?'<span>'+escape(visit.story.name)+' · Join for 8 min →</span><em>“'+escape(visit.story.invite)+'”</em>':`<span>${escape(personal.mood.name)}</span><em>“${escape(personal.mood.thought)}”</em>`;}
   const evening=evenings.getSnapshot();
   $('#floor-button').hidden=s.phase!=='office';
@@ -370,6 +410,7 @@ function performFloorStep(expectedId?:string){
 function updateFloorWorldUI(){
  const marker=$('#floor-marker'),speech=$('#floor-speech');
  if(!marker||!speech)return;
+ if(openingActive()){marker.hidden=true;speech.hidden=true;return;}
  const issue=floor.getSnapshot().active,visible=started&&!modalOpen&&!paused&&!photoMode&&sim.state.phase==='office'&&world.getDepartment()==='studio';
  marker.hidden=true;speech.hidden=true;if(!visible||!issue)return;
  const station=STATIONS.find(s=>s.id===issue.station);if(!station)return;
@@ -434,15 +475,17 @@ function showSharedMoment(person:Person){
   const b=document.createElement('button');b.className='moment-answer';b.textContent=v.script[answer].label;
   b.onclick=()=>finishSharedMoment(person,answer,body);body.querySelector('.moment-replies')!.append(b);
  }
- $('#moment-pass').onclick=()=>{personal.passInvitation(person);closeModal();persist();};
+ $('#moment-pass').onclick=()=>{if(!openingActive())personal.passInvitation(person);closeModal();persist();};
 }
 function finishSharedMoment(person:Person,answer:Answer,body:HTMLElement){
  const hadGift=!!personal.data.moments.shelf[person],r=personal.shareMoment(person,answer);
  if(!r.ok){closeModal();return;}
  seenPersonal.add('shared-'+person+'-'+sim.state.day);
+ if(person==='maya')progressOpening('shared');
  const story=STORIES[person];persist();updateHUD();
  body.innerHTML='<p class="moment-line">'+escape(r.message)+'</p>'+(!hadGift?'<p class="moment-object-note">'+icon('home')+'<span>On your windowsill tonight: <strong>'+escape(story.item)+'</strong>.</span></p>':'')+'<button class="primary" id="end-shared-moment">Back to the day</button>';
- $('#end-shared-moment').onclick=closeModal;$('#end-shared-moment').focus();
+ $('#end-shared-moment').textContent=sim.state.firstDay?.step==='ready'?'Make this place my own':'Back to the day';
+ $('#end-shared-moment').onclick=()=>{closeModal();if(sim.state.firstDay?.step==='ready')progressOpening('finish');};$('#end-shared-moment').focus();
 }
 function showKeepsake(person:Person){
  const k=personal.data.moments.shelf[person];if(!k)return;
@@ -601,6 +644,12 @@ function travelTo(id:string,action?:string){
   $('#movement-hint').textContent=`Walking to ${station.name.toLowerCase()}…`;
 }
 function interact(station:Station){
+  if(openingActive()){
+    const step=sim.state.firstDay?.step;
+    if(step==='walk'&&station.id==='desk'){pendingStation=null;pendingAction=null;world.stop();progressOpening('arrived');return;}
+    if(step==='work'&&station.id==='desk'){pendingStation=null;pendingAction=null;playActivity('inbox');return;}
+    pendingStation=null;pendingAction=null;openingAction();return;
+  }
   pendingStation=null;
   const requested=pendingAction;pendingAction=null;
   if(requested?.startsWith('floor:')){performFloorStep(requested.slice(6));return;}
@@ -641,7 +690,7 @@ function playActivity(kind:MinigameKind){
   const body=openModal(names[kind],`${sim.getActionCost(kind)} MINUTES · WORK ASSIGNMENT`,true,true);
   const session={finished:false};
   minigameCleanup=launchMinigame(kind,body,quality=>{
-    if(session.finished)return;session.finished=true;closeModal();result(sim.act(kind,quality));
+    if(session.finished)return;session.finished=true;closeModal();const r=sim.act(kind,quality);if(r.ok&&kind==='inbox')progressOpening('worked');result(r);
   },sim.state.day*163+sim.state.completed*31+Math.floor(sim.state.minute),{difficulty:currentWorkDifficulty()});
 }
 function showPeople(){
@@ -769,6 +818,11 @@ document.addEventListener('keydown',e=>{
   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
   if(modalOpen||!started)return;
   const key=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)){e.preventDefault();keys.add(key)}
+  if(openingActive()){
+    if(e.repeat)return;
+    if(key==='e')openingAction();if(key==='c')toggleCamera();if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);if(key===' ')showPause();
+    return;
+  }
   if(e.repeat)return;
   if(key==='h'){togglePhoto(!photoMode);return;}if(photoMode){if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);return;}
   if(key==='o')showFloorBoard();if(key==='l')showPersonal();if(key==='b')showProjects();
@@ -784,6 +838,7 @@ let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{
   if(!started||modalOpen)return;
+  if(openingActive()){canvas.style.cursor='default';return;}
   if(drag){world.rotate((e.clientX-lastX)*.006);lastX=e.clientX;return;}
   const target=world.pick(e.clientX,e.clientY),el=$('#station-hover');
   if(target?.station){el.hidden=false;el.innerHTML=`${icon(stationIcon(target.station.id))}<span>${escape(target.station.name)}</span>`;el.style.left=`${Math.min(innerWidth-190,e.clientX+16)}px`;el.style.top=`${Math.min(innerHeight-100,e.clientY-42)}px`;canvas.style.cursor='pointer'}
@@ -793,7 +848,7 @@ canvas.addEventListener('pointerleave',()=>{if(started)$('#station-hover').hidde
 canvas.addEventListener('pointerup',e=>{
   const wasDrag=drag;drag=false;if(!started||modalOpen||paused||photoMode||wasDrag||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>12)return;
   const p=world.pick(e.clientX,e.clientY);if(!p)return;
-  leaveMoment();clearHomeScene();if(p.station)travelTo(p.station.id);else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
+  leaveMoment();clearHomeScene();if(p.station){if(openingActive()){openingAction();}else travelTo(p.station.id);}else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
 });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
@@ -810,22 +865,26 @@ function frame(now:number){
     let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joystick.x;
     let dz=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0)+joystick.y;
     if(dx||dz){leaveMoment();clearHomeScene();pendingStation=null;pendingAction=null;releaseSeatedPose();const dir=world.screenMovement(dx,dz);world.manualMove(dir.x,dir.z,dt);}
-    if(sim.state.phase==='office'&&!walkingMoment){const r=sim.tick(elapsed*speed);if(r)result(r)}
+    if(sim.state.phase==='office'&&!walkingMoment&&!openingActive()){const r=sim.tick(elapsed*speed);if(r)result(r)}
     lifeClock+=elapsed;if(lifeClock>.6){syncLife(true);lifeClock=0;}
     saveClock+=dt;if(saveClock>12){persist();saveClock=0;}
   }
   world.update(dt,worldTime,active);world.setTime(started?sim.state.minute:570);
   if(active&&walkingMoment&&world.visitReady())showSharedMoment(walkingMoment);
   if(active&&homeScene)updateHomeScene(dt);
+  if(active&&sim.state.firstDay?.step==='walk'){
+    const desk=STATIONS.find(s=>s.id==='desk')!,pos=world.getPlayerPosition();
+    if(Math.hypot(pos.x-desk.x,pos.z-desk.z)<.8){pendingStation=null;pendingAction=null;world.stop();progressOpening('arrived');}
+  }
   if(started){
     uiClock+=dt;if(uiClock>.2){updateHUD();uiClock=0;}
     nearest=world.nearestStation();
-    const nearby=active&&!modalOpen&&!walkingMoment?nearbyConversation():null;
+    const nearby=active&&!modalOpen&&!walkingMoment&&!openingActive()?nearbyConversation():null;
     const listen=$<HTMLButtonElement>('#listen-button');listen.hidden=!nearby;
     if(nearby)$('span',listen).textContent=nearby.prompt;
     updateFloorWorldUI();
     const btn=$<HTMLButtonElement>('#interact-button');
-    if(active&&!modalOpen&&!walkingMoment&&(nearFloorStep()||nearest||sim.state.phase==='home')){btn.hidden=false;$('span',btn).textContent=nearFloorStep()?floor.getSnapshot().active!.instruction:nearest?.name||'Your evening';}
+    if(active&&!modalOpen&&!walkingMoment&&!openingActive()&&(nearFloorStep()||nearest||sim.state.phase==='home')){btn.hidden=false;$('span',btn).textContent=nearFloorStep()?floor.getSnapshot().active!.instruction:nearest?.name||'Your evening';}
     else btn.hidden=true;
     if(active&&pendingStation){const pos=world.getPlayerPosition();if(Math.hypot(pos.x-pendingStation.x,pos.z-pendingStation.z)<(pendingStation.id.startsWith('npc:')?2.5:.65)){
       const target=pendingStation,action=pendingAction;pendingStation=null;

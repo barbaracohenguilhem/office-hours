@@ -1,3 +1,4 @@
+import {firstDayActive} from './first-day.ts';
 import type {Simulation,GameState,ActionResult} from './simulation.ts';
 import {sanitizeFloor,floorWorkPenalty,type FloorData,type FloorEvent,type FloorPerson,type FloorScenario,type FloorStation,type FloorPuzzle,type FloorUpgrade} from './floor-state.ts';
 export const FLOOR_STATIONS:Record<FloorStation,{x:number;z:number;name:string}>={desk:{x:-4.8,z:1.55,name:'Your desk'},printer:{x:8.6,z:1.05,name:'Print station'},archive:{x:.6,z:-6.35,name:'The archive'},meeting:{x:6.1,z:-1.45,name:'Meeting room'},water:{x:-10.1,z:2.8,name:'Water cooler'},coffee:{x:-8.25,z:5.55,name:'Coffee bar'}};
@@ -46,6 +47,8 @@ export class FloorEngine {
  sync():void {
   if(this.syncing)return;this.syncing=true;
   try {const d=this.data,s=this.state;
+   // Let new players find their feet before introducing a timed repair.
+   if(firstDayActive(s.firstDay)){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
    if(d.day!==s.day){if(d.active)this.finishEvent(d.active,false);d.day=s.day;d.phase=s.phase;d.spawned=0;d.seenToday=[];d.nextSpawn=s.minute<=880?s.minute+3:1021;d.serviceHealth=clamp(d.serviceHealth+5,25,100);}
    if(s.phase!=='office'){if(d.active)this.finishEvent(d.active,false);d.phase=s.phase;d.lastMinute=s.minute;return;}
    d.phase=s.phase;

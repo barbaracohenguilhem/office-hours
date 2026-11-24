@@ -2,6 +2,16 @@
 
 A complete single-player 3D office life simulator for desktop and touch browsers. A five-day campaign follows a new hire through work, friendships, promotions and evenings at home, then opens into endless play.
 
+## Your first Monday
+
+New office-life stories begin with a skippable, three-part introduction: find your desk,
+complete the real five-message inbox assignment, then join Maya for “The chipped cup.”
+Her drawing becomes the same persistent keepsake you can revisit at home. The opening
+keeps the wider management controls out of the way, pauses passive shift time and delays
+timed repair incidents. Completed work and conversations still charge their usual time.
+Finish the conversation to open the full day, or choose **Skip introduction** at any point.
+Each step saves with your story; existing saves and Independent mode are unchanged.
+
 ## Shared moments — from the coffee bar to your windowsill
 
 On your first Monday, join Maya for coffee from her note under wellbeing or from **People**. Walk there together, or tap **Meet now** to skip the walk. Both answers are valid. Each of the four colleagues has three conversations and remembers how you answered last time. Passing or walking away has no penalty; only a finished conversation uses eight minutes.
