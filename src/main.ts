@@ -1,3 +1,5 @@
+import {latestReaction,reactionWhy} from './world-reactions';
+import './world-reactions.css';
 import {featureKnown, discoveryReady, nextDiscovery, deferDiscovery, introduceFeature, DISCOVERY_STORIES, type Feature} from './discovery';
 import {advanceFirstDay, firstDayActive, FIRST_DAY_COPY, type FirstDayEvent} from './first-day';
 import {PersonalLife} from './personal-life';
@@ -156,7 +158,7 @@ function syncLife(notify=false){
     }
   }
   if(notify&&started&&!openingActive()){for(const item of personal.data.memories){if(!seenPersonal.has(item.id)){if(item.kind==='person'||item.kind==='milestone')toast(item.title,item.body);seenPersonal.add(item.id);}}}
-  if(notify&&started&&!openingActive()){for(const item of s.journal){if(!seenJournal.has(item.id)){toast(item.title,item.body);seenJournal.add(item.id)}}}
+  if(notify&&started&&!openingActive()){for(const item of s.journal){if(!seenJournal.has(item.id)){if(!sim.state.reactions?.entries.some(r=>r.id===item.id))toast(item.title,item.body);seenJournal.add(item.id)}}}
   else s.journal.forEach(j=>seenJournal.add(j.id));
   if(notify&&started&&!openingActive()){for(const item of pressure.getSnapshot().journal){if(!seenPressureJournal.has(item.id)){toast(item.title,item.body);seenPressureJournal.add(item.id)}}}
   return s;
@@ -292,6 +294,7 @@ function renderHUD(){
   const opening=document.createElement('aside');opening.id='first-day-card';opening.hidden=true;opening.setAttribute('aria-labelledby','first-day-title');
   opening.innerHTML='<span class="eyebrow" id="first-day-progress"></span><div role="status" aria-live="polite" aria-atomic="true"><h2 id="first-day-title"></h2><p id="first-day-detail"></p></div><button class="primary full" id="first-day-action"></button><small id="first-day-clock"></small><button class="text-btn" id="first-day-skip">Skip introduction · explore freely</button>';app.append(opening);
   $('#first-day-action').onclick=openingAction;$('#first-day-skip').onclick=()=>progressOpening('skip');
+  const reaction=document.createElement('button');reaction.id='world-reaction';reaction.hidden=true;reaction.setAttribute('aria-label','A remembered moment nearby');app.append(reaction);
   installJoystick();updateHUD();
 }
 function updateHUD(){
@@ -743,9 +746,11 @@ function meetCoworker(id:string,topic?:string){
 function showDialogue(id:string){
   if(id==='morgan')id='boss';
   const d=sim.getDialogue(id), p=COWORKERS.find(p=>p.id===id);
+  const greeting=latestReaction(sim.state,id);
   const body=openModal(d.speaker,d.role);
   body.innerHTML=`<div class="dialogue-quote"><span class="person-avatar large" style="background:${p?.color||'#365a47'}">${escape(d.speaker.slice(0,1))}</span><blockquote>${escape(d.text)}</blockquote></div><div class="dialogue-options">${d.choices.map((c,i)=>`<button class="dialogue-choice" data-choice="${i}"><span class="choice-index">${i+1}</span><span>${escape(c.label||c.text)}${c.description?`<small>${escape(c.description)}</small>`:''}</span>${icon('chevron')}</button>`).join('')}</div>`;
   body.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach(b=>b.onclick=()=>{closeModal();result(sim.chooseDialogue(id,Number(b.dataset.choice)))});
+  if(greeting){const note=document.createElement('aside');note.className='remembered-greeting';note.innerHTML=`<p>${escape(greeting.line)}</p><small>About: ${escape(greeting.cause)} · Day ${greeting.day}</small><details><summary>Why the greeting changed</summary><p>${escape(reactionWhy(greeting))}</p></details>`;body.prepend(note);}
   if(availableMoment()?.person===id)addInvitation(body);
 }
 function showShop(){
@@ -798,6 +803,7 @@ function showHome(){
 function showMorning(){
   const body=openModal(`Morning, ${sim.state.name}.`,`DAY ${sim.state.day} · A FRESH START`);
   body.innerHTML=`<p>Yesterday’s choices are still part of today. Your inbox has the latest from the team.</p><button class="secondary full" id="morning-inbox">See what happened overnight ${icon('mail')}</button><div class="morning-task-list">${sim.state.tasks.map(t=>`<span>${icon('tasks')} ${escape(t.title)}</span>`).join('')}</div><button class="primary full" id="start-morning">Make something of today ${icon('chevron')}</button>`;$('#start-morning').onclick=closeModal;$('#morning-inbox').onclick=()=>useComputer();
+  const roomReaction=latestReaction(sim.state,'team');if(roomReaction){const note=document.createElement('aside');note.className='remembered-greeting';note.innerHTML=`<p>${escape(roomReaction.line)}</p><small>After: ${escape(roomReaction.cause)} · Day ${roomReaction.day}</small><details><summary>Why the room feels different</summary><p>${escape(reactionWhy(roomReaction))}</p></details>`;body.prepend(note);}
   const notes=personal.data.memories.filter(m=>m.day===sim.state.day&&m.id.startsWith('morning-'));if(notes.length){const letter=document.createElement('aside');letter.className='moment-letter';letter.innerHTML=notes.map(m=>'<span class="eyebrow">'+escape(m.title)+'</span><p>“'+escape(m.body)+'”</p>').join('');body.prepend(letter);}
   const commitments=pressure.getSnapshot(),project=commitments.projects.find(p=>p.status==='active');
   if(project){const note=document.createElement('div');note.className='pressure-intro';note.innerHTML=`<strong>${escape(project.title)} · ${escape(project.deadline)}</strong><p>${escape(project.capacityLabel)} ${escape(commitments.warnings[0]||'Your client is counting on the scope you agreed.')}</p><button class="small-button" id="morning-projects">Plan today’s commitments</button>`;body.prepend(note);$('#morning-projects').onclick=()=>showProjects();}
@@ -889,6 +895,37 @@ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();paused=true;to
 canvas.addEventListener('webglcontextrestored',()=>{paused=false;toast('Back in the office.','The 3D view has recovered.')});
 window.addEventListener('resize',()=>world.resize());
 
+function updateWorldReaction(){
+  const button=$<HTMLButtonElement>('#world-reaction');if(!button)return;
+  button.hidden=true;
+  if(!started||modalOpen||paused||photoMode||openingActive()||walkingMoment||sim.state.phase!=='office'||world.getDepartment()!=='studio')return;
+  const pos=world.getPlayerPosition();
+  const candidates=COWORKERS.map(person=>({person,position:world.getCoworkerPosition(person.id),reaction:latestReaction(sim.state,person.id)}))
+    .filter(c=>c.position&&c.reaction&&sim.state.day-c.reaction.day<=2&&Math.hypot(pos.x-c.position.x,pos.z-c.position.z)<3.5)
+    .sort((a,b)=>Math.hypot(pos.x-a.position!.x,pos.z-a.position!.z)-Math.hypot(pos.x-b.position!.x,pos.z-b.position!.z));
+  const nearby=candidates[0];
+  if(!nearby){
+    const away=life.getSnapshot().coworkers.map(person=>({person,desk:world.getCoworkerDeskPosition(person.id),position:world.getCoworkerPosition(person.id)}))
+      .find(c=>c.desk&&c.position&&Math.hypot(pos.x-c.desk.x,pos.z-c.desk.z)<3.5&&Math.hypot(c.position.x-c.desk.x,c.position.z-c.desk.z)>2.5);
+    if(away){
+      const point=world.project(away.desk!.x,1.8,away.desk!.z);
+      if(point.y<135||point.y>innerHeight-170)return;
+      button.hidden=false;button.style.left=`${Math.max(145,Math.min(innerWidth-145,point.x))}px`;button.style.top=`${point.y}px`;
+      const content=`<strong>${escape(away.person.name)}’s desk</strong><span>Away from the desk: ${escape(away.person.activity)}.</span><small>Their live routine · Find them →</small>`;
+      if(button.innerHTML!==content)button.innerHTML=content;button.dataset.reaction='';button.onclick=()=>meetCoworker(away.person.id);return;
+    }
+  }
+  const reaction=nearby?.reaction??latestReaction(sim.state,'team');if(!reaction||sim.state.day-reaction.day>2)return;
+  const station=STATIONS.find(s=>s.id==='meeting')!;
+  if(!nearby&&Math.hypot(pos.x-station.x,pos.z-station.z)>3.5)return;
+  const anchor=nearby?.position??station,point=world.project(anchor.x,2.5,anchor.z);
+  if(point.x<20||point.x>innerWidth-20||point.y<135||point.y>innerHeight-170)return;
+  button.hidden=false;button.style.left=`${Math.max(145,Math.min(innerWidth-145,point.x))}px`;button.style.top=`${point.y}px`;
+  const key=reaction.id;
+  if(button.dataset.reaction!==key){button.dataset.reaction=key;button.innerHTML=`<strong>${escape(reaction.speaker)}</strong><span>${escape(reaction.line)}</span><small>Day ${reaction.day} · ${escape(reaction.cause)} · Why →</small>`;}
+  button.onclick=()=>{const body=openModal(reaction.speaker,'WHAT STAYED WITH THEM');body.innerHTML=`<p class="moment-line">${escape(reaction.line)}</p><p class="modal-intro">${escape(reactionWhy(reaction))}</p>`;};
+}
+
 function frame(now:number){
   requestAnimationFrame(frame);
   const elapsed=Math.min(.25,(now-lastFrame)/1000),dt=Math.min(.1,elapsed);lastFrame=now;if(document.hidden)return;
@@ -910,7 +947,7 @@ function frame(now:number){
     if(Math.hypot(pos.x-desk.x,pos.z-desk.z)<.8){pendingStation=null;pendingAction=null;world.stop();progressOpening('arrived');}
   }
   if(started){
-    uiClock+=dt;if(uiClock>.2){updateHUD();uiClock=0;}
+    uiClock+=dt;if(uiClock>.2){updateHUD();updateWorldReaction();uiClock=0;}
     nearest=world.nearestStation();
     const nearby=active&&!modalOpen&&!walkingMoment&&!openingActive()?nearbyConversation():null;
     const listen=$<HTMLButtonElement>('#listen-button');listen.hidden=!nearby;

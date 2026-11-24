@@ -1,3 +1,4 @@
+import {restoreReactions, type WorldReactions} from './world-reactions.ts';
 import {restoreDiscovery, type Discovery} from './discovery.ts';
 import {restoreFirstDay, type FirstDay} from './first-day.ts';
 import {sanitizePersonalLife, type PersonalData} from './personal-life.ts';
@@ -39,6 +40,7 @@ export interface DailyStats {
   breaks: number; homeSpent: number;
 }
 export interface GameState {
+  reactions?: WorldReactions;
   discovery?: Discovery;
   firstDay?: FirstDay;
   version: number; name: string; day: number; minute: number; phase: Phase;
@@ -231,6 +233,7 @@ function restore(value: unknown): GameState {
   state.achievements = listOf(data.achievements, ACHIEVEMENTS);
   state.storyFlags = listOf(data.storyFlags, FLAGS);
   state.discovery = restoreDiscovery(data.discovery,state.day);
+  state.reactions = restoreReactions(data.reactions,state.day);
   state.firstDay = state.day === 1 && state.phase === 'office' ? restoreFirstDay(data.firstDay) : undefined;
   state.focus = data.focus === 'craft' || data.focus === 'people' ? data.focus : 'balance';
   state.endless = data.endless === true;
@@ -654,6 +657,7 @@ export class Simulation {
     if (this.state.floor) this.state.floor = sanitizeFloor(this.state.floor,this.state.day,this.state.phase,this.state.minute);
     if (this.state.afterHours) this.state.afterHours = sanitizeAfterHours(this.state.afterHours,this.state.day,this.state.phase);
     if(this.state.personalLife)this.state.personalLife=sanitizePersonalLife(this.state.personalLife,this.state.day,this.state.minute,this.state.phase);
+    if(this.state.reactions)this.state.reactions=restoreReactions(this.state.reactions,this.state.day);
     const json = JSON.stringify(this.state);
     try {
       if (typeof localStorage === 'undefined') this.state.storageAvailable = false;

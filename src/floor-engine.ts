@@ -1,3 +1,4 @@
+import {captureOffice,rememberOffice} from './world-reactions.ts';
 import {featureKnown} from './discovery.ts';
 import {firstDayActive} from './first-day.ts';
 import type {Simulation,GameState,ActionResult} from './simulation.ts';
@@ -36,6 +37,7 @@ export class FloorEngine {
  private finishEvent(e:FloorEvent,resolved:boolean,quality=0):ActionResult {
   const d=this.data,s=this.state,def=this.definition(e);
   if(d.active?.id!==e.id||d.history.some(h=>h.id===e.id))return fail('Already handled','This incident has already been settled.');
+  const before=captureOffice(s);
   this.release(e);d.active=null;d.nextSpawn=Math.min(1021,s.minute+(resolved?65:45));
   d.history.push({id:e.id,day:e.day,scenario:e.scenario,outcome:resolved?'resolved':'missed',attempts:e.attempts,quality});d.history=d.history.slice(-40);
   const body=resolved?def.success:def.miss;
@@ -43,6 +45,7 @@ export class FloorEngine {
   else {d.misses++;d.serviceHealth=clamp(d.serviceHealth-9,25,100);this.relation(def.npcId,-1,-1);if(s.officeLife)s.officeLife.confidence=clamp(s.officeLife.confidence-2);if(s.pressure){s.pressure.standing=clamp(s.pressure.standing-2);s.pressure.fatigue=clamp(s.pressure.fatigue+3);}}
   this.note(`${e.id}-${resolved?'resolved':'missed'}`,resolved?'Back in working order':'A temporary workaround',body);
   const result=this.sim.applyOfficeImpact(resolved?{xp:20+Math.round(quality*10),stress:-4,reputation:1}:{stress:3},resolved?'You made the office work':'The team found a workaround',`${body} ${resolved?'+1 service point; +4 relationship; +3 trust.':'Service health −9. Normal work remains available.'}`);
+  rememberOffice(s,before,`${def.title} — ${resolved?'repair completed':'deadline missed'}`,body);
   if(resolved)result.quality=quality;return result;
  }
  sync():void {

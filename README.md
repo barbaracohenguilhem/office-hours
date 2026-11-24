@@ -32,6 +32,27 @@ Accepted contracts keep their normal terms. Unlocks and deferrals save with the 
 Existing stories—including saves from the earlier first-Monday update—retain all access
 and accepted deadlines. Independent mode is unchanged.
 
+## The room remembers why
+
+Office decisions, practical help, shared credit, boundaries and equipment outcomes now
+leave causal reactions. Colleagues greet you differently after trust changes; People
+and face-to-face conversations show the remembered choice, day and a **Why** explanation
+with the actual applied trust change (including caps). Nearby reactions appear beside
+the colleague in the 3D room; a team reaction near the meeting area and the next morning
+connects morale to its cause. They are observations, not extra tasks or rewards.
+
+An empty coworker desk can show its owner's live routine and take you to them. These
+notes use actual positions and schedules, not an invented resignation. Client extensions,
+missed handovers and successful deliveries create readable follow-up mail naming the
+specific project and the applied standing change. Later delivery can acknowledge an
+earlier change of plan with that client. Reactions also remain in the Journal.
+
+The last 24 reactions and mail read states save with your story. Ambient reactions fade
+after two further shifts; greetings retain their dated cause until replaced. Old saves
+do not invent past reactions. Coverage is office cases/check-ins, morning policy changes,
+equipment outcomes and client extensions/deliveries/misses—not every numeric modifier or
+Independent-mode story. Existing remembered conversations and home keepsakes are retained.
+
 ## Shared moments — from the coffee bar to your windowsill
 
 On your first Monday, join Maya for coffee from her note under wellbeing or from **People**. Walk there together, or tap **Meet now** to skip the walk. Both answers are valid. Each of the four colleagues has three conversations and remembers how you answered last time. Passing or walking away has no penalty; only a finished conversation uses eight minutes.
