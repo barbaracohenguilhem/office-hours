@@ -1,3 +1,5 @@
+import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
+import {mountModeChooser,modeGuide} from './game-mode-ui';
 import {studioVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
@@ -40,14 +42,14 @@ let pulseTab:string|undefined;
 const sound=new StudioSound();
 let focusedStoryId:string|null=null, seenStoryIds=new Set<string>();
 type Panel='projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
-const panelTitles:Record<Panel,string>={projects:'Work in progress',team:'Your people',market:'Win the next client',ledger:'Keep the doors open',help:'How to run this place',build:'Make room for ambition',furniture:'This part of the studio'};
+const panelTitles:Record<Panel,string>={projects:'Work in progress',team:'Your people',market:'Win the next client',ledger:'Keep the doors open',help:SHARED_UI.help,build:'Make room for ambition',furniture:'This part of the studio'};
 const paths:Record<string,string>={build:'M3 3h18v18H3zM3 9h18M9 3v18M15 9v12M9 15h12',work:'M4 6h16v15H4zM8 6V3h8v3M8 11h8M8 15h5',team:'M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M1 21v-3a7 7 0 0 1 14 0v3M18 4a4 4 0 0 1 0 8M19 15a6 6 0 0 1 4 6',market:'M3 12L12 3l9 9-9 9zM9 12h6M12 9v6',ledger:'M4 3h16v18H4zM8 7h8M8 11h8M8 15h3M8 18h6',close:'M6 6l12 12M18 6L6 18',back:'M15 4l-8 8 8 8',rotate:'M3 9a9 9 0 1 1 0 7M3 2v7h7',play:'M8 4l12 8-12 8z',pause:'M8 4v16M16 4v16',help:'M9 8a3 3 0 1 1 5 2c-2 1-2 2-2 4M12 18h.01',sun:'M12 3v2M12 19v2M3 12h2M19 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
 const icon=(id:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]?`<path d="${paths[id]}"/>`:''}</svg>`;
 paths.story='M4 4h6l2 2 2-2h6v16h-6l-2 2-2-2H4zM12 6v16M7 9h2M15 9h2M7 13h2M15 13h2';
 paths.sound='M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14';
 
 function save(){storageOK=studioVault.write(engine.save()).ok;}
-function notify(title:string,message:string,bad=false){const toast=document.createElement('div');toast.className=`studio-toast ${bad?'bad':''}`;toast.innerHTML=`<strong>${esc(title)}</strong><span>${esc(message)}</span>`;$('#studio-toasts').append(toast);setTimeout(()=>toast.remove(),6500);while($('#studio-toasts').children.length>3)$('#studio-toasts').firstElementChild?.remove();}
+function notify(title:string,message:string,bad=false){const toast=document.createElement('div');toast.className=`studio-toast game-feedback ${bad?'bad':''}`;toast.innerHTML=`<small class="feedback-label">${bad?'NEEDS ATTENTION':'UPDATE'}</small><strong>${esc(title)}</strong><span>${esc(message)}</span>`;$('#studio-toasts').append(toast);setTimeout(()=>toast.remove(),6500);while($('#studio-toasts').children.length>3)$('#studio-toasts').firstElementChild?.remove();}
 function receive(result:StudioResult){for(const log of engine.state.logs)seenLogs.add(log.id);notify(result.title,result.message,!result.ok);save();syncView();if(engine.state.phase!=='playing')checkPhase();}
 function resultAction(action:StudioAction){
  if(action.type==='dismiss'){const person=engine.state.workers.find(w=>w.id===action.id);if(!person)return;confirmAction(`Let ${person.name} go?`,`Pay ${money(person.salary)} severance. Team morale falls by 4; reassign their unfinished work.`,()=>applyAction(action),'Confirm dismissal');return;}
@@ -61,23 +63,24 @@ function showStudioSaves(){
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
- app.innerHTML=`<header class="studio-header"><a class="studio-back" href="/" aria-label="Return to office life">${icon('back')}</a><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause studio">${icon('pause')}</button><button id="studio-speed" aria-label="Change studio speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
+ app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
  <div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div><button id="studio-pulse" class="studio-pulse" hidden></button></div>
  <button class="studio-alert" id="studio-incident" hidden><span>YOUR CALL</span><strong></strong><small></small></button>
  <div class="studio-camera" aria-label="View controls"><button id="studio-rotate" aria-label="Rotate studio camera">${icon('rotate')}</button><button id="studio-zoom-in" aria-label="Zoom studio in">+</button><button id="studio-zoom-out" aria-label="Zoom studio out">−</button><button id="studio-view-reset" aria-label="Reset studio view">⌖</button></div>
  <div class="studio-guide" id="studio-guide"><button id="studio-dismiss-guide" aria-label="Dismiss first-day tip">${icon('close')}</button><span class="studio-kicker">THE FIRST MOVE</span><strong>You have a desk. Now make it a business.</strong><p>Your founder is working on the first client brief. Hire help or take a hands-on session to finish sooner.</p><button id="studio-guide-projects">Open the first project ${icon('work')}</button></div>
  <div id="studio-build-dock" hidden></div><div class="studio-floor-caption"><span id="studio-name"></span><small id="studio-capacity"></small></div>
- <nav class="studio-nav" aria-label="Studio management"><button data-panel="projects">${icon('work')}<span>Projects</span><i id="studio-project-count">1</i></button><button data-panel="team">${icon('team')}<span>Team</span></button><button data-panel="market">${icon('market')}<span>Clients</span></button><button data-panel="build">${icon('build')}<span>Build</span></button><button data-panel="ledger">${icon('ledger')}<span>Finances</span></button><button id="studio-end-day">${icon('sun')}<span>End day</span></button></nav>
- <footer class="studio-footer"><button id="studio-help">How to play</button><button id="studio-saves">Saves & recovery</button><span id="studio-save-label">Not saved yet</span></footer>`;
- $('#studio-pause').onclick=()=>togglePause();$('#studio-speed').onclick=()=>{speed=speed===1?2:speed===2?4:1;syncView();};
+ <nav class="studio-nav" aria-label="Studio management"><button data-panel="projects">${icon('work')}<span>Projects</span><i id="studio-project-count">1</i></button><button data-panel="team">${icon('team')}<span>People</span></button><button data-panel="market">${icon('market')}<span>Clients</span></button><button data-panel="build">${icon('build')}<span>Build</span></button><button data-panel="ledger">${icon('ledger')}<span>Finances</span></button><button id="studio-end-day">${icon('sun')}<span>Clock out</span></button></nav>
+ <footer class="studio-footer"><button id="studio-help">How to play</button><button id="studio-modes">Two ways to play</button><button id="studio-saves">Saves & recovery</button><span id="studio-save-label">Not saved yet</span></footer>`;
+ $('#studio-pause').onclick=()=>togglePause();$('#studio-speed').onclick=()=>{speed=nextGameSpeed(speed);syncView();};
  $('#studio-cash-button').onclick=()=>showPanel('ledger');$('#studio-objective').onclick=()=>showPanel(engine.getSnapshot().activeProjects.length?'projects':'market');$('#studio-pulse').onclick=()=>showPanel(pulsePanel,undefined,pulseTab);$('#studio-incident').onclick=showIncident;
  $('#studio-rotate').onclick=()=>scene.rotate(Math.PI/4);$('#studio-zoom-in').onclick=()=>scene.zoom(.12);$('#studio-zoom-out').onclick=()=>scene.zoom(-.12);$('#studio-view-reset').onclick=()=>scene.resetCamera();
  $('#studio-guide-projects').onclick=()=>{guideDismissed=true;syncView();showPanel('projects');};$('#studio-dismiss-guide').onclick=()=>{guideDismissed=true;syncView();};
  app.querySelectorAll<HTMLButtonElement>('[data-panel]').forEach(b=>b.onclick=()=>showPanel(b.dataset.panel as Panel));
- $('#studio-saves').onclick=showStudioSaves;$('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
- const living=document.createElement('div');living.className='studio-living-controls';living.innerHTML=`<button id="studio-chronicle" aria-label="Open studio stories">${icon('story')}<span>Stories</span><i hidden></i></button><button id="studio-sound" aria-label="Turn studio sound on" aria-pressed="false">${icon('sound')}</button>`;app.append(living);
+ $('#studio-mode-switch').onclick=showStudioModes;$('#studio-modes').onclick=showStudioModes;$('#studio-saves').onclick=showStudioSaves;$('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
+ const living=document.createElement('div');living.className='studio-living-controls';living.innerHTML=`<button id="studio-chronicle" aria-label="Open Journal">${icon('story')}<span>Journal</span><i hidden></i></button><button id="studio-sound" aria-label="Turn studio sound on" aria-pressed="false">${icon('sound')}</button>`;app.append(living);
  const atmosphere=document.createElement('div');atmosphere.className='studio-atmosphere';atmosphere.id='studio-atmosphere';app.append(atmosphere);
  const invitation=document.createElement('button');invitation.className='studio-story-invitation';invitation.id='studio-story-invitation';invitation.hidden=true;app.append(invitation);
+ const mobile=document.createElement('nav');mobile.className='studio-mobile-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="game-action" id="studio-mobile-next"></button><button class="game-action is-secondary" id="studio-mobile-more">More</button>';app.append(mobile);$('#studio-mobile-next').onclick=()=>studioNextAction().run();$('#studio-mobile-more').onclick=showStudioMore;
  $('#studio-chronicle').onclick=showChronicle;$('#studio-story-invitation').onclick=()=>{const next=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');if(next)showStory(next.id);};
  $('#studio-sound').onclick=async()=>{await sound.toggle();const button=$('#studio-sound');button.setAttribute('aria-pressed',String(sound.enabled));button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');};
 }
@@ -94,6 +97,7 @@ function syncView(){
  const stage=project?.production?.stages.find(stage=>stage.status!=='signed');
  $('#studio-objective-kicker').textContent=held?'PRODUCTION NEEDS YOUR CALL':ready?'READY FOR DELIVERY':project?'ON THE FLOOR':'YOUR NEXT MOVE';
  $('#studio-objective').textContent=project?`${project.production?.change?.status==='pending'?'Scope decision':stage?.status==='approval'?'Review '+stage.title:stage?.title||project.brief.title} · ${Math.min(100,Math.floor(project.workDone/project.workTotal*100))}%`:'Find a client who fits your team';
+ $('#studio-mobile-next').textContent=studioNextAction().label;
  $('#studio-goal-fill').style.width=`${Math.min(100,project?project.workDone/project.workTotal*100:0)}%`;
  const incident=$('#studio-incident');incident.hidden=!s.incident;if(s.incident){$('strong',incident).textContent=s.incident.title;$('small',incident).textContent='A decision is waiting';}
  $('#studio-guide').hidden=guideDismissed||!!activeBuild||modalOpen||!started;
@@ -131,12 +135,40 @@ function showStory(id:string){
    if(result.ok){sound.cue('choice');receive(result);closeModal();}else{receive(result);showStory(id);}
  },closeModal);
 }
-function togglePause(){if(modalOpen||activeBuild||engine.state.phase!=='playing'||!started)return;paused=!paused;syncView();}
+function togglePause(){if(modalOpen||activeBuild||engine.state.phase!=='playing'||!started)return;showStudioPause();}
+function showStudioModes(){
+ const body=openModal(SHARED_UI.modes,'OFFICE HOURS',true,true);
+ mountModeChooser(body,'studio',{beforeSwitch:()=>{if(!started)return true;save();return storageOK;},onBack:closeModal,onSaves:showStudioSaves});
+}
+function studioNextAction(){
+ if(engine.state.incident)return {label:engine.state.incident.title,run:showIncident};
+ const moment=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');
+ if(moment)return {label:moment.title,run:()=>showStory(moment.id)};
+ const project=engine.getSnapshot().activeProjects[0];
+ if(project)return {label:project.status==='review'?'Review the client work':'Continue the client work',run:()=>showPanel('projects')};
+ return {label:'Find the next client',run:()=>showPanel('market')};
+}
+function showStudioMore(){
+ const body=openModal('Your day, at your pace.','MORE');body.innerHTML='<div class="game-pause-actions"></div>';
+ const actions:[string,()=>void][]=[[SHARED_UI.projects,()=>showPanel('projects')],[SHARED_UI.people,()=>showPanel('team')],['Clients',()=>showPanel('market')],['Build',()=>showPanel('build')],['Finances',()=>showPanel('ledger')],[SHARED_UI.journal,showChronicle],['Camera tools',showStudioCamera],[SHARED_UI.saves,showStudioSaves],[SHARED_UI.modes,showStudioModes],[SHARED_UI.help,()=>showPanel('help')],[SHARED_UI.clockOut,confirmEndDay],['Pause & settings',showStudioPause]];
+ for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action is-secondary';button.textContent=label;button.onclick=()=>{closeModal();run();};$('.game-pause-actions',body).append(button);}
+}
+function showStudioCamera(){
+ const body=openModal('A different angle.','CAMERA');body.innerHTML='<div class="game-pause-actions"></div>';
+ for(const [label,run] of [['Rotate left',()=>scene.rotate(Math.PI/4)],['Zoom in',()=>scene.zoom(.12)],['Zoom out',()=>scene.zoom(-.12)],['Reset view',()=>scene.resetCamera()]] as const){const b=document.createElement('button');b.className='game-action is-secondary';b.textContent=label;b.onclick=run;$('.game-pause-actions',body).append(b);}
+}
+function showStudioPause(){
+ const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
+ body.innerHTML='<div class="game-pause-actions"></div>';
+ const actions:[string,()=>void][]=[[SHARED_UI.resume,()=>{paused=false;closeModal();}],[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(sound.enabled?'On':'Off'),async()=>{await sound.toggle();showStudioPause();}]];
+ for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action is-secondary';button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
+}
+
 function openModal(title:string,kicker:string,closable=true,wide=false){
  if(saveCleanup){saveCleanup();saveCleanup=null;}
  if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;modalClosable=closable;currentPanel=null;
  app.setAttribute('inert','');canvas.setAttribute('inert','');labels.setAttribute('inert','');
- modal.innerHTML=`<div class="studio-backdrop"><section class="studio-dialog ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="studio-dialog-title"><header><div><span class="studio-kicker">${esc(kicker)}</span><h1 id="studio-dialog-title">${esc(title)}</h1></div>${closable?`<button class="studio-close" aria-label="Close studio panel">${icon('close')}</button>`:''}</header><div class="studio-dialog-content"></div><div class="studio-dialog-foot">The clock pauses while you decide.</div></section></div>`;
+ modal.innerHTML=`<div class="studio-backdrop"><section class="studio-dialog ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="studio-dialog-title"><header><div><span class="studio-kicker">${esc(kicker)}</span><h1 id="studio-dialog-title">${esc(title)}</h1></div>${closable?`<button class="studio-close" aria-label="${SHARED_UI.close}">${icon('close')}</button>`:''}</header><div class="studio-dialog-content"></div><div class="studio-dialog-foot">${SHARED_UI.clock}</div></section></div>`;
  if(closable){$('.studio-close',modal).onclick=closeModal;$('.studio-backdrop',modal).onclick=e=>{if(e.target===e.currentTarget)closeModal();};}
  requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
 }
@@ -147,9 +179,10 @@ function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
  selectedFurniture=furnitureId;const body=openModal(panelTitles[panel],panel==='build'?'BUILD YOUR STUDIO':'INDEPENDENT / MANAGEMENT',true,panel==='market'||panel==='team'||panel==='projects');currentPanel=panel;
  panelCleanup=renderStudioPanel(body,engine,panel,{onAction:resultAction,onRefresh:()=>showPanel(panel,furnitureId),onBuild:beginBuild,onMove:beginMove,onManual:openManual,onClose:closeModal,selectedFurnitureId:furnitureId,initialTab});
+ if(panel==='help')body.insertAdjacentHTML('afterbegin',modeGuide('studio'));
 }
 function confirmAction(title:string,message:string,action:()=>void,label='Confirm'){
- const body=openModal(title,'YOUR DECISION');body.innerHTML=`<p class="studio-intro">${esc(message)}</p><div class="studio-action-row"><button class="studio-secondary" id="studio-confirm-no">Go back</button><button class="studio-primary" id="studio-confirm-yes">${esc(label)}</button></div>`;
+ const body=openModal(title,'YOUR DECISION');body.innerHTML=`<p class="studio-intro">${esc(message)}</p><div class="studio-action-row"><button class="studio-secondary" id="studio-confirm-no">${SHARED_UI.cancel}</button><button class="studio-primary" id="studio-confirm-yes">${esc(label)}</button></div>`;
  $('#studio-confirm-no').onclick=closeModal;$('#studio-confirm-yes').onclick=()=>{closeModal();action();};
 }
 function confirmEndDay(){
@@ -158,14 +191,15 @@ function confirmEndDay(){
  const due=engine.state.careers?.filter(career=>engine.state.workers.some(worker=>worker.id===career.workerId)&&career.request&&['open','promised'].includes(career.request.status)&&career.request.dueDay<=engine.state.day)??[];
  let message=held.length?`${held.length} commission${held.length===1?' is':'s are'} waiting for your decision and cannot progress. Other work continues until 17:00.`:'Your team keeps working until 17:00.';
  if(due.length)message+=` ${due.length} staff commitment${due.length===1?' reaches its':'s reach their'} deadline at closing.`;
- const stories=getStudioStoryViews(engine.state).filter(view=>view.status==='decision'&&view.dueAt<=engine.state.day*480);if(stories.length)message+=` ${stories.length} story decision${stories.length===1?' is':'s are'} due today. Open Stories if you want to respond first.`;
+ const stories=getStudioStoryViews(engine.state).filter(view=>view.status==='decision'&&view.dueAt<=engine.state.day*480);if(stories.length)message+=` ${stories.length} story decision${stories.length===1?' is':'s are'} due today. Open Journal if you want to respond first.`;
  message+=' Project deadlines and unresolved situations still apply, then wages and rent are paid.';
- confirmAction('Let the rest of the shift run?',message,()=>{engine.tick(Math.max(0,480-engine.state.minute));save();syncView();checkPhase();},'Finish the shift');
+ confirmAction('Clock out for today?',message,()=>{engine.tick(Math.max(0,480-engine.state.minute));save();syncView();checkPhase();},SHARED_UI.clockOut);
 }
 function showIntro(){
  const body=openModal('A studio of your own.','OFFICE HOURS / INDEPENDENT',false);
- body.innerHTML=`<p class="studio-intro">Twenty working days. An empty loft, your first client and enough money to get started. Build a team and make this place last.</p><label class="studio-name-field">STUDIO NAME<input id="new-studio-name" maxlength="28" value="Second Floor Studio" autocomplete="off"></label><div class="studio-intro-goal"><strong>THE CHALLENGE</strong><span>Deliver 8 projects · Earn $8,000 · Reach 65 reputation</span></div><p class="studio-intro-detail">Lead a commission from discovery to launch. Review the work, negotiate scope and earn each payment. Your people have ambitions of their own—and remember what you promised.</p><button class="studio-primary full" id="begin-studio">Unlock the front door</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><a class="studio-return" href="/">Return to office life</a>`;
- $('#intro-saves').onclick=showStudioSaves;
+ body.innerHTML=`<p class="studio-intro">${GAME_MODES.studio.goal}</p><label class="studio-name-field">STUDIO NAME<input id="new-studio-name" maxlength="28" value="Second Floor Studio" autocomplete="off"></label><div class="studio-intro-goal"><strong>THE CHALLENGE</strong><span>Deliver 8 projects · Earn $8,000 · Reach 65 reputation</span></div><p class="studio-intro-detail">Lead a commission from discovery to launch. Review the work, negotiate scope and earn each payment. Your people have ambitions of their own—and remember what you promised.</p><button class="studio-primary full" id="begin-studio">Unlock the front door</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
+ body.insertAdjacentHTML('afterbegin','<p class="game-eyebrow">'+GAME_MODES.studio.role+' Separate save from Office life.</p>');
+ $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
  if(studioVault.hasPrimary()){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='An unreadable studio save exists. Check Saves & recovery before replacing it.';body.prepend(warning);}
  $('#begin-studio').onclick=()=>{if(studioVault.hasPrimary()){const name=$<HTMLInputElement>('#new-studio-name').value;confirmAction('Replace the local studio?','Check Saves & recovery first if you want to recover the existing studio. This replaces the active studio only.',()=>beginNewStudio(name),'Replace studio');return;}beginNewStudio($<HTMLInputElement>('#new-studio-name').value);};
 }
@@ -185,8 +219,8 @@ function showDayReview(){
 }
 function showEnding(){
  const s=engine.state,won=s.phase==='won';const body=openModal(won?'You made a place worth working.':'The studio has reached a turning point.',won?'TWENTY DAYS / YOUR OWN SUCCESS':'INDEPENDENT / THE RESULT',false);
- body.innerHTML=`<p class="studio-intro">${won?'Clients know your name. The work paid for the people, the space and another tomorrow. Your studio can keep growing.':esc(s.logs[0]?.text||'This run could not meet its commitments. Start again with what you learned about cash, capacity and deadlines.')}</p><div class="studio-ending-grid"><div><strong>${s.delivered}</strong><span>Projects delivered</span></div><div><strong>${money(s.revenue)}</strong><span>Revenue earned</span></div><div><strong>${Math.round(s.reputation)}</strong><span>Reputation</span></div></div>${won?'<button class="studio-primary full" id="studio-keep-going">Keep running the studio</button>':''}<button class="studio-secondary full" id="studio-new-run">Start a new studio</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><a class="studio-return" href="/">Return to office life</a>`;
- $('#intro-saves').onclick=showStudioSaves;
+ body.innerHTML=`<p class="studio-intro">${won?'Clients know your name. The work paid for the people, the space and another tomorrow. Your studio can keep growing.':esc(s.logs[0]?.text||'This run could not meet its commitments. Start again with what you learned about cash, capacity and deadlines.')}</p><div class="studio-ending-grid"><div><strong>${s.delivered}</strong><span>Projects delivered</span></div><div><strong>${money(s.revenue)}</strong><span>Revenue earned</span></div><div><strong>${Math.round(s.reputation)}</strong><span>Reputation</span></div></div>${won?'<button class="studio-primary full" id="studio-keep-going">Keep running the studio</button>':''}<button class="studio-secondary full" id="studio-new-run">Start a new studio</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
+ $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
  if(won)$('#studio-keep-going').onclick=()=>{const r=engine.act({type:'continue'});forceClose();receive(r);};
  $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
 }

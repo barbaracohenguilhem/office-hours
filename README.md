@@ -2,6 +2,30 @@
 
 A complete single-player 3D office life simulator for desktop and touch browsers. A five-day campaign follows a new hire through work, friendships, promotions and evenings at home, then opens into endless play.
 
+## Two ways to play, one Office Hours
+
+**Two ways to play** is available on the office title, in either pause menu, and in
+mobile More. It compares Office life's five-day personal story with Independent's
+twenty-day business challenge, including each role, goal and use of money. Switching
+saves the active mode first and returns to the other mode's own progress. A failed save
+blocks the switch and points to export/recovery. It never combines wallets, staff or
+stories, and choosing the current mode simply goes back without resetting anything.
+
+Both modes use **People**, **Projects**, **Journal**, **Clock out**, **How to play** and
+**Saves & recovery**. Office daily tasks and the personal evening diary remain distinct
+from client projects and the decision Journal. Independent's People workspace includes
+hiring and staff management; its Journal is the studio story book. Each help panel
+explains the same terms in the context of the current role. Mode-specific keyboard
+shortcuts are retained; Escape/Space open the pause menu, Q/R rotate and 1×/2×/4× speeds
+are consistent. Panels pause time in both modes, but completed actions still cost their
+stated time. Clocking out in Independent runs the remainder of the shift before bills;
+in Office life, leaving early still reduces pay.
+
+The shared shell uses the same paper dialogs, green primary actions, focus treatment,
+pause message and Update/Needs attention feedback. Both phone layouts now use one next
+action plus More, keeping specialist panels and each mode's scene identity intact.
+No game-economy rules, save keys, goals or progress are changed by this presentation pass.
+
 ## A page for tonight, a safer place to keep it
 
 Clocking out in office life now opens a short diary: one real accomplishment, one
@@ -92,7 +116,7 @@ You can also see your own routines taking shape. On **Your life**, choose a phon
 
 Independent now follows the people behind the work. Actual contributions open a conversation about authorship. Credit can bring a specialist to a rival’s attention; answering that offer changes payroll, the working relationship or who sits at the desk. Departing colleagues keep their history, and a rival engagement temporarily makes them unavailable to hire back. Client deliveries can lead to a case-study conversation that asks what the work really supports. Protected handovers reserve real time for two people, then ask the learner to apply the lesson on a real commission.
 
-The Stories book keeps the causes, replies and later consequences together. Open it with J or the book button; click a conversation marker or the invitation on the floor to join a scene. Conversations pause the clock while you choose. The room remains visible, and the camera brings the participants closer. Daylight changes across the shift, rainy days affect the windows and atmosphere, and optional procedural sound follows room activity. Sound starts off and can be enabled with the speaker button.
+The Journal keeps the causes, replies and later consequences together. Open it with J or the Journal button; click a conversation marker or the invitation on the floor to join a scene. Conversations pause the clock while you choose. The room remains visible, and the camera brings the participants closer. Daylight changes across the shift, rainy days affect the windows and atmosphere, and optional procedural sound follows room activity. Sound starts off and can be enabled with the speaker button.
 
 Existing saves keep their projects, money, team and history. New stories are locally saved with the studio. They are authored branching situations driven by the simulation, not externally generated conversations. The original office-life campaign retains its separate save and remains available.
 
@@ -108,11 +132,11 @@ Every colleague has an authored career ambition. Real contributions develop it; 
 
 Independent now keeps a client book, a history for each rival studio and working relationships between employees. Accepted contract terms stay fixed. Successful delivery builds trust with that client; missed promises and extensions cost trust. Satisfied clients can invite the studio back on a later day, while established relationships and client preferences affect future pitches. Three rival agencies have distinct specialties and bounded momentum that changes with their results and the working days.
 
-The Team panel includes skill development and relationships. Training costs $90 and reserves a worker for 60 office minutes, then raises the chosen skill by 0.5, up to 10. Training is available once per person each day. Two colleagues can use a meeting table for a $60, 45-minute conversation that improves their working relationship. A client check-in reserves the founder for 30 minutes and costs $60; it improves an established relationship up to 70 trust and is available once every three days per client.
+The People panel includes skill development and relationships. Training costs $90 and reserves a worker for 60 office minutes, then raises the chosen skill by 0.5, up to 10. Training is available once per person each day. Two colleagues can use a meeting table for a $60, 45-minute conversation that improves their working relationship. A client check-in reserves the founder for 30 minutes and costs $60; it improves an established relationship up to 70 trust and is available once every three days per client.
 
 Scheduled activities pause only the people involved. Their assignments stay reserved and resume when the activity finishes. Training appears at the employee’s desk, conversations bring two people to different places around the meeting table, and client check-ins use a visible phone pose. A compact activity line shows what is happening and how much time remains. Shared production builds familiarity; sustained crunch can strain it. Actual contributors receive relationship consequences when a project succeeds or fails. Colleagues' skills and history survive saved-game recovery and leaving or rejoining the studio.
 
-Client records and rival agencies are under Clients; relationships and training are under Team. The existing Independent save migrates on opening. The original employee-life campaign retains its separate save.
+Client records and rival agencies are under Clients; relationships and training are under People. The existing Independent save migrates on opening. The original employee-life campaign retains its separate save.
 
 ## Independent — build your own studio
 
@@ -126,7 +150,7 @@ Every client brief has a competing bid. Preview the fee, workload, quality promi
 
 Wages, rent, equipment overhead and debt installments settle once at closing. A one-time rescue loan can cover an emergency but adds future obligations. Two earned expansions increase usable floor space and rent. Finances show the revenue, reputation and delivery targets, cash runway, staffing costs and recent decisions.
 
-Use the bottom management bar, click furniture or coworkers, and use the camera buttons to inspect the loft. In build mode, tap a tile or use the position arrows, rotate, then confirm placement. Keyboard shortcuts: B builds, P opens projects, T opens the team, M opens clients, Q/R rotate the camera and Space pauses. Menus and construction pause the clock; 1×, 2× and 4× speeds control active work. The mode saves automatically on this device and supports touch screens.
+Use the bottom management bar, click furniture or coworkers, and use the camera buttons to inspect the loft. In build mode, tap a tile or use the position arrows, rotate, then confirm placement. Keyboard shortcuts: B builds, P opens projects, T opens the team, M opens clients, Q/R rotate the camera and Space opens Pause. Menus and construction pause the clock; 1×, 2× and 4× speeds control active work. The mode saves automatically on this device and supports touch screens.
 
 ## The Living Floor
 
