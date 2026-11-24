@@ -2,6 +2,33 @@
 
 A complete single-player 3D office life simulator for desktop and touch browsers. A five-day campaign follows a new hire through work, friendships, promotions and evenings at home, then opens into endless play.
 
+## A page for tonight, a safer place to keep it
+
+Clocking out in office life now opens a short diary: one real accomplishment, one
+relationship thread, and something to anticipate tomorrow. Quiet or difficult days do
+not invent a win. Pay and task totals remain under **The practical things**. Pages are
+saved once at clock-out and can be revisited through **More → Evening diary** on mobile.
+
+Both office life and Independent now offer **Saves & recovery** (office title/pause or
+mobile More; Independent introduction/footer). **Prepare export** gives a downloadable
+JSON file and copyable text. Import a file or paste JSON, review the character/studio,
+day and phase, then explicitly confirm replacement. Imports are bounded to 1 MB and the
+correct mode/version, normalized through that mode's existing save migration, and the
+current readable save is protected first. The other campaign is never replaced.
+
+Three rolling local recovery copies retain distinct earlier saves, spaced about a minute
+apart during autosave; manual office saves and replacement/recovery also protect a copy.
+An unreadable primary save is never silently treated as a new story or copied over a
+valid backup. **Last saved** shows the last successful local write; failed saves and
+missing/unknown timestamps are explicit. Browser storage denial does not stop play or
+export, but a protected replacement is refused if it cannot preserve current progress.
+These copies are on this browser/origin, not cloud sync: clearing browser data can remove
+them all. Download an export somewhere safe, especially before changing domains/devices.
+
+At phone widths, one contextual next action and **More** replace the competing HUD rows.
+Tasks, places, people, wellbeing, camera, diary and save controls remain available there.
+Text and touch targets are larger; the guided first Monday keeps its single action card.
+
 ## Your first Monday
 
 New office-life stories begin with a skippable, three-part introduction: find your desk,
@@ -157,7 +184,7 @@ Click the floor to walk; click a marked station to walk over and interact. WASD 
 
 Complete inbox triage, data reports, printer calibration, meeting decisions and archive sorting. Take breaks and lunch, maintain energy/fullness/calm/social needs, and develop relationships with four coworkers and the manager. Work quality affects earnings, experience and reputation. Spend earnings on permanent desk, home and skill upgrades. Leaving early reduces base pay. Daily bills are deducted at clock-out.
 
-The world clock pauses during menus and work challenges. Progress is saved locally in this browser, including choices, tasks, career, upgrades and campaign position. It does not sync between devices. All game money and characters are fictional.
+The world clock pauses during menus and work challenges. Progress is saved locally in this browser, including choices, tasks, career, upgrades and campaign position. It does not sync between devices automatically; use Saves & recovery to export and import your story. All game money and characters are fictional.
 
 ## Run locally
 
