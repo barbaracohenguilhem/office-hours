@@ -88,7 +88,7 @@ function syncView(){
  const snap=engine.getSnapshot(),s=snap.state;scene.sync(snap);
  const minutes=Math.floor(s.minute),hour=9+Math.floor(minutes/60);$('#studio-time').textContent=`${String(hour).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;
  $('#studio-day').textContent=`DAY ${String(s.day).padStart(2,'0')}${s.wonCelebrated?' / OPEN ENDED':' / 20'}`;
- $('#studio-speed').textContent=`${speed}×`;$('#studio-pause').innerHTML=icon(paused?'play':'pause');$('#studio-pause').setAttribute('aria-label',paused?'Resume studio':'Pause studio');
+ $('#studio-speed').textContent=`${speed}×`;const pauseIcon=paused?'play':'pause',pauseButton=$('#studio-pause');if(pauseButton.dataset.icon!==pauseIcon){pauseButton.dataset.icon=pauseIcon;pauseButton.innerHTML=icon(pauseIcon);}pauseButton.setAttribute('aria-label',paused?'Resume game':'Pause game');
  $('#studio-cash').textContent=money(s.cash);$('#studio-cash-button').classList.toggle('danger',s.cash<snap.dailyBurn);$('#studio-burn').textContent=`${money(snap.dailyBurn)} / day`;
  $('#studio-name').textContent=s.name;$('#studio-capacity').textContent=`${s.workers.length} ${s.workers.length===1?'person':'people'} · ${snap.capacity} desks · reputation ${Math.round(s.reputation)}`;
  $('#studio-project-count').textContent=String(snap.activeProjects.length);
@@ -161,7 +161,7 @@ function showStudioPause(){
  const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
  body.innerHTML='<div class="game-pause-actions"></div>';
  const actions:[string,()=>void][]=[[SHARED_UI.resume,()=>{paused=false;closeModal();}],[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(sound.enabled?'On':'Off'),async()=>{await sound.toggle();showStudioPause();}]];
- for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action is-secondary';button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
+ for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action'+(label===SHARED_UI.resume?'':' is-secondary');button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
 }
 
 function openModal(title:string,kicker:string,closable=true,wide=false){

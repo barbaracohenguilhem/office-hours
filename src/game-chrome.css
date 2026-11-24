@@ -39,3 +39,5 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 }
 
 @media(max-width:700px){body .studio-footer{display:flex;bottom:4px;left:12px;right:12px;justify-content:flex-start;padding:0}body .studio-footer button{display:none}body .studio-footer #studio-save-label{font-size:10px;line-height:1.4}body.studio-is-building .studio-footer{display:none}}
+
+body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-accent);outline-offset:3px}
