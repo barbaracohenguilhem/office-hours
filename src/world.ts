@@ -1266,6 +1266,9 @@ export class OfficeWorld {
     for (const s of stations) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < dist) { dist = d; nearest = s; } }
     return nearest;
   }
+  public getCoworkerDeskPosition(id:string){
+    const npc=this.npcs.find(n=>n.id===id&&n.seatedAtOrigin);return npc?{x:npc.origin.x,z:npc.origin.z}:null;
+  }
   public getPlayerPosition() { return { x: this.player.root.position.x, z: this.player.root.position.z }; }
   public getWalkDestination(){const p=this.path.at(-1);return p?{x:p.x,z:p.z}:null;}
   public setPlayerColor(hex: string) { if (/^#[\da-f]{6}$/i.test(hex)) this.player.shirt.color.set(hex); }

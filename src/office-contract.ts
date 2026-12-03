@@ -1,3 +1,4 @@
+import type {WorldReaction} from './world-reactions';
 import type { ActionResult } from './simulation';
 
 export type Department = 'studio' | 'operations' | 'terrace';
@@ -8,6 +9,7 @@ export type OfficePolicy = 'balanced' | 'craft' | 'growth';
 export interface OfficeChoice { id:string; label:string; detail:string; disabled?:boolean; reason?:string }
 export interface CoworkerView {
   id:string; name:string; role:string; color:string; personality:string; ambition:string;
+  reaction?:WorldReaction;
   mood:string; station:string; activity:string; relationship:number; trust:number;
   rivalry:number; workload:number; memories:string[]; available:boolean;
 }
