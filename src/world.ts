@@ -7,6 +7,7 @@ import { createNeighborhood } from './neighborhood';
 import { CAST, STORIES } from './shared-moments';
 import type { HomePose } from './home-scenes';
 import type { Person } from './personal-life';
+import type { Department } from './office-contract';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -22,7 +23,7 @@ export const STATIONS: Station[] = [
 ];
 
 export type CameraMode = 'overhead' | 'follow';
-export type Department = 'studio' | 'operations' | 'terrace';
+export type { Department };
 export type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' | HomePose;
 export type RoomStyle = { layout: 'classic' | 'window' | 'social'; palette: 'sage' | 'clay' | 'ink'; desk: 'minimal' | 'creative' | 'focused' };
 export type CoworkerRoutine = { id: string; station: string; activity: string; mood: string | number };

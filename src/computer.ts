@@ -1,14 +1,13 @@
-import type { ActionResult } from './simulation';
+import type { ActionResult, WorkAction } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Department, CoworkerView } from './office-contract';
 import { createLiveRegion, renderProgressBar } from './a11y-ui';
 import './computer.css';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
-type WorkKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
 export interface ComputerOptions {
   onResult:(result:ActionResult)=>void;
   onClose:()=>void;
-  onWork:(kind:WorkKind)=>void;
+  onWork:(kind:WorkAction)=>void;
   onTravel:(department:Department)=>void;
   initialApp?:ComputerApp;
   onPolitics?:()=>void;
@@ -42,7 +41,7 @@ const percent = (n:number):number => Math.max(0,Math.min(100,Math.round(Number.i
 const currency = (n:number):string => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const titleCase = (value:string):string => value.replace(/(^|[ _-])\w/g,s=>s.toUpperCase()).replace(/[_-]/g,' ');
 const minutesAt = (stamp:string):number => { const m=stamp.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if(!m) return Number.NaN; let hours=Number(m[1]); if(m[3]){hours%=12;if(m[3].toUpperCase()==='PM')hours+=12;}return hours*60+Number(m[2]); };
-const isWorkKind = (action:string):action is WorkKind => ['inbox','report','printer','meeting','archive'].includes(action);
+const isWorkKind = (action:string):action is WorkAction => ['inbox','report','printer','meeting','archive'].includes(action);
 const avatar = (person:Pick<CoworkerView,'name'|'color'>):string => `<span class="mos-avatar" style="--mos-avatar:${/^#[\da-f]{3,8}$/i.test(person.color)?person.color:'#758774'}">${esc(person.name.slice(0,1))}</span>`;
 const disabled = (condition:boolean):string => condition ? ' disabled' : '';
 
