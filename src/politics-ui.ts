@@ -2,7 +2,7 @@ import type { ActionResult } from './simulation';
 import type { OfficeChoice, OfficePolicy } from './office-contract';
 import type {
   PoliticsAction, PoliticsBridge, PoliticsCandidate, PoliticsClue,
-  PoliticsEncounter, PoliticsSnapshot, PoliticsVerdict,
+  PoliticsEncounter, PoliticsVerdict,
 } from './politics-contract';
 import { createLiveRegion } from './a11y-ui';
 import { escapeHtml as esc } from './html-escape';

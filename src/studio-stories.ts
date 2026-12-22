@@ -23,7 +23,6 @@ const culture=(s:StudioData,key:'care'|'craft'|'voice',n:number)=>{const c=data(
 const morale=(s:StudioData,id:string,n:number)=>{const w=person(s,id);if(w)w.morale=clamp(w.morale+n);};
 const bond=(s:StudioData,a:string,b:string,n:number)=>{const x=s.life.bonds.find(x=>x.a===a&&x.b===b||x.a===b&&x.b===a);if(x)x.trust=clamp(x.trust+n);};
 const trust=(s:StudioData,a:StudioStory,n:number)=>{const c=s.life.clients.find(c=>c.name===a.client);if(c)c.trust=clamp(c.trust+n);};
-const contribution=(s:StudioData,id:string)=>s.projects.reduce((sum,p)=>sum+(p.contributions?.[id]??0),0);
 const workTotal=(s:StudioData,id:string,skill:StudioSkill)=>s.careers.find(c=>c.workerId===id)?.work[skill]??0;
 const actualPeople=(s:StudioData,a:StudioStory)=>[a.workerId,...(a.partnerId?[a.partnerId]:[])].filter(id=>person(s,id));
 const momentPlace=(a:StudioStory):StudioStoryPlace=>a.kind==='credit'?'coffee':a.kind==='offer'?'entrance':a.kind==='client'?'meeting':'desk';
