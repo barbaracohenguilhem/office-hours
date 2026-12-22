@@ -2,9 +2,15 @@
 
 Instructions for contributors and coding agents working in `office-hours`.
 
+## Runtime
+
+- Requires Node.js `>=22.12.0` (pinned in `.nvmrc` as `22.12` and declared in `package.json` under `engines.node`).
+- Both `vite` (`^8.2.2`) and the native TypeScript test runner (`node --experimental-strip-types --test tests/*.test.ts`) rely on Node.js 22.12 or newer.
+- If a version manager (`nvm`, `fnm`) or CI runner (`actions/setup-node` with `node-version-file: .nvmrc`) is used, activate the runtime from `.nvmrc` before installing dependencies or running scripts.
+
 ## Local verification (CI parity)
 
-GitHub Actions runs a single `verify` job in `.github/workflows/ci.yml` on every pull request and push to `main` using Node.js 22. Run the exact same verification sequence locally before pushing changes:
+GitHub Actions runs a single `verify` job in `.github/workflows/ci.yml` on every pull request and push to `main` using Node.js 22. Run the exact same verification sequence locally under Node.js 22.12+ before pushing changes:
 
 ```sh
 npm ci
@@ -20,6 +26,6 @@ npm run build
 
 ## Guardrails
 
-- Requires Node.js 22.12+ (matches `node-version: 22` in `.github/workflows/ci.yml`).
+- Requires Node.js 22.12+ (pinned in `.nvmrc` and `package.json` `engines.node`, matching `node-version: 22` in `.github/workflows/ci.yml`).
 - Do not weaken `tsconfig.json` strict checks or skip tests to make verification pass.
 - Keep `package-lock.json` in sync whenever dependencies in `package.json` change so `npm ci` and CI caching stay valid.
