@@ -1,16 +1,32 @@
-.mobile-day-bar{display:none}
+.mobile-day-bar,.mobile-needs-strip,.mobile-camera-bar{display:none}
 @media(max-width:700px){
  .play-state .mobile-day-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:8px;align-items:stretch;z-index:5}
+ .camera-bar-open .play-state .mobile-day-bar{display:none!important}
+ .play-state .mobile-camera-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:4px;padding:6px;align-items:stretch;background:#fbf8f0f2;border:1px solid #d9dece;border-radius:12px;box-shadow:0 8px 28px #213c2b24;z-index:6}
+ .play-state .mobile-camera-bar button{flex:1 1 0;min-width:44px;min-height:46px;padding:6px 4px;border-radius:8px;background:#edf0e4;border:1px solid #d5dfca;color:var(--ink);font-size:11px;font-weight:600;line-height:1.2;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:3px}
+ .play-state .mobile-camera-bar button:hover{background:#e2e9d6}
+ .play-state .mobile-camera-bar #mobile-cam-done{background:var(--green);border-color:var(--green);color:var(--cream)}
+ .play-state .mobile-camera-bar #mobile-cam-done:hover{background:#34624b}
+ .photo-mode .mobile-camera-bar,.first-day .mobile-camera-bar{display:none!important}
  #mobile-next{flex:1;min-width:0;text-align:left;justify-content:flex-start;font-size:16px;line-height:1.4;padding:13px 16px;min-height:54px}
  #mobile-more{font-size:16px;padding:13px 16px;min-height:54px}
  .play-state .work-shortcuts,.play-state .game-dock,.play-state .needs-tray,.play-state .camera-tools,.play-state .objective{display:none!important}
  .play-state .interaction-wrap{bottom:100px;max-width:calc(100vw - 28px);left:50%;right:auto;transform:translateX(-50%)}
  .play-state .interaction-wrap .movement-hint{display:none}
  .play-state .touch-joystick{bottom:175px;left:16px}
- .play-state .hud-time{width:148px;top:12px;left:12px;padding:12px}
+ .play-state .hud-time{width:148px;top:max(12px,env(safe-area-inset-top));left:12px;padding:12px}
  .play-state #day-label{font-size:10px}.play-state .time-sub>span{font-size:9px}.play-state .time-sub button{font-size:13px;min-width:36px;min-height:36px}
- .play-state .hud-person{right:12px;top:12px}.play-state .career-chip,.play-state .money-chip{display:none}
+ .play-state .hud-person{right:12px;top:max(12px,env(safe-area-inset-top));max-width:calc(100vw - 172px);gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+ .play-state .career-chip{display:none}
+ .play-state .money-chip{display:flex;min-height:44px;min-width:74px;padding:10px 13px;font-size:13px;font-weight:600;gap:6px;border-radius:24px}
+ .play-state .money-chip .icon{width:16px;height:16px}
  .play-state #pause-button{width:48px;height:48px}
+ .play-state .mobile-needs-strip{display:flex;flex-basis:auto;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px 10px;background:#fbf8f0f2;border:1px solid #d9dece;border-radius:22px;box-shadow:0 4px 18px #28432c14;color:var(--ink);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1}
+ .play-state .mobile-needs-strip:hover{background:#fff}
+ .play-state .mobile-need{display:inline-flex;align-items:center;gap:3px;padding:3px 4px;border-radius:10px;color:var(--ink)}
+ .play-state .mobile-need .icon{width:13px;height:13px;color:#698560}
+ .play-state .mobile-need.low{background:#f9e4d8;color:#a84422}
+ .play-state .mobile-need.low .icon{color:var(--orange)}
  .play-state #save-label{left:14px;right:auto;bottom:5px;font-size:10px;line-height:1.4;max-width:calc(100vw - 28px)}
  .modal-header h2{font-size:30px}.modal-body>p,.modal-intro,.action-card small,.task-item p,.dialogue-choice small{font-size:15px!important;line-height:1.6!important}
  .action-card{min-height:54px}.action-card strong,.task-item h3,.secondary,.primary{font-size:16px}
@@ -27,6 +43,12 @@
  .title-card{max-height:calc(100dvh - 105px);overflow-y:auto;scrollbar-width:thin;padding-right:3px}
  .title-links{flex-wrap:wrap;gap:6px}.title-links .text-btn{font-size:14px}
  .photo-mode .mobile-day-bar{display:none!important}
+}
+@media(max-width:385px){
+ .play-state .mobile-needs-strip{gap:4px;padding:6px 7px;font-size:10px}
+ .play-state .mobile-need{gap:2px;padding:2px 3px}
+ .play-state .mobile-need .icon{width:11px;height:11px}
+ .play-state .mobile-camera-bar button{font-size:10px;padding:6px 2px}
 }
 @media(max-width:700px){
  .mg-instructions,.mg-context,.mg-card p,.mg-choice-text small,.mg-reference{font-size:15px!important;line-height:1.6!important}

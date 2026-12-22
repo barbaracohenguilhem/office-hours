@@ -114,7 +114,7 @@ let computerCleanup:(()=>void)|null=null;
 let politicsCleanup:(()=>void)|null=null;
 let workdayCleanup:(()=>void)|null=null;
 let eveningCleanup:(()=>void)|null=null;
-let photoMode=false;
+let photoMode=false,mobileCameraOpen=false;
 let floorWorkbenchCleanup:(()=>void)|null=null;
 let seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));
 let floorSpeechUntil=0;let floorSpeechId='';
@@ -185,7 +185,7 @@ function result(r:ActionResult){
 function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);world.setDecor(sim.state.inventory);world.setPlayerColor(sim.state.characterColor);syncLife();if(!home)world.setDepartment(life.getSnapshot().department);world.resetCamera();}
 
 function renderTitle(){
-  photoMode=false;document.body.classList.remove('photo-mode');
+  photoMode=false;document.body.classList.remove('photo-mode');setMobileCameraOpen(false);
   document.body.classList.remove('first-day');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
   app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound" aria-pressed="${audio.enabled}">${icon(audio.enabled?'sound':'mute')}</button></div>
@@ -235,17 +235,68 @@ function showSaves(){
 }
 function showMore(){
  const body=openModal('Your day, at your pace.','MORE');
- body.innerHTML='<div class="action-list" id="more-actions"></div>';
- const actions:[string,()=>void][]=[['Tasks',showTasks],['People',()=>sim.state.phase==='home'?showEvening():showPeople()],['Places',showPlaces],['Shop',showShop],['Career',showCareer],['Your wellbeing',showNeeds],['Computer',()=>sim.state.phase==='home'?showCustomize():useComputer()],['Camera tools',showCameraTools],[SHARED_UI.journal,()=>showComputer('journal')],['Evening diary',showDiary],['Saves & recovery',showSaves],[SHARED_UI.modes,showModes],['Pause & settings',showPause]];
- if(featureKnown(sim.state,'equipment'))actions.splice(3,0,['Office',showFloorBoard]);
- if(featureKnown(sim.state,'contracts'))actions.splice(3,0,['Projects',showProjects]);
- if(featureKnown(sim.state,'elections'))actions.splice(3,0,['Director selection',()=>showPolitics()]);
- if(featureKnown(sim.state,'ambitions'))actions.splice(3,0,['Your life',()=>showPersonal()]);
- for(const [label,run] of actions){const button=document.createElement('button');button.className='action-card';button.textContent=label;button.onclick=()=>{closeModal();run();};$('#more-actions').append(button);}
+ const s=sim.state,inOffice=s.phase==='office';
+ const remainingTasks=inOffice?s.tasks.filter(t=>!t.done).length:0;
+ const unreadMail=inOffice?life.getSnapshot().messages.filter(m=>!m.read).length:0;
+ const lowNeeds=['energy','hunger','stress','social'].filter(key=>(key==='stress'?100-s.stress:s[key as 'energy'|'hunger'|'social'])<25).length;
+ type MoreItem={label:string;run:()=>void;badge?:string;alert?:boolean};
+ const workday:MoreItem[]=[
+  {label:inOffice?'Tasks':'Home',run:showTasks,badge:remainingTasks?`${remainingTasks} left`:undefined},
+  {label:inOffice?'Computer':'Style',run:()=>inOffice?useComputer():showCustomize(),badge:unreadMail?`${unreadMail} unread`:undefined,alert:unreadMail>0},
+  {label:'People',run:()=>s.phase==='home'?showEvening():showPeople()},
+  {label:'Places',run:showPlaces},
+ ];
+ if(featureKnown(s,'equipment'))workday.push({label:'Office',run:showFloorBoard});
+ if(featureKnown(s,'contracts'))workday.push({label:'Projects',run:()=>showProjects()});
+ if(featureKnown(s,'elections'))workday.push({label:'Director selection',run:()=>showPolitics()});
+ workday.push({label:'Career',run:showCareer});
+ const wellbeing:MoreItem[]=[
+  {label:'Your wellbeing',run:showNeeds,badge:lowNeeds?`${lowNeeds} low`:undefined,alert:lowNeeds>0},
+ ];
+ if(featureKnown(s,'ambitions'))wellbeing.push({label:'Your life',run:()=>showPersonal()});
+ wellbeing.push({label:'Shop',run:showShop},{label:'Evening diary',run:showDiary});
+ const tools:MoreItem[]=[
+  {label:'Camera tools',run:showCameraTools},
+  {label:SHARED_UI.journal,run:()=>showComputer('journal')},
+  {label:SHARED_UI.help,run:showHelp},
+ ];
+ const settings:MoreItem[]=[];
+ if(inOffice)settings.push({label:SHARED_UI.clockOut,run:confirmLeave});
+ settings.push({label:'Saves & recovery',run:showSaves},{label:SHARED_UI.modes,run:showModes},{label:'Pause & settings',run:showPause});
+ const groups:[string,MoreItem[]][]=[['Workday',workday],['Wellbeing & life',wellbeing],['View & tools',tools],['Day & settings',settings]];
+ body.innerHTML='<div class="more-sections" id="more-actions"></div>';
+ const container=$('#more-actions',body);
+ for(const [heading,items] of groups){
+  const section=document.createElement('section');section.className='more-group';
+  section.innerHTML=`<h3 class="eyebrow more-group-title">${escape(heading)}</h3><div class="action-list"></div>`;
+  const list=$('.action-list',section);
+  for(const item of items){
+   const button=document.createElement('button');button.type='button';button.className='action-card more-item';
+   button.innerHTML=`<span class="more-item-label">${escape(item.label)}</span>${item.badge?`<span class="more-badge${item.alert?' is-alert':''}">${escape(item.badge)}</span>`:''}`;
+   button.onclick=()=>{closeModal();item.run();};
+   list.append(button);
+  }
+  container.append(section);
+ }
+}
+function syncCameraModeButtons(){
+ const mode=world.getCameraMode();
+ const label=mode==='follow'?'TOP':'3D';
+ const aria=mode==='follow'?'TOP · Switch to overhead camera':'3D · Switch to follow camera';
+ for(const selector of ['#camera-mode','#mobile-cam-mode']){
+  const b=document.querySelector<HTMLButtonElement>(selector);
+  if(b){b.textContent=label;b.setAttribute('aria-label',aria);}
+ }
+}
+function setMobileCameraOpen(open:boolean){
+ mobileCameraOpen=open&&started&&!modalOpen&&!photoMode&&!openingActive();
+ document.body.classList.toggle('camera-bar-open',mobileCameraOpen);
+ const bar=document.getElementById('mobile-camera-bar');
+ if(bar)bar.hidden=!mobileCameraOpen;
+ if(mobileCameraOpen){syncCameraModeButtons();document.getElementById('mobile-cam-rotate')?.focus();}
 }
 function showCameraTools(){
- const body=openModal('A different angle.','CAMERA');
- for(const [label,run] of [['Rotate left',()=>world.rotate(Math.PI/4)],['Zoom in',()=>world.zoom(.15)],['Zoom out',()=>world.zoom(-.15)],['Reset view',()=>world.resetCamera()],['Switch camera',toggleCamera]] as const){const b=document.createElement('button');b.className='secondary full';b.textContent=label;b.onclick=run;body.append(b);}
+ setMobileCameraOpen(true);
 }
 function showDiary(){
  const pages=[...(sim.state.diary??[])].sort((a,b)=>a.day-b.day);
@@ -353,7 +404,7 @@ function showWelcome(){
 }
 function renderHUD(){
   app.innerHTML=`<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="1× · Change game speed">1×</button></div></header>
-  <div class="hud-person"><button class="career-chip" id="career-button"><span class="profile-initial" id="profile-initial"></span><span><strong id="player-label"></strong><small id="career-label"></small></span></button><span class="money-chip">${icon('money')}<strong id="money-label"></strong></span><button class="icon-btn" id="pause-button" aria-label="Pause game">${icon('pause')}</button></div>
+  <div class="hud-person"><button class="career-chip" id="career-button"><span class="profile-initial" id="profile-initial"></span><span><strong id="player-label"></strong><small id="career-label"></small></span></button><span class="money-chip">${icon('money')}<strong id="money-label"></strong></span><button class="icon-btn" id="pause-button" aria-label="Pause game">${icon('pause')}</button><button type="button" class="mobile-needs-strip" id="mobile-needs-strip" aria-label="Your wellbeing">${[['energy','energy'],['hunger','food'],['stress','sun'],['social','heart']].map(([key,ico])=>`<span class="mobile-need" id="mobile-need-${key}">${icon(ico)}<span id="mobile-need-val-${key}"></span></span>`).join('')}</button></div>
   <button class="objective" id="objective-button"><span class="objective-icon">${icon('tasks')}</span><span><small id="objective-meta">TODAY’S LITTLE AMBITIONS</small><strong id="objective-text"></strong></span>${icon('chevron')}</button>
   <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Office</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Your life</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
@@ -381,7 +432,12 @@ function renderHUD(){
   const opening=document.createElement('aside');opening.id='first-day-card';opening.hidden=true;opening.setAttribute('aria-labelledby','first-day-title');
   opening.innerHTML='<span class="eyebrow" id="first-day-progress"></span><div role="status" aria-live="polite" aria-atomic="true"><h2 id="first-day-title"></h2><p id="first-day-detail"></p></div><button class="primary full" id="first-day-action"></button><small id="first-day-clock"></small><button class="text-btn" id="first-day-skip">Skip introduction · explore freely</button>';app.append(opening);
   $('#first-day-action').onclick=openingAction;$('#first-day-skip').onclick=()=>progressOpening('skip');
+  $('#mobile-needs-strip').onclick=showNeeds;
   const mobile=document.createElement('nav');mobile.className='mobile-day-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="primary" id="mobile-next"></button><button class="secondary" id="mobile-more">More</button>';app.append(mobile);$('#mobile-more').onclick=showMore;$('#mobile-next').onclick=()=>mobileAction().run();
+  const mobileCam=document.createElement('div');mobileCam.className='mobile-camera-bar';mobileCam.id='mobile-camera-bar';mobileCam.setAttribute('role','region');mobileCam.setAttribute('aria-label','Camera controls');mobileCam.hidden=true;
+  mobileCam.innerHTML='<button type="button" id="mobile-cam-rotate" aria-label="Rotate camera left">Rotate</button><button type="button" id="mobile-cam-zoom-in" aria-label="Zoom in">Zoom +</button><button type="button" id="mobile-cam-zoom-out" aria-label="Zoom out">Zoom −</button><button type="button" id="mobile-cam-reset" aria-label="Reset view">Reset</button><button type="button" id="mobile-cam-mode" aria-label="3D · Switch to follow camera">3D</button><button type="button" id="mobile-cam-done">Done</button>';
+  app.append(mobileCam);
+  $('#mobile-cam-rotate').onclick=()=>world.rotate(Math.PI/4);$('#mobile-cam-zoom-in').onclick=()=>world.zoom(.15);$('#mobile-cam-zoom-out').onclick=()=>world.zoom(-.15);$('#mobile-cam-reset').onclick=()=>world.resetCamera();$('#mobile-cam-mode').onclick=toggleCamera;$('#mobile-cam-done').onclick=()=>{setMobileCameraOpen(false);$('#mobile-more').focus();};
   const reaction=document.createElement('button');reaction.id='world-reaction';reaction.hidden=true;app.append(reaction);
   const modeButton=document.createElement('button');modeButton.id='office-mode-button';modeButton.className='secondary';modeButton.textContent='Office life · Modes';modeButton.onclick=showModes;app.append(modeButton);
   installJoystick();updateHUD();
@@ -422,7 +478,17 @@ function updateHUD(){
   }
   $('#task-count').textContent=String(s.tasks.length-done);$('#task-count').hidden=s.phase!=='office';
   const unread=life.getSnapshot().messages.filter(m=>!m.read).length;$('#mail-count').textContent=String(unread);$('#mail-count').hidden=s.phase!=='office'||!unread;$('#computer-button span').textContent=s.phase==='home'?'Style':'Computer';
-  for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);$(`#value-${key}`).textContent=String(val);updateProgressBar($(`#track-${key}`),val,{fill:$(`#bar-${key}`),valueText:`${val}%`});$(`#need-${key}`).classList.toggle('low',val<25);}
+  const needSummary:string[]=[];
+  for(const [key,label] of [['energy','Energy'],['hunger','Fullness'],['stress','Calm'],['social','Social']] as const){
+   const val=Math.round(key==='stress'?100-s.stress:s[key]);
+   $(`#value-${key}`).textContent=String(val);
+   updateProgressBar($(`#track-${key}`),val,{fill:$(`#bar-${key}`),valueText:`${val}%`});
+   $(`#need-${key}`).classList.toggle('low',val<25);
+   const mVal=document.getElementById(`mobile-need-val-${key}`);if(mVal)mVal.textContent=String(val);
+   const mItem=document.getElementById(`mobile-need-${key}`);if(mItem)mItem.classList.toggle('low',val<25);
+   needSummary.push(`${label} ${val}`);
+  }
+  const mStrip=document.getElementById('mobile-needs-strip');if(mStrip)mStrip.setAttribute('aria-label',`Your wellbeing: ${needSummary.join(', ')}`);
   const fatigueChip=document.querySelector<HTMLButtonElement>('#fatigue-chip');
   if(fatigueChip){
     const showFatigue=workload.active;
@@ -439,6 +505,7 @@ function updateHUD(){
   $('#save-label').textContent=lastSaved({...officeVault.info(),ok:sim.state.storageAvailable&&officeVault.info().ok});
 }
 function openModal(title:string,kicker='',closable=true,wide=false){
+  setMobileCameraOpen(false);
   if(saveCleanup){saveCleanup();saveCleanup=null;}
   leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
@@ -508,7 +575,7 @@ function changeDepartment(department:Department){
 }
 function toggleCamera(){
   const mode=world.getCameraMode()==='overhead'?'follow':'overhead';world.setCameraMode(mode);
-  const b=$('#camera-mode');if(b){b.textContent=mode==='follow'?'TOP':'3D';b.setAttribute('aria-label',mode==='follow'?'TOP · Switch to overhead camera':'3D · Switch to follow camera')}
+  syncCameraModeButtons();
   if(started)toast(mode==='follow'?'A closer look.':'The bigger picture.',mode==='follow'?'The camera follows you. Q / R or right-drag to turn.':'Click the floor or a station to find your way.');
 }
 function useComputer(initialApp:ComputerApp='mail'){
@@ -685,7 +752,7 @@ function submitEveningAction(action:EveningAction,venue:EveningVenue){
   if(!station||Math.hypot(p.x-station.x,p.z-station.z)>2){toast('Be there for it',`Walk to ${VENUE_NAMES[venue]} first.`,'bad');return;}
   const r=evenings.act(action);result(r);if(sim.state.phase==='home')showEvening('tonight',venue);
 }
-function togglePhoto(value:boolean){if(!started||modalOpen)return;leaveMoment();clearHomeScene();photoMode=value;keys.clear();pendingStation=null;pendingAction=null;world.stop();document.body.classList.toggle('photo-mode',value);}
+function togglePhoto(value:boolean){if(!started||modalOpen)return;if(value)setMobileCameraOpen(false);leaveMoment();clearHomeScene();photoMode=value;keys.clear();pendingStation=null;pendingAction=null;world.stop();document.body.classList.toggle('photo-mode',value);}
 let capturedPhotoUrl:string|null=null;
 async function savePhoto(){
  const button=$<HTMLButtonElement>('#photo-save');button.disabled=true;button.textContent='Preparing photo…';
@@ -943,7 +1010,15 @@ function showEnding(){
 }
 function showNeeds(){
   const body=openModal('You’re a person, too.','YOUR WELLBEING');
-  body.innerHTML=`<div class="guide-list"><p>${icon('energy')} <span><strong>Energy</strong>Work uses it. Coffee, meals and sleep bring it back. Exhaustion makes work harder.</span></p><p>${icon('food')} <span><strong>Fullness</strong>Lunch at the coffee bar and a home-cooked meal help you stay focused.</span></p><p>${icon('sun')} <span><strong>Calm</strong>Your cushion against stress. Breaks, exercise and kind conversations help restore it.</span></p><p>${icon('heart')} <span><strong>Social</strong>A good conversation goes a long way. Get to know someone in the lounge.</span></p></div><p class="small-note">Work quality depends partly on how you’re doing. Taking care of yourself is part of doing good work.</p>`;
+  const s=sim.state;
+  const stats:[string,string,number,string][]=[
+    ['energy','Energy',Math.round(s.energy),'Low energy — pour a coffee, eat lunch, or get some sleep.'],
+    ['food','Fullness',Math.round(s.hunger),'Running hungry — grab lunch at the coffee bar or cook at home.'],
+    ['sun','Calm',Math.round(100-s.stress),'Feeling tense — take a breather in the lounge or unwind after work.'],
+    ['heart','Social',Math.round(s.social),'Feeling isolated — catch up with a coworker in the lounge.'],
+  ];
+  const liveMarkup=`<div class="needs-live-list">${stats.map(([ico,label,val,warning])=>{const low=val<25;return `<div class="need-live-item${low?' low':''}"><div class="need-live-head">${icon(ico)}<span>${label}</span><strong>${val} / 100</strong></div>${renderProgressBar({label,value:val,className:'need-track',valueText:`${val}%`})}${low?`<p class="need-live-warning">${escape(warning)}</p>`:''}</div>`;}).join('')}</div>`;
+  body.innerHTML=`${liveMarkup}<div class="guide-list"><p>${icon('energy')} <span><strong>Energy</strong>Work uses it. Coffee, meals and sleep bring it back. Exhaustion makes work harder.</span></p><p>${icon('food')} <span><strong>Fullness</strong>Lunch at the coffee bar and a home-cooked meal help you stay focused.</span></p><p>${icon('sun')} <span><strong>Calm</strong>Your cushion against stress. Breaks, exercise and kind conversations help restore it.</span></p><p>${icon('heart')} <span><strong>Social</strong>A good conversation goes a long way. Get to know someone in the lounge.</span></p></div><p class="small-note">Work quality depends partly on how you’re doing. Taking care of yourself is part of doing good work.</p>`;
 }
 function showHelp(){
   const body=openModal(SHARED_UI.help,'OFFICE HOURS / OFFICE LIFE');
@@ -981,7 +1056,7 @@ function installJoystick(){
 
 document.addEventListener('keydown',e=>{
   if(modalFocus.handleKeydown(e))return;
-  if(e.key==='Escape'){if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
+  if(e.key==='Escape'){if(mobileCameraOpen){setMobileCameraOpen(false);return;}if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
   if(modalOpen||!started)return;
   if(e.ctrlKey||e.metaKey||e.altKey||isEditableTarget(e.target))return;
   const key=e.key.toLowerCase();

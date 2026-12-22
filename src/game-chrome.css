@@ -27,9 +27,16 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 .first-day #office-mode-button{display:none}
 @media(prefers-reduced-motion:reduce){.game-feedback{animation:none!important;transition:none!important}}
 
-.studio-mobile-bar{display:none}
+.studio-mobile-bar,.studio-camera-bar{display:none}
 @media(max-width:700px){
  body .studio-mobile-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:8px;z-index:5}
+ body.studio-camera-bar-open .studio-mobile-bar{display:none!important}
+ body .studio-camera-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:6px;padding:6px;align-items:stretch;background:#f8f8f1f5;border:1px solid #c9d0ca;border-radius:12px;box-shadow:0 8px 28px #182d3926;z-index:6;pointer-events:auto}
+ body .studio-camera-bar button{flex:1 1 0;min-width:44px;min-height:46px;padding:6px 4px;border-radius:8px;background:#edf0e6;border:1px solid #c9d0ca;color:var(--game-ink);font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+ body .studio-camera-bar button:hover{background:#e2e8d9}
+ body .studio-camera-bar #studio-cam-done{background:var(--game-green);border-color:var(--game-green);color:var(--game-paper)}
+ body .studio-camera-bar #studio-cam-done:hover{background:#34624b}
+ body.studio-is-building .studio-camera-bar{display:none!important}
  #studio-mobile-next{flex:1;min-width:0;text-align:left;font-size:16px}#studio-mobile-more{min-width:78px;font-size:16px}
  body .studio-nav,body .studio-camera,body .studio-objective,body .studio-floor-caption,body .studio-guide,body .studio-living-controls,body .studio-footer{display:none}
  body.studio-is-building .studio-mobile-bar{display:none}
