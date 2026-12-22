@@ -1,6 +1,7 @@
-import type {WorldReaction} from './world-reactions';
 import type { ActionResult } from './simulation';
 
+export const COWORKER_IDS = ['maya', 'theo', 'jules', 'leon'] as const;
+export type CoworkerId = (typeof COWORKER_IDS)[number];
 export type Department = 'studio' | 'operations' | 'terrace';
 export type RoomLayout = 'classic' | 'window' | 'social';
 export type RoomPalette = 'sage' | 'clay' | 'ink';
@@ -9,7 +10,6 @@ export type OfficePolicy = 'balanced' | 'craft' | 'growth';
 export interface OfficeChoice { id:string; label:string; detail:string; disabled?:boolean; reason?:string }
 export interface CoworkerView {
   id:string; name:string; role:string; color:string; personality:string; ambition:string;
-  reaction?:WorldReaction;
   mood:string; station:string; activity:string; relationship:number; trust:number;
   rivalry:number; workload:number; memories:string[]; available:boolean;
 }

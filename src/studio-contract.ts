@@ -1,4 +1,5 @@
 import type { StudioStories } from './studio-stories-contract';
+import type { OfficeCareerLegacy } from './career-bridge';
 export type StudioSkill = 'design'|'analysis'|'engineering'|'people';
 export type StudioFurnitureKind = 'desk'|'meeting'|'server'|'lounge'|'coffee'|'plant';
 export type StudioPolicy = 'balanced'|'crunch'|'craft';
@@ -10,10 +11,11 @@ export interface StudioProject {id:string;brief:StudioBrief;scope:'lean'|'full'|
 export interface StudioIncident {id:string;title:string;body:string;expires:number;options:{id:string;label:string;detail:string}[];}
 export interface StudioLog {id:string;day:number;title:string;text:string;kind:'good'|'bad'|'info';}
 export interface StudioDayReview {day:number;revenue:number;wages:number;rent:number;net:number;cash:number;delivered:number;missed:number;headline:string;}
-export interface StudioData {stories?:StudioStories;careers:StudioCareer[];life:StudioLife;version:1;name:string;seed:number;day:number;minute:number;phase:StudioPhase;cash:number;reputation:number;delivered:number;missed:number;revenue:number;debt:number;debtUsed:boolean;expansion:0|1|2;policy:StudioPolicy;workers:StudioWorker[];furniture:StudioFurniture[];briefs:StudioBrief[];projects:StudioProject[];incident:StudioIncident|null;logs:StudioLog[];reviews:StudioDayReview[];serial:number;dayRevenue:number;rivalWins:number;wonCelebrated:boolean;}
+export interface StudioData {legacy?:OfficeCareerLegacy;stories?:StudioStories;careers:StudioCareer[];life:StudioLife;version:1;name:string;seed:number;day:number;minute:number;phase:StudioPhase;cash:number;reputation:number;delivered:number;missed:number;revenue:number;debt:number;debtUsed:boolean;expansion:0|1|2;policy:StudioPolicy;workers:StudioWorker[];furniture:StudioFurniture[];briefs:StudioBrief[];projects:StudioProject[];incident:StudioIncident|null;logs:StudioLog[];reviews:StudioDayReview[];serial:number;dayRevenue:number;rivalWins:number;wonCelebrated:boolean;}
 export interface StudioCatalogItem {kind:StudioFurnitureKind;name:string;price:number;width:number;height:number;description:string;}
 export interface StudioResult {ok:boolean;title:string;message:string;}
 export type StudioAction =
+ | {type:'sync-legacy';legacy:OfficeCareerLegacy}
  | {type:'story-choice';storyId:string;choiceId:string}
  | {type:'stage-review'|'stage-revise'|'stage-concede';projectId:string}
  | {type:'scope-change';projectId:string;choice:'paid'|'protect'|'absorb'}
