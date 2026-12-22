@@ -96,3 +96,34 @@ test('legal overspending and ignored promises exhaust the rescue credit and clos
 test('saved identifiers cannot collide with the next purchased item',()=>{
  const e=new StudioEngine();const raw=JSON.parse(e.save());raw.serial=1;raw.furniture[2].id='furniture-900';const loaded=new StudioEngine(raw);assert.ok(loaded.state.serial>900);assert.equal(loaded.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);assert.equal(new Set(loaded.state.furniture.map(f=>f.id)).size,loaded.state.furniture.length);
 });
+test('populated studio with 60 furniture, 9 workers, 83 projects and 48 arcs produces identical end-of-day save state across clock-out and minute-by-minute ticks',()=>{
+ function makePopulated(){
+  const e=new StudioEngine(),s=e.state;
+  s.expansion=2;s.day=12;s.minute=0;s.cash=50000;s.reputation=70;s.delivered=10;s.revenue=12000;s.wonCelebrated=true;
+  s.furniture=[
+   {id:'desk-founder',kind:'desk',col:1,row:0,rotation:0},{id:'desk-2',kind:'desk',col:3,row:0,rotation:0},{id:'desk-3',kind:'desk',col:5,row:0,rotation:0},
+   {id:'desk-4',kind:'desk',col:7,row:0,rotation:0},{id:'desk-5',kind:'desk',col:1,row:2,rotation:0},{id:'desk-6',kind:'desk',col:3,row:2,rotation:0},
+   {id:'desk-7',kind:'desk',col:5,row:2,rotation:0},{id:'desk-8',kind:'desk',col:7,row:2,rotation:0},{id:'desk-9',kind:'desk',col:1,row:4,rotation:0},
+   {id:'meeting-1',kind:'meeting',col:3,row:4,rotation:0},{id:'lounge-1',kind:'lounge',col:5,row:4,rotation:0},{id:'server-1',kind:'server',col:7,row:4,rotation:0},
+   {id:'coffee-start',kind:'coffee',col:8,row:4,rotation:0},
+  ];
+  for(let i=0;s.furniture.length<60;i++)s.furniture.push({id:`plant-${i}`,kind:'plant',col:i%10,row:6,rotation:0});
+  for(const id of ['maya','theo','jules','leon','imani','noah','sora','eli'])assert.equal(e.act({type:'hire',id}).ok,true);
+  s.projects=[];
+  for(let i=0;i<80;i++)s.projects.push({id:`proj-done-${i}`,brief:{id:`brief-done-${i}`,client:s.life.clients[i%s.life.clients.length].name,title:`Delivered ${i}`,description:'Done.',skill:(['design','analysis','engineering','people']as const)[i%4],work:80,fee:800,quality:70,deadlineDays:3,closes:480,rival:'Form Bureau',rivalScore:45,requirements:[]},scope:'full',approach:'balanced',workDone:80,workTotal:80,qualitySum:6400,qualityWeight:80,deadline:480*5,fee:800,requiredQuality:70,status:'delivered',rework:0,manualDay:0,contributions:{founder:20,maya:25,theo:20,jules:15}});
+  for(let i=0;i<3;i++)s.projects.push({id:`proj-active-${i}`,brief:{id:`brief-active-${i}`,client:s.life.clients[i].name,title:`Active ${i}`,description:'Work.',skill:(['design','analysis','engineering']as const)[i],work:400,fee:2400,quality:72,deadlineDays:5,closes:480*15,rival:'Form Bureau',rivalScore:45,requirements:[]},scope:'full',approach:'balanced',workDone:10,workTotal:400,qualitySum:750,qualityWeight:10,deadline:480*20,fee:2400,requiredQuality:72,status:'active',rework:0,manualDay:0,contributions:{founder:5,maya:5}});
+  s.workers.forEach((w,i)=>{w.deskId=s.furniture[i].id;w.projectId=`proj-active-${i%3}`;w.onBreak=i===8;});
+  s.stories={version:1,arcs:Array.from({length:48},(_,i)=>({id:`story-mentorship-${100+i}`,kind:'mentorship'as const,step:2,status:'resolved'as const,workerId:s.workers[i%9].id,partnerId:s.workers[(i+1)%9].id,projectId:null,client:null,rival:null,startedDay:3,nextAt:0,dueAt:0,path:['protect-time','lesson-complete'],memories:[{day:3,title:'Memory',text:'Done',tone:'good'as const}],baseline:10,skill:'design'as const})),moments:[],lastStartedDay:11,culture:{care:2,craft:2,voice:2}};
+  assert.equal(e.act({type:'train',workerId:'noah',skill:'engineering'}).ok,true);
+  assert.equal(s.furniture.length,60);assert.equal(s.workers.length,9);assert.equal(s.projects.length,83);assert.equal(s.stories.arcs.length,48);
+  return e;
+ }
+ const burst=makePopulated(),stepped=makePopulated();
+ burst.tick(480);
+ for(let m=0;m<480;m++)stepped.tick(1);
+ assert.equal(burst.state.phase,'review');
+ assert.equal(burst.save(),stepped.save());
+ assert.ok(burst.state.projects.slice(-3).every(p=>p.workDone>10));
+ assert.equal(burst.state.life.sessions.length,0);
+ assert.ok(burst.state.careers.find(c=>c.workerId==='eli')!.rest>0);
+});

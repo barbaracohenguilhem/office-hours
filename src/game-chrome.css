@@ -50,4 +50,9 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 
 @media(max-width:700px){body .studio-footer{display:flex;bottom:4px;left:12px;right:12px;justify-content:flex-start;padding:0}body .studio-footer button{display:none}body .studio-footer #studio-save-label{font-size:10px;line-height:1.4}body.studio-is-building .studio-footer{display:none}}
 
-body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-focus-ring);outline-offset:3px}
+body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-dialog select:focus-visible,body .studio-dialog textarea:focus-visible,body .studio-dialog summary:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-focus-ring);outline-offset:3px}
+body .studio-dialog .keyboard-guide-groups{display:grid;gap:12px}
+body .studio-dialog .keyboard-guide-subheading{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#617264;margin-top:4px}
+body .studio-dialog .keyboard-guide{display:flex;flex-wrap:wrap;gap:10px 14px;font-size:13px;color:var(--game-ink)}
+body .studio-dialog .keyboard-guide>span{display:inline-flex;gap:6px;align-items:center}
+body .studio-dialog .keyboard-guide kbd{font:600 11px/1.2 'DM Sans',system-ui,sans-serif;display:inline-block;padding:4px 7px;background:#e9ece1;border:1px solid #ced6c6;border-radius:4px;box-shadow:0 1px 0 #bcc8b3;color:var(--game-green)}
