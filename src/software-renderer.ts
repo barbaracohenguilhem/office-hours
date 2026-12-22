@@ -24,7 +24,7 @@ export class SoftwareRenderer {
   readonly isSoftwareRenderer = true;
   readonly isSoftware = true;
   readonly domElement: HTMLCanvasElement;
-  readonly shadowMap = { enabled: false, needsUpdate: false, type: THREE.PCFSoftShadowMap };
+  readonly shadowMap = { enabled: false, needsUpdate: false, type: THREE.PCFShadowMap };
   readonly capabilities = { getMaxAnisotropy: () => 1, isWebGL2: false };
   readonly info = { render: { calls: 0, triangles: 0, points: 0, lines: 0, frame: 0 } };
   outputColorSpace: string = THREE.SRGBColorSpace;

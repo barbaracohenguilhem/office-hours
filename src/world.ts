@@ -164,7 +164,7 @@ export class OfficeWorld {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.3;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color('#e7e6da');
     this.scene.fog = new THREE.Fog('#e7e6da', 65, 120);
     this.ambient = new THREE.HemisphereLight('#fff7e7', '#738d82', 2.5);

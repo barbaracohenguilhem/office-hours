@@ -104,7 +104,7 @@ export class StudioScene {
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.15;
     this.renderer.shadowMap.enabled=!(this.renderer instanceof SoftwareRenderer);
-    this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type=THREE.PCFShadowMap;
     this.scene.background=new THREE.Color('#d9e0db');
     this.scene.add(this.hemisphere);
     const sun=this.sun;
