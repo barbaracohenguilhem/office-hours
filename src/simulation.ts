@@ -26,6 +26,9 @@ export interface ActionResult {
   ok: boolean; title: string; message: string; money?: number; xp?: number;
   quality?: number; achievement?: string; summary?: DaySummary; promotion?: string;
 }
+export function failAction(title: string, message: string): ActionResult {
+  return { ok: false, title, message };
+}
 export interface DialogueChoice { label: string; text: string; description?: string }
 export interface Dialogue {
   speaker: string; role: string; text: string; choices: DialogueChoice[];
@@ -377,46 +380,46 @@ export class Simulation {
 
   act(action: string, quality = 0.65, target?: string): ActionResult {
     if (['exercise', 'read', 'cook', 'sleep'].includes(action)) return this.homeAction(action);
-    if (this.state.phase !== 'office') return this.no('The office is closed', 'Rest at home, review the day, or start your next shift.');
+    if (this.state.phase !== 'office') return failAction('The office is closed', 'Rest at home, review the day, or start your next shift.');
     if (this.state.minute >= WORK_END) return this.endDay();
     if (workAction(action)) return this.work(action, quality);
     if (action === 'chat' || action === 'boss') {
       const id = action === 'boss' ? 'boss' : target || 'jules';
-      if (!NPC_IDS.includes(id)) return this.no('No colleague here', 'Choose Maya, Theo, Jules, Leon or Morgan to talk.');
-      if (this.state.dailyStats.chatted.includes(id)) return this.no('You already caught up today', 'Give them a little space. There will be a new conversation tomorrow.');
+      if (!NPC_IDS.includes(id)) return failAction('No colleague here', 'Choose Maya, Theo, Jules, Leon or Morgan to talk.');
+      if (this.state.dailyStats.chatted.includes(id)) return failAction('You already caught up today', 'Give them a little space. There will be a new conversation tomorrow.');
       return { ok: true, title: 'A conversation, not a transaction', message: 'Choose a response in the conversation. Listening has no cost until you decide what to say.' };
     }
     const time = this.getActionCost(action);
-    if (!['coffee', 'water', 'lunch', 'relax'].includes(action)) return this.no('Unknown activity', 'Choose one of the marked office activities.');
+    if (!['coffee', 'water', 'lunch', 'relax'].includes(action)) return failAction('Unknown activity', 'Choose one of the marked office activities.');
     const enoughTime = this.checkTime(time);
     if (enoughTime) return enoughTime;
     const daily = this.state.dailyStats;
     if (action === 'coffee') {
-      if (daily.coffee >= 2) return this.no('Your hands have had enough coffee', 'Two cups is the daily limit. Try water, lunch or the lounge.');
-      if (this.state.money < 3) return this.no('The machine takes $3', 'Water is free, and the lounge is open.');
+      if (daily.coffee >= 2) return failAction('Your hands have had enough coffee', 'Two cups is the daily limit. Try water, lunch or the lounge.');
+      if (this.state.money < 3) return failAction('The machine takes $3', 'Water is free, and the lounge is open.');
       this.state.money -= 3;
       daily.coffee++;
       this.bump({ energy: daily.coffee === 1 ? 20 : 12, stress: daily.coffee === 1 ? 3 : 8, hunger: -2 });
       return this.finish({ ok: true, title: daily.coffee === 1 ? 'A very reasonable coffee' : 'The second coffee', message: daily.coffee === 1 ? '+20 energy, +3 stress. The mug says “World’s Okayest Employee.”' : '+12 energy, +8 stress. You can now hear the spreadsheet.', money: -3 }, time);
     }
     if (action === 'water') {
-      if (daily.water >= 3) return this.no('Hydrated enough', 'Three water breaks already. The cooler will still be here tomorrow.');
+      if (daily.water >= 3) return failAction('Hydrated enough', 'Three water breaks already. The cooler will still be here tomorrow.');
       daily.water++;
       daily.breaks++;
       this.bump({ energy: 4, stress: -5 });
       return this.finish({ ok: true, title: 'A small, sensible reset', message: '+4 energy, −5 stress. Free water. Surprisingly good business model.' }, time);
     }
     if (action === 'lunch') {
-      if (daily.lunch) return this.no('Lunch is already covered', 'Your next meal is dinner at home. A short lounge break can help with energy.');
+      if (daily.lunch) return failAction('Lunch is already covered', 'Your next meal is dinner at home. A short lounge break can help with energy.');
       const price = this.state.relations.jules >= 50 ? 9 : 12;
-      if (this.state.money < price) return this.no(`Lunch costs $${price}`, 'Finish an assignment to earn a task bonus, then come back.');
+      if (this.state.money < price) return failAction(`Lunch costs $${price}`, 'Finish an assignment to earn a task bonus, then come back.');
       this.state.money -= price;
       daily.lunch++;
       daily.breaks++;
       this.bump({ hunger: 52, energy: 9, stress: -8, social: 5 });
       return this.finish({ ok: true, title: 'Lunch, away from your keyboard', message: `+52 fullness, +9 energy, −8 stress. ${price === 9 ? 'Jules put you on the office lunch discount.' : 'Eating a sandwich while standing is not a productivity technique.'}`, money: -price }, time);
     }
-    if (daily.relax >= 2) return this.no('You have taken two lounge breaks', 'You have given your brain some space. Check your remaining tasks or head home.');
+    if (daily.relax >= 2) return failAction('You have taken two lounge breaks', 'You have given your brain some space. Check your remaining tasks or head home.');
     daily.relax++;
     daily.breaks++;
     this.bump({ stress: -20, energy: 12, social: 3 });
@@ -427,7 +430,7 @@ export class Simulation {
   finishDelegatedTask(taskId: string, quality: number): ActionResult {
     const reservation = this.state.officeLife?.delegated.find(item => item.taskId === taskId && item.day === this.state.day && item.status === 'working');
     const task = this.state.tasks.find(item => item.id === taskId && !item.done);
-    if (!reservation || !task || this.state.phase !== 'office' || this.state.minute < reservation.due || !workAction(task.action)) return this.no('Work is not ready', 'Only a completed, reserved assignment can be handed in.');
+    if (!reservation || !task || this.state.phase !== 'office' || this.state.minute < reservation.due || !workAction(task.action)) return failAction('Work is not ready', 'Only a completed, reserved assignment can be handed in.');
     reservation.status = 'complete';
     return this.work(task.action, quality, task, true);
   }
@@ -451,7 +454,7 @@ export class Simulation {
 
   private work(action: WorkAction, submittedQuality: number, specifiedTask?:Task, delegated=false): ActionResult {
     const task = specifiedTask ?? this.state.tasks.find(item => item.action === action && !item.done && !this.state.officeLife?.delegated.some(d => d.taskId === item.id && d.status === 'working'));
-    if (!task) return this.no('All done here', 'There are no unfinished assignments for this activity today. Check the task board for what is still open.');
+    if (!task) return failAction('All done here', 'There are no unfinished assignments for this activity today. Check the task board for what is still open.');
     const minutes = delegated ? 0 : this.getActionCost(action);
     const enoughTime = delegated ? null : this.checkTime(minutes);
     if (enoughTime) return enoughTime;
@@ -512,11 +515,11 @@ export class Simulation {
   }
 
   chooseDialogue(npcId: string, choiceIndex: number): ActionResult {
-    if (this.state.phase !== 'office') return this.no('Off the clock', 'Talk with your colleagues during your next office day.');
-    if (!NPC_IDS.includes(npcId)) return this.no('Choose a colleague', 'That conversation is not available.');
-    if (this.state.dailyStats.chatted.includes(npcId)) return this.no('Already caught up', 'Today’s conversation is complete. Come back tomorrow for the next part.');
+    if (this.state.phase !== 'office') return failAction('Off the clock', 'Talk with your colleagues during your next office day.');
+    if (!NPC_IDS.includes(npcId)) return failAction('Choose a colleague', 'That conversation is not available.');
+    if (this.state.dailyStats.chatted.includes(npcId)) return failAction('Already caught up', 'Today’s conversation is complete. Come back tomorrow for the next part.');
     const dialogue = this.dialogueFor(npcId);
-    if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= dialogue.choices.length) return this.no('Choose a response', 'Select one of the conversation options.');
+    if (!Number.isInteger(choiceIndex) || choiceIndex < 0 || choiceIndex >= dialogue.choices.length) return failAction('Choose a response', 'Select one of the conversation options.');
     const selected = dialogue.choices[choiceIndex];
     const minutes = selected.impact.minutes ?? 15;
     const enoughTime = this.checkTime(minutes);
@@ -539,11 +542,11 @@ export class Simulation {
   }
 
   buy(id: string): ActionResult {
-    if (this.state.phase !== 'home') return this.no('Shop after work', 'You can buy upgrades from your apartment after reviewing the day.');
+    if (this.state.phase !== 'home') return failAction('Shop after work', 'You can buy upgrades from your apartment after reviewing the day.');
     const item = UPGRADES.find(upgrade => upgrade.id === id);
-    if (!item) return this.no('That item is not in the shop', 'Choose one of the available desk, home or skill upgrades.');
-    if (this.has(id)) return this.no('You already own this', 'This upgrade is permanent and does not need to be bought twice.');
-    if (this.state.money < item.price) return this.no('A little more saving first', `You need $${item.price - this.state.money} more for ${item.name.toLowerCase()}.`);
+    if (!item) return failAction('That item is not in the shop', 'Choose one of the available desk, home or skill upgrades.');
+    if (this.has(id)) return failAction('You already own this', 'This upgrade is permanent and does not need to be bought twice.');
+    if (this.state.money < item.price) return failAction('A little more saving first', `You need $${item.price - this.state.money} more for ${item.name.toLowerCase()}.`);
     this.state.money -= item.price;
     this.state.inventory.push(id);
     this.state.dailyStats.homeSpent += item.price;
@@ -616,7 +619,7 @@ export class Simulation {
   }
 
   nextDay(): ActionResult {
-    if (this.state.phase !== 'home') return this.no('Finish your evening first', 'Review the shift, then go home before starting another day.');
+    if (this.state.phase !== 'home') return failAction('Finish your evening first', 'Review the shift, then go home before starting another day.');
     this.officeSync?.();
     if (this.state.day >= 5 && !this.state.endless) {
       this.state.phase = 'ending';
@@ -683,12 +686,12 @@ export class Simulation {
   }
 
   private homeAction(action: string): ActionResult {
-    if (this.state.phase !== 'home') return this.no('An after-work activity', 'Head home after your shift to cook, read, exercise or sleep.');
+    if (this.state.phase !== 'home') return failAction('An after-work activity', 'Head home after your shift to cook, read, exercise or sleep.');
     if (action === 'sleep') return this.nextDay();
-    if (this.state.dailyStats.homeActivities.includes(action)) return this.no('A good thing, already done', 'You have done this activity tonight. Choose something else or get some sleep.');
+    if (this.state.dailyStats.homeActivities.includes(action)) return failAction('A good thing, already done', 'You have done this activity tonight. Choose something else or get some sleep.');
     const minutes = this.getActionCost(action);
-    if (this.state.minute + minutes > HOME_END) return this.no('It is getting late', 'There is not enough evening left for that. Sleep will do more for you now.');
-    if (action === 'cook' && this.state.money < (this.has('kitchen') ? 5 : 12)) return this.no('Groceries need a little budget', `Cooking costs $${this.has('kitchen') ? 5 : 12}. You can still sleep and get breakfast in the morning.`);
+    if (this.state.minute + minutes > HOME_END) return failAction('It is getting late', 'There is not enough evening left for that. Sleep will do more for you now.');
+    if (action === 'cook' && this.state.money < (this.has('kitchen') ? 5 : 12)) return failAction('Groceries need a little budget', `Cooking costs $${this.has('kitchen') ? 5 : 12}. You can still sleep and get breakfast in the morning.`);
     const careerBefore = this.getCareer().title;
     this.state.dailyStats.homeActivities.push(action);
     this.state.minute += minutes;
@@ -737,7 +740,7 @@ export class Simulation {
 
   private checkTime(minutes: number): ActionResult | null {
     if (this.state.minute + minutes <= WORK_END + 0.0001) return null;
-    return this.no('Not enough time before five', `This needs ${minutes} minutes; ${Math.max(0, Math.floor(WORK_END - this.state.minute))} remain. Choose a shorter activity or finish your shift at the exit.`);
+    return failAction('Not enough time before five', `This needs ${minutes} minutes; ${Math.max(0, Math.floor(WORK_END - this.state.minute))} remain. Choose a shorter activity or finish your shift at the exit.`);
   }
 
   private bump(changes: Partial<Pick<GameState, 'energy' | 'hunger' | 'stress' | 'social' | 'reputation'>>): void {
@@ -762,7 +765,6 @@ export class Simulation {
   }
 
   private has(id: string): boolean { return this.state.inventory.includes(id); }
-  private no(title: string, message: string): ActionResult { return { ok: false, title, message }; }
   private dayName(): string { return ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'][(this.state.day - 1) % 5]; }
 
   private dialogueFor(id: string): InternalDialogue {

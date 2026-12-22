@@ -1,4 +1,5 @@
 import { createLiveRegion, renderProgressBar } from './a11y-ui';
+import { formatCurrency } from './format.ts';
 import type { FloorEngine } from './floor-engine';
 import type { FloorUpgrade } from './floor-state';
 import type { Department, OfficeBridge, OfficeCase, OfficePolicy } from './office-contract';
@@ -43,7 +44,6 @@ const esc = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const pct = (value: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
-const cash = (value: number): string => `${value < 0 ? '−' : ''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;
 const scopeLabel = (scope: ProjectScope): string => ({ lean: 'Lean scope', full: 'Full scope', bold: 'Bold scope' })[scope];
 const stageStatusLabel = (status: PressureProjectView['stages'][number]['status']): string =>
   ({ locked: 'Waiting', ready: 'Ready', rework: 'Needs rework', complete: 'Complete', delegated: 'In progress', waived: 'Out of scope' })[status];
@@ -288,7 +288,7 @@ export function mountWorkdayDesk(
         ? `<div class="wd-drawer">
             <div class="wd-drawer-head">
               <span>Select a colleague for Stage ${stageIdx + 1}</span>
-              <span class="wd-tabular">Team budget ${cash(snap.office.management.budget)}</span>
+              <span class="wd-tabular">Team budget ${formatCurrency(snap.office.management.budget)}</span>
             </div>
             <div class="wd-drawer-grid">
               ${stage.delegation
@@ -309,7 +309,7 @@ export function mountWorkdayDesk(
                     <div>
                       <div class="wd-colleague-option-head">
                         <strong>${esc(person.name)}</strong>
-                        <span class="wd-colleague-option-cost wd-tabular">${cash(person.cost)}</span>
+                        <span class="wd-colleague-option-cost wd-tabular">${formatCurrency(person.cost)}</span>
                       </div>
                       <div class="wd-colleague-option-meta wd-tabular">
                         <span>${pct(cw?.workload ?? 50)}% workload</span><span>·</span><span>Trust ${pct(cw?.trust ?? 0)}</span><span>·</span><span>${Math.ceil(person.minutes)} min</span>
@@ -388,7 +388,7 @@ export function mountWorkdayDesk(
           <span class="wd-pill">${esc(project.title)} · ${esc(scopeLabel(project.scope))}</span>
           <h3>${project.deliverable ? 'Ready to deliver' : stage ? `Stage ${stageIdx + 1}: ${esc(stage.title)}` : esc(project.title)}</h3>
           <p class="wd-card-sub wd-tabular">
-            Required quality ${pct(project.qualityTarget * 100)}% · Deadline ${esc(project.deadline)} · Fee ${cash(project.reward)}${project.debt > 0 ? ` · ${project.debt} correction pts` : ''}
+            Required quality ${pct(project.qualityTarget * 100)}% · Deadline ${esc(project.deadline)} · Fee ${formatCurrency(project.reward)}${project.debt > 0 ? ` · ${project.debt} correction pts` : ''}
           </p>
           ${activeJob ? `<p class="wd-card-sub wd-tabular">${esc(activeJob.npcName)} is working on this stage (due ${esc(activeJob.due)}, expected ${pct(activeJob.quality * 100)}% quality).</p>` : ''}
           ${stage && !canWorkStage && stage.reason && !project.deliverable ? `<p class="wd-reason">${esc(stage.reason)}</p>` : ''}
@@ -396,7 +396,7 @@ export function mountWorkdayDesk(
         <div class="wd-card-actions">
           ${
             project.deliverable && deliverChoice
-              ? `<button type="button" class="wd-btn wd-btn-primary" data-wd-action="${deliverAction}" ${focusAttr(`proj-deliver-${project.id}`)}${deliverChoice.disabled ? ' disabled' : ''}>Deliver · ${cash(project.reward)}</button>`
+              ? `<button type="button" class="wd-btn wd-btn-primary" data-wd-action="${deliverAction}" ${focusAttr(`proj-deliver-${project.id}`)}${deliverChoice.disabled ? ' disabled' : ''}>Deliver · ${formatCurrency(project.reward)}</button>`
               : canWorkStage
                 ? `<button type="button" class="wd-btn" aria-expanded="${isWorkOpen}" data-wd-action="${workToggleAction}" ${focusAttr(`proj-work-toggle-${project.id}`)}>Work stage</button>
                    <button type="button" class="wd-btn wd-btn-primary" aria-expanded="${isDelegateOpen}" data-wd-action="${delegateToggleAction}" ${focusAttr(`proj-del-toggle-${project.id}`)}>
@@ -451,7 +451,7 @@ export function mountWorkdayDesk(
                     <div>
                       <div class="wd-colleague-option-head">
                         <strong>${esc(opt.name)}</strong>
-                        <span class="wd-colleague-option-cost wd-tabular">${cash(opt.cost)}</span>
+                        <span class="wd-colleague-option-cost wd-tabular">${formatCurrency(opt.cost)}</span>
                       </div>
                       <div class="wd-colleague-option-meta wd-tabular">
                         <span>${pct(opt.workload)}% workload</span><span>·</span><span>Trust ${pct(opt.trust)}</span><span>·</span><span>${opt.minutes} min</span>
@@ -851,7 +851,7 @@ export function mountWorkdayDesk(
         </article>
         <article class="wd-metric-card">
           <span class="wd-kicker">Team budget</span>
-          <strong class="wd-tabular">${cash(m.budget)}</strong>
+          <strong class="wd-tabular">${formatCurrency(m.budget)}</strong>
           <p class="wd-fine">${snap.equipmentKnown ? `Floor service points: ${snap.floor.servicePoints}` : 'Funds delegation & support'}</p>
         </article>
       </div>

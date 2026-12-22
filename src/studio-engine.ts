@@ -1,4 +1,5 @@
-import type { StudioSkill, StudioFurnitureKind, StudioFurniture, StudioWorker, StudioBrief, StudioProject, StudioIncident, StudioData, StudioCatalogItem, StudioResult, StudioAction, StudioBidPreview, StudioSnapshot, StudioEngineAPI, StudioLife, StudioClient, StudioBond, StudioSession, StudioStage, StudioProduction, StudioCareer } from './studio-contract.ts';
+import { formatCurrency } from './format.ts';
+import { studioResult, type StudioSkill, type StudioFurnitureKind, type StudioFurniture, type StudioWorker, type StudioBrief, type StudioProject, type StudioIncident, type StudioData, type StudioCatalogItem, type StudioResult, type StudioAction, type StudioBidPreview, type StudioSnapshot, type StudioEngineAPI, type StudioLife, type StudioClient, type StudioBond, type StudioSession, type StudioStage, type StudioProduction, type StudioCareer } from './studio-contract.ts';
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
 import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason } from './studio-stories.ts';
@@ -42,7 +43,6 @@ const obj = (x:unknown):Record<string,any>=>x&&typeof x==='object'&&!Array.isArr
 const now = (s:StudioData)=> (s.day-1)*DAY+s.minute;
 const live = (p:StudioProject)=>p.status==='active'||p.status==='review';
 function random(seed:number,index:number) {let a=(seed+Math.imul(index+1,0x9e3779b9))|0;a=Math.imul(a^(a>>>16),0x21f0aaad);a=Math.imul(a^(a>>>15),0x735a2d97);return ((a^(a>>>15))>>>0)/4294967296;}
-const money=(v:number)=>`$${Math.round(v).toLocaleString('en-US')}`;
 function fresh(name='Second Floor Studio'):StudioData {
   const founder = worker('founder','Alex','Founder','#e1ab62','Resourceful',{design:6,analysis:4,engineering:3,people:5},0,0);founder.founder=true;founder.fatigue=0;founder.deskId='desk-founder';founder.projectId='starter-project';
   const brief:StudioBrief = {id:'starter-brief',client:'Common Ground Café',title:'An identity for the neighbourhood',description:'Your first client needs a warm visual identity for a small independent café. A compact job to prove your studio can deliver.',skill:'design',work:45,fee:650,quality:66,deadlineDays:3,closes:DAY,rival:'In-house team',rivalScore:0,requirements:[]};
@@ -66,7 +66,6 @@ export class StudioEngine implements StudioEngineAPI {
     this.state.logs.unshift({id:logId,day:this.state.day,title,text,kind});const protectedLogs=this.state.logs.filter(l=>l.id.startsWith('negotiated-')&&this.state.projects.some(p=>live(p)&&l.id===`negotiated-${p.id}`));this.state.logs=protectedLogs.concat(this.state.logs.filter(l=>!protectedLogs.includes(l)).slice(0,120-protectedLogs.length)).sort((a,b)=>b.day-a.day);
   }
   private careerLog = (title:string,text:string,kind:'good'|'bad'|'info'='info')=>this.addLog(title,text,kind);
-  private result(ok:boolean,title:string,message:string):StudioResult{return{ok,title,message};}
   private assignDesks() {
     const desks=this.state.furniture.filter(f=>f.kind==='desk'); const used=new Set<string>();
     for(const w of this.state.workers){if(!w.deskId||used.has(w.deskId)||!desks.some(f=>f.id===w.deskId))w.deskId=null;if(w.deskId)used.add(w.deskId);}
@@ -75,7 +74,7 @@ export class StudioEngine implements StudioEngineAPI {
   getSnapshot():StudioSnapshot {
     const s=this.state;const [cols,rows]=GRID[s.expansion];const dailyBurn=this.burn();const activeProjects=s.projects.filter(live);
     const quality=activeProjects.length?Math.round(activeProjects.reduce((sum,p)=>sum+this.projectQuality(p),0)/activeProjects.length):0;
-    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
+    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${formatCurrency(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
   }
   save():string{return JSON.stringify(this.state);}
   private burn(){return this.state.workers.reduce((sum,w)=>sum+w.salary,0)+this.rent()+(this.state.debt>0?Math.min(80,this.state.debt):0);}
@@ -139,26 +138,26 @@ export class StudioEngine implements StudioEngineAPI {
     stage.status='signed';const index=p.production.stages.indexOf(stage);let payment=0;if(index<2){payment=Math.min(Math.max(0,p.fee-p.production.paid),Math.round(p.fee*(index===0?.2:.3)));p.production.paid+=payment;s.cash+=payment;s.revenue+=payment;s.dayRevenue+=payment;}
     if(index===0){p.production.change={title:'The client sees a bigger opportunity',body:'The direction is approved. They now want a second launch format. Price the extra production, protect the signed scope, or absorb it to strengthen the relationship.',work:30,fee:400,status:'pending'};}
     if(index<2)p.production.stages[index+1].status='working';else p.status='review';
-    this.syncProduction(p);this.addLog('A milestone signed',`${p.brief.client} signed ${stage.title}.${payment?` ${money(payment)} received; ${money(p.fee-p.production.paid)} remains.`:' Every phase is approved. Deliver the final commission to collect the remaining balance.'}${index===0?' A scope decision is waiting before production can begin.':''}`,'good');
+    this.syncProduction(p);this.addLog('A milestone signed',`${p.brief.client} signed ${stage.title}.${payment?` ${formatCurrency(payment)} received; ${formatCurrency(p.fee-p.production.paid)} remains.`:' Every phase is approved. Deliver the final commission to collect the remaining balance.'}${index===0?' A scope decision is waiting before production can begin.':''}`,'good');
   }
   private stageAction(action:Extract<StudioAction,{type:'stage-review'|'stage-revise'|'stage-concede'}>):StudioResult {
-    const s=this.state,p=s.projects.find(p=>p.id===action.projectId),stage=p?.production?.stages.find(x=>x.status==='approval');if(!p||!stage||p.status!=='active')return this.result(false,'Finish a phase first','A completed flagship phase must be waiting for client approval.');
-    if(now(s)>=p.deadline){this.expireProjects();return this.result(false,'The deadline passed','The client has already moved on.');}if(s.life.sessions.some(x=>x.projectId===p.id))return this.result(false,'The client review is underway','Let the current review finish before changing its signed terms.');
+    const s=this.state,p=s.projects.find(p=>p.id===action.projectId),stage=p?.production?.stages.find(x=>x.status==='approval');if(!p||!stage||p.status!=='active')return studioResult(false,'Finish a phase first','A completed flagship phase must be waiting for client approval.');
+    if(now(s)>=p.deadline){this.expireProjects();return studioResult(false,'The deadline passed','The client has already moved on.');}if(s.life.sessions.some(x=>x.projectId===p.id))return studioResult(false,'The client review is underway','Let the current review finish before changing its signed terms.');
     if(action.type==='stage-revise'){
-      if(stage.revisions>=3)return this.result(false,'Three drafts are enough','Concede on the standard or sign the phase if it meets the promise.');const extra=Math.max(12,Math.ceil(stage.workTotal*.25));stage.workTotal+=extra;stage.qualitySum*=.45;stage.qualityWeight*=.45;stage.revisions++;stage.status='working';this.syncProduction(p);return this.result(true,'Another draft is scheduled',`${extra} ${stage.skill} work added; earlier quality counts at 45% weight. Deadline unchanged.`);
+      if(stage.revisions>=3)return studioResult(false,'Three drafts are enough','Concede on the standard or sign the phase if it meets the promise.');const extra=Math.max(12,Math.ceil(stage.workTotal*.25));stage.workTotal+=extra;stage.qualitySum*=.45;stage.qualityWeight*=.45;stage.revisions++;stage.status='working';this.syncProduction(p);return studioResult(true,'Another draft is scheduled',`${extra} ${stage.skill} work added; earlier quality counts at 45% weight. Deadline unchanged.`);
     }
     if(action.type==='stage-concede'){
-      if(stage.conceded)return this.result(false,'The concession is already used','One quality concession is available per phase.');const reduction=Math.min(8,Math.max(0,stage.requiredQuality-45));if(!reduction)return this.result(false,'The minimum standard stays','The client cannot accept a standard below 45.');const discount=Math.round(Math.max(0,p.fee-p.production!.paid)*.08);stage.conceded=true;stage.requiredQuality-=reduction;p.fee-=discount;const client=this.client(p.brief.client);if(client)client.trust=clamp(client.trust-4);return this.result(true,'A smaller promise, a smaller fee',`${stage.title} target −${reduction}; outstanding fee −${money(discount)}; client trust −4.`);
+      if(stage.conceded)return studioResult(false,'The concession is already used','One quality concession is available per phase.');const reduction=Math.min(8,Math.max(0,stage.requiredQuality-45));if(!reduction)return studioResult(false,'The minimum standard stays','The client cannot accept a standard below 45.');const discount=Math.round(Math.max(0,p.fee-p.production!.paid)*.08);stage.conceded=true;stage.requiredQuality-=reduction;p.fee-=discount;const client=this.client(p.brief.client);if(client)client.trust=clamp(client.trust-4);return studioResult(true,'A smaller promise, a smaller fee',`${stage.title} target −${reduction}; outstanding fee −${formatCurrency(discount)}; client trust −4.`);
     }
-    const quality=stage.qualityWeight?stage.qualitySum/stage.qualityWeight:0;if(quality+1e-6<stage.requiredQuality)return this.result(false,'The phase is below the promise',`${Math.round(quality)} quality; ${stage.requiredQuality} required. Revise the phase or negotiate a concession.`);
-    const founder=s.workers.find(w=>w.founder);if(!this.has('meeting'))return this.result(false,'A table for the client','Install a meeting table before reviewing a flagship phase.');if(!founder||this.busy(founder.id))return this.result(false,'The founder is unavailable','Finish the founder’s current session before meeting the client.');if(s.minute+30>DAY||now(s)+30>=p.deadline)return this.result(false,'Leave time for the review','This review needs 30 office minutes before closing and strictly before the deadline.');
-    const partner=s.workers.find(w=>!w.founder&&w.projectId===p.id&&!w.onBreak&&!this.busy(w.id));s.life.sessions.push({id:`session-${s.serial++}`,kind:'project-review',projectId:p.id,stageId:stage.id,workerIds:[founder.id,...(partner?[partner.id]:[])],starts:now(s),ends:now(s)+30});return this.result(true,'The client is coming to the table',`${stage.title} review takes 30 office minutes. Participants hold their assignments; payment follows approval.`);
+    const quality=stage.qualityWeight?stage.qualitySum/stage.qualityWeight:0;if(quality+1e-6<stage.requiredQuality)return studioResult(false,'The phase is below the promise',`${Math.round(quality)} quality; ${stage.requiredQuality} required. Revise the phase or negotiate a concession.`);
+    const founder=s.workers.find(w=>w.founder);if(!this.has('meeting'))return studioResult(false,'A table for the client','Install a meeting table before reviewing a flagship phase.');if(!founder||this.busy(founder.id))return studioResult(false,'The founder is unavailable','Finish the founder’s current session before meeting the client.');if(s.minute+30>DAY||now(s)+30>=p.deadline)return studioResult(false,'Leave time for the review','This review needs 30 office minutes before closing and strictly before the deadline.');
+    const partner=s.workers.find(w=>!w.founder&&w.projectId===p.id&&!w.onBreak&&!this.busy(w.id));s.life.sessions.push({id:`session-${s.serial++}`,kind:'project-review',projectId:p.id,stageId:stage.id,workerIds:[founder.id,...(partner?[partner.id]:[])],starts:now(s),ends:now(s)+30});return studioResult(true,'The client is coming to the table',`${stage.title} review takes 30 office minutes. Participants hold their assignments; payment follows approval.`);
   }
   private resolveScope(action:Extract<StudioAction,{type:'scope-change'}>):StudioResult {
-    const p=this.state.projects.find(p=>p.id===action.projectId&&p.status==='active'),change=p?.production?.change;if(!p||!change||change.status!=='pending'||!['paid','protect','absorb'].includes(action.choice))return this.result(false,'No scope decision is waiting','Choose an unresolved scope request on a live flagship commission.');
-    if(now(this.state)>=p.deadline){this.expireProjects();return this.result(false,'The deadline passed','The client has already moved on.');}
+    const p=this.state.projects.find(p=>p.id===action.projectId&&p.status==='active'),change=p?.production?.change;if(!p||!change||change.status!=='pending'||!['paid','protect','absorb'].includes(action.choice))return studioResult(false,'No scope decision is waiting','Choose an unresolved scope request on a live flagship commission.');
+    if(now(this.state)>=p.deadline){this.expireProjects();return studioResult(false,'The deadline passed','The client has already moved on.');}
     const client=this.client(p.brief.client);change.status=action.choice;if(action.choice!=='protect'){this.addProjectWork(p,change.work);if(action.choice==='paid'){p.fee+=change.fee;p.deadline+=120;}else if(client)client.trust=clamp(client.trust+5);}else if(client)client.trust=clamp(client.trust-3);
-    const text=action.choice==='paid'?`${change.work} production work added, ${money(change.fee)} added to the outstanding fee, deadline +120 minutes.`:action.choice==='absorb'?`${change.work} production work added with no extra fee or time. Client trust +5.`:'Signed scope protected. Work, fee and deadline unchanged; client trust −3.';this.addLog('The scope has a boundary',text,'info');return this.result(true,'Production can begin',text);
+    const text=action.choice==='paid'?`${change.work} production work added, ${formatCurrency(change.fee)} added to the outstanding fee, deadline +120 minutes.`:action.choice==='absorb'?`${change.work} production work added with no extra fee or time. Client trust +5.`:'Signed scope protected. Work, fee and deadline unchanged; client trust −3.';this.addLog('The scope has a boundary',text,'info');return studioResult(true,'Production can begin',text);
   }
   previewBid(briefId:string,scope:StudioProject['scope'],approach:StudioProject['approach']):StudioBidPreview|null {
     const b=this.state.briefs.find(b=>b.id===briefId);if(!b)return null;
@@ -293,7 +292,7 @@ export class StudioEngine implements StudioEngineAPI {
       const client=this.client(p.brief.client);if(client){client.trust=clamp(client.trust-14);client.lost++;}
       this.projectBonds(p,-6);s.missed++;s.reputation=clamp(s.reputation-8);this.releaseProject(p.id);
       for(const w of s.workers)w.morale=clamp(w.morale-3);
-      this.addLog('A client walked away',`${p.brief.client} missed its deadline. The outstanding ${money(p.fee-(p.production?.paid??0))} commission is lost; reputation −8.`, 'bad');
+      this.addLog('A client walked away',`${p.brief.client} missed its deadline. The outstanding ${formatCurrency(p.fee-(p.production?.paid??0))} commission is lost; reputation −8.`, 'bad');
     }
   }
   private releaseProject(id:string){for(const w of this.state.workers)if(w.projectId===id)w.projectId=null;}
@@ -312,7 +311,7 @@ export class StudioEngine implements StudioEngineAPI {
     if(this.goalsMet()&&!s.wonCelebrated)headline='You built a studio clients believe in';
     s.reviews.unshift({day:s.day,revenue:Math.round(s.dayRevenue),wages,rent:rent+installment,net:Math.round(s.dayRevenue-wages-rent-installment),cash:Math.round(s.cash),delivered:Math.max(0,delivered),missed:Math.max(0,missed),headline});s.reviews=s.reviews.slice(0,120);
     s.phase=this.goalsMet()&&!s.wonCelebrated?'won':'review';
-    this.addLog('Doors closed for the evening',`${money(wages)} wages + ${money(rent)} overhead${installment?` + ${money(installment)} loan installment`:''}. Cash ${money(s.cash)}.`,s.cash<0?'bad':'info');
+    this.addLog('Doors closed for the evening',`${formatCurrency(wages)} wages + ${formatCurrency(rent)} overhead${installment?` + ${formatCurrency(installment)} loan installment`:''}. Cash ${formatCurrency(s.cash)}.`,s.cash<0?'bad':'info');
     this.assignDesks();
   }
   private spawnIncident() {
@@ -326,17 +325,17 @@ export class StudioEngine implements StudioEngineAPI {
     ];s.incident=definitions[which];this.addLog(s.incident.title,'A decision is waiting. Unanswered by closing time: −3 reputation and −4 morale.','info',`incident-day-${s.day}`);
   }
   private resolveIncident(optionId:string,expired=false):StudioResult {
-    const s=this.state,incident=s.incident;if(!incident)return this.result(false,'Already resolved','There is no incident waiting.');
-    if(!expired&&!incident.options.some(o=>o.id===optionId))return this.result(false,'Choose an option','That decision is not available.');
+    const s=this.state,incident=s.incident;if(!incident)return studioResult(false,'Already resolved','There is no incident waiting.');
+    if(!expired&&!incident.options.some(o=>o.id===optionId))return studioResult(false,'Choose an option','That decision is not available.');
     const cashCosts:Record<string,number>={bonus:180,restore:this.has('server')?0:140,'show-up':80,sponsor:220,'own-it':90};
     const timeCosts:Record<string,number>={listen:45,mediate:this.has('meeting')?0:30,'show-up':60,audit:40};
     const cost=cashCosts[optionId]??0,time=timeCosts[optionId]??0;
-    if(!expired&&s.cash<cost)return this.result(false,'Keep the books balanced',`This choice needs ${money(cost)} in cash.`);
-    if(!expired&&s.minute+time>DAY)return this.result(false,'Not enough office time','Choose an option that fits before closing time.');
+    if(!expired&&s.cash<cost)return studioResult(false,'Keep the books balanced',`This choice needs ${formatCurrency(cost)} in cash.`);
+    if(!expired&&s.minute+time>DAY)return studioResult(false,'Not enough office time','Choose an option that fits before closing time.');
     s.incident=null;s.cash-=cost;
     const mood=(v:number)=>{for(const w of s.workers)w.morale=clamp(w.morale+v);};const fatigue=(v:number)=>{for(const w of s.workers)w.fatigue=clamp(w.fatigue+v);};
     const first=s.projects.filter(live).sort((a,b)=>a.deadline-b.deadline)[0];
-    if(expired){s.reputation=clamp(s.reputation-3);mood(-4);this.addLog('The unanswered decision had a cost',`${incident.title}: reputation −3; team morale −4.`,'bad');return this.result(true,'The moment passed','Reputation −3 and team morale −4.');}
+    if(expired){s.reputation=clamp(s.reputation-3);mood(-4);this.addLog('The unanswered decision had a cost',`${incident.title}: reputation −3; team morale −4.`,'bad');return studioResult(true,'The moment passed','Reputation −3 and team morale −4.');}
     switch(optionId){
       case'paid-scope':s.cash+=first?150:50;if(first)this.addProjectWork(first,18);break;
       case'boundaries':mood(5);s.reputation=clamp(s.reputation-2);break;
@@ -357,33 +356,33 @@ export class StudioEngine implements StudioEngineAPI {
       case'defer':s.reputation=clamp(s.reputation-5);break;
     }
     const option=incident.options.find(o=>o.id===optionId)!;this.addLog(option.label,option.detail,'info');if(time)this.tick(time);
-    return this.result(true,option.label,option.detail);
+    return studioResult(true,option.label,option.detail);
   }
   act(action:StudioAction):StudioResult {
     const s=this.state;
-    if(!action||typeof action!=='object')return this.result(false,'Choose an action','No action was supplied.');
-    if(s.phase==='closed')return this.result(false,'The studio has closed','This run is complete. Start a new studio to try a different strategy.');
+    if(!action||typeof action!=='object')return studioResult(false,'Choose an action','No action was supplied.');
+    if(s.phase==='closed')return studioResult(false,'The studio has closed','This run is complete. Start a new studio to try a different strategy.');
     if(action.type==='continue'){
-      if(s.phase!=='won')return this.result(false,'Keep building','Endless mode opens after you meet all three launch goals.');
-      s.wonCelebrated=true;s.phase=s.minute>=DAY?'review':'playing';this.addLog('The next chapter','Your studio has proved itself. Keep building without the 20-day deadline.','good');return this.result(true,'Build beyond the launch','Endless mode is now open.');
+      if(s.phase!=='won')return studioResult(false,'Keep building','Endless mode opens after you meet all three launch goals.');
+      s.wonCelebrated=true;s.phase=s.minute>=DAY?'review':'playing';this.addLog('The next chapter','Your studio has proved itself. Keep building without the 20-day deadline.','good');return studioResult(true,'Build beyond the launch','Endless mode is now open.');
     }
-    if(s.phase==='won')return this.result(false,'A studio worth celebrating','Choose continue to start the next chapter.');
+    if(s.phase==='won')return studioResult(false,'A studio worth celebrating','Choose continue to start the next chapter.');
     if(action.type==='loan'){
-      if(s.debtUsed)return this.result(false,'Rescue credit already used','There is one emergency loan per studio. Earn the next commission or reduce overhead.');
-      s.cash+=1200;s.debt=1560;s.debtUsed=true;this.addLog('A little breathing room','Received $1,200. Repay $1,560 through $80 nightly installments, or pay the remaining balance early.','info');return this.result(true,'Rescue credit approved','$1,200 added. The $1,560 balance costs $80 each evening.');
+      if(s.debtUsed)return studioResult(false,'Rescue credit already used','There is one emergency loan per studio. Earn the next commission or reduce overhead.');
+      s.cash+=1200;s.debt=1560;s.debtUsed=true;this.addLog('A little breathing room','Received $1,200. Repay $1,560 through $80 nightly installments, or pay the remaining balance early.','info');return studioResult(true,'Rescue credit approved','$1,200 added. The $1,560 balance costs $80 each evening.');
     }
     if(action.type==='repay'){
-      if(s.debt<=0)return this.result(false,'No outstanding balance','The studio has no loan to repay.');
-      if(s.cash<s.debt)return this.result(false,'Keep enough cash',`You need ${money(s.debt)} to repay the remaining balance.`);
-      const paid=s.debt;s.cash-=paid;s.debt=0;this.addLog('Debt-free again',`Repaid ${money(paid)}. The emergency credit line remains used.`,'good');return this.result(true,'Loan repaid',`${money(paid)} paid. No more nightly installments.`);
+      if(s.debt<=0)return studioResult(false,'No outstanding balance','The studio has no loan to repay.');
+      if(s.cash<s.debt)return studioResult(false,'Keep enough cash',`You need ${formatCurrency(s.debt)} to repay the remaining balance.`);
+      const paid=s.debt;s.cash-=paid;s.debt=0;this.addLog('Debt-free again',`Repaid ${formatCurrency(paid)}. The emergency credit line remains used.`,'good');return studioResult(true,'Loan repaid',`${formatCurrency(paid)} paid. No more nightly installments.`);
     }
     if(action.type==='next-day'){
-      if(s.phase!=='review')return this.result(false,'Finish the current day','The next day starts after your evening review.');
-      if(s.day>=20&&!s.wonCelebrated&&!this.goalsMet()){s.phase='closed';this.addLog('The launch review is final','You did not reach all three launch targets in 20 days. Your studio story is saved; a new run starts with a clean slate.','bad');return this.result(true,'This studio story has ended','Your 20-day launch review missed its targets. Start a new studio and use what you learned.');}
-      if(s.cash<0){if(!s.debtUsed)return this.result(false,'Resolve the unpaid bills','Use the one-time rescue loan before opening the studio tomorrow.');s.phase='closed';this.addLog('The bills could not be covered','Rescue credit was already used. The team could not return to a studio with unpaid bills.','bad');return this.result(true,'The studio has closed','Your cash remained below zero after the rescue credit. This run is complete.');}
-      s.day++;s.minute=0;s.dayRevenue=0;s.phase='playing';s.incident=null;for(const w of s.workers)w.onBreak=false;this.refreshBriefs();openCareerRequests(s,this.careerLog);this.addLog(`Day ${s.day}: doors open`,'Three focused briefs and a flagship commission are available. Review deadlines, capacity and cash before you bid.','info');return this.result(true,'A new working day','Fresh briefs are waiting. Your active projects and assignments continue.');
+      if(s.phase!=='review')return studioResult(false,'Finish the current day','The next day starts after your evening review.');
+      if(s.day>=20&&!s.wonCelebrated&&!this.goalsMet()){s.phase='closed';this.addLog('The launch review is final','You did not reach all three launch targets in 20 days. Your studio story is saved; a new run starts with a clean slate.','bad');return studioResult(true,'This studio story has ended','Your 20-day launch review missed its targets. Start a new studio and use what you learned.');}
+      if(s.cash<0){if(!s.debtUsed)return studioResult(false,'Resolve the unpaid bills','Use the one-time rescue loan before opening the studio tomorrow.');s.phase='closed';this.addLog('The bills could not be covered','Rescue credit was already used. The team could not return to a studio with unpaid bills.','bad');return studioResult(true,'The studio has closed','Your cash remained below zero after the rescue credit. This run is complete.');}
+      s.day++;s.minute=0;s.dayRevenue=0;s.phase='playing';s.incident=null;for(const w of s.workers)w.onBreak=false;this.refreshBriefs();openCareerRequests(s,this.careerLog);this.addLog(`Day ${s.day}: doors open`,'Three focused briefs and a flagship commission are available. Review deadlines, capacity and cash before you bid.','info');return studioResult(true,'A new working day','Fresh briefs are waiting. Your active projects and assignments continue.');
     }
-    if(s.phase!=='playing')return this.result(false,'Review the day first','Start the next working day to make this change.');
+    if(s.phase!=='playing')return studioResult(false,'Review the day first','Start the next working day to make this change.');
     switch(action.type){
       case 'story-choice':return actStudioStory(s,action.storyId,action.choiceId,this.careerLog);
       case 'stage-review':case 'stage-revise':case 'stage-concede':return this.stageAction(action);
@@ -391,123 +390,123 @@ export class StudioEngine implements StudioEngineAPI {
       case 'staff-request':return actStaffRequest(s,action.workerId,action.choice,this.careerLog);
       case 'train':case 'bond-session':case 'client-care':return this.startSession(action);
       case 'place':{
-        const item=CATALOG[action.kind];if(!Object.hasOwn(CATALOG,action.kind))return this.result(false,'Unknown item','Select furniture from the studio catalog.');
-        const check=this.canPlace(action.kind,action.col,action.row,action.rotation);if(!check.ok)return this.result(false,'This layout does not work',check.reason);
-        if(s.cash<item.price)return this.result(false,'Not enough cash',`${item.name} costs ${money(item.price)}.`);
-        if(s.furniture.length>=60)return this.result(false,'The floor is full','Use or rearrange the furniture already here.');
-        s.cash-=item.price;s.furniture.push({id:`furniture-${s.serial++}`,kind:action.kind,col:action.col,row:action.row,rotation:action.rotation});this.assignDesks();return this.result(true,`${item.name} installed`,item.description);
+        const item=CATALOG[action.kind];if(!Object.hasOwn(CATALOG,action.kind))return studioResult(false,'Unknown item','Select furniture from the studio catalog.');
+        const check=this.canPlace(action.kind,action.col,action.row,action.rotation);if(!check.ok)return studioResult(false,'This layout does not work',check.reason);
+        if(s.cash<item.price)return studioResult(false,'Not enough cash',`${item.name} costs ${formatCurrency(item.price)}.`);
+        if(s.furniture.length>=60)return studioResult(false,'The floor is full','Use or rearrange the furniture already here.');
+        s.cash-=item.price;s.furniture.push({id:`furniture-${s.serial++}`,kind:action.kind,col:action.col,row:action.row,rotation:action.rotation});this.assignDesks();return studioResult(true,`${item.name} installed`,item.description);
       }
       case 'move':{
-        const f=s.furniture.find(f=>f.id===action.id);if(!f)return this.result(false,'Item not found','Choose a piece of furniture in the studio.');const check=this.canPlace(f.kind,action.col,action.row,action.rotation,f.id);if(!check.ok)return this.result(false,'Keep the studio walkable',check.reason);
-        Object.assign(f,{col:action.col,row:action.row,rotation:action.rotation});return this.result(true,'A better place for it','The new layout keeps every item accessible.');
+        const f=s.furniture.find(f=>f.id===action.id);if(!f)return studioResult(false,'Item not found','Choose a piece of furniture in the studio.');const check=this.canPlace(f.kind,action.col,action.row,action.rotation,f.id);if(!check.ok)return studioResult(false,'Keep the studio walkable',check.reason);
+        Object.assign(f,{col:action.col,row:action.row,rotation:action.rotation});return studioResult(true,'A better place for it','The new layout keeps every item accessible.');
       }
       case 'sell':{
-        const f=s.furniture.find(f=>f.id===action.id);if(!f)return this.result(false,'Item not found','Choose a piece of furniture in the studio.');
-        if(f.kind==='meeting'&&this.count('meeting')===1&&s.life.sessions.some(x=>(x.kind==='mediation'||x.kind==='project-review')))return this.result(false,'The table is in use','Finish the scheduled conversation or client review before selling the last meeting table.');
-        if(f.kind==='meeting'&&this.count('meeting')===1&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return this.result(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
-        if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return this.result(false,'Every person needs a seat','Only spare workstations can be sold.');
-        const amount=Math.round(CATALOG[f.kind].price*.6);s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=amount;this.assignDesks();return this.result(true,'Furniture sold',`${money(amount)} recovered: 60% of the purchase price.`);
+        const f=s.furniture.find(f=>f.id===action.id);if(!f)return studioResult(false,'Item not found','Choose a piece of furniture in the studio.');
+        if(f.kind==='meeting'&&this.count('meeting')===1&&s.life.sessions.some(x=>(x.kind==='mediation'||x.kind==='project-review')))return studioResult(false,'The table is in use','Finish the scheduled conversation or client review before selling the last meeting table.');
+        if(f.kind==='meeting'&&this.count('meeting')===1&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return studioResult(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
+        if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return studioResult(false,'Every person needs a seat','Only spare workstations can be sold.');
+        const amount=Math.round(CATALOG[f.kind].price*.6);s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=amount;this.assignDesks();return studioResult(true,'Furniture sold',`${formatCurrency(amount)} recovered: 60% of the purchase price.`);
       }
       case 'hire':{
-        const c=CANDIDATES.find(c=>c.id===action.id);if(!c||s.workers.some(w=>w.id===action.id))return this.result(false,'Candidate unavailable','This person is already on your team or is not in the candidate pool.');
-        const storyReason=studioStoryCandidateReason(s,action.id);if(storyReason)return this.result(false,'This engagement is still underway',storyReason);
-        if(s.workers.length>=this.count('desk'))return this.result(false,'Build a workstation first','Each person needs their own desk before joining the studio.');
-        if(s.cash<c.hireFee)return this.result(false,'Not enough cash',`${c.name} needs a ${money(c.hireFee)} signing fee.`);
-        s.cash-=c.hireFee;const returning=s.life.alumni.find(w=>w.id===c.id);s.workers.push({...clone(returning??c),projectId:null,deskId:null,onBreak:false});s.life.alumni=s.life.alumni.filter(w=>w.id!==c.id);this.assignDesks();syncCareers(s,this.careerLog);const salary=s.workers.find(w=>w.id===c.id)!.salary;this.addLog(`${c.name} joined the studio`,`${c.role}. ${money(salary)} per day. Assign a project to put their skills to work.`,'good');return this.result(true,`Welcome, ${c.name}`,`Paid ${money(c.hireFee)}. Salary ${money(salary)} per day; assign their first project.`);
+        const c=CANDIDATES.find(c=>c.id===action.id);if(!c||s.workers.some(w=>w.id===action.id))return studioResult(false,'Candidate unavailable','This person is already on your team or is not in the candidate pool.');
+        const storyReason=studioStoryCandidateReason(s,action.id);if(storyReason)return studioResult(false,'This engagement is still underway',storyReason);
+        if(s.workers.length>=this.count('desk'))return studioResult(false,'Build a workstation first','Each person needs their own desk before joining the studio.');
+        if(s.cash<c.hireFee)return studioResult(false,'Not enough cash',`${c.name} needs a ${formatCurrency(c.hireFee)} signing fee.`);
+        s.cash-=c.hireFee;const returning=s.life.alumni.find(w=>w.id===c.id);s.workers.push({...clone(returning??c),projectId:null,deskId:null,onBreak:false});s.life.alumni=s.life.alumni.filter(w=>w.id!==c.id);this.assignDesks();syncCareers(s,this.careerLog);const salary=s.workers.find(w=>w.id===c.id)!.salary;this.addLog(`${c.name} joined the studio`,`${c.role}. ${formatCurrency(salary)} per day. Assign a project to put their skills to work.`,'good');return studioResult(true,`Welcome, ${c.name}`,`Paid ${formatCurrency(c.hireFee)}. Salary ${formatCurrency(salary)} per day; assign their first project.`);
       }
       case 'dismiss':{
-        const w=s.workers.find(w=>w.id===action.id);if(!w||w.founder)return this.result(false,'The founder stays','You can only dismiss hired team members.');if(this.busy(w.id))return this.result(false,'Let the session finish','A scheduled participant cannot be dismissed mid-session.');if(s.cash<w.salary)return this.result(false,'Honor the final paycheck',`Keep ${money(w.salary)} available for one day of severance.`);
-        s.cash-=w.salary;this.archive(w);s.workers=s.workers.filter(x=>x.id!==w.id);for(const other of s.workers)other.morale=clamp(other.morale-4);this.addLog(`${w.name} moved on`,`Paid ${money(w.salary)} in severance. Reassign any unfinished work.`,'info');return this.result(true,`${w.name} has left`,`${money(w.salary)} severance paid. Team morale −4.`);
+        const w=s.workers.find(w=>w.id===action.id);if(!w||w.founder)return studioResult(false,'The founder stays','You can only dismiss hired team members.');if(this.busy(w.id))return studioResult(false,'Let the session finish','A scheduled participant cannot be dismissed mid-session.');if(s.cash<w.salary)return studioResult(false,'Honor the final paycheck',`Keep ${formatCurrency(w.salary)} available for one day of severance.`);
+        s.cash-=w.salary;this.archive(w);s.workers=s.workers.filter(x=>x.id!==w.id);for(const other of s.workers)other.morale=clamp(other.morale-4);this.addLog(`${w.name} moved on`,`Paid ${formatCurrency(w.salary)} in severance. Reassign any unfinished work.`,'info');return studioResult(true,`${w.name} has left`,`${formatCurrency(w.salary)} severance paid. Team morale −4.`);
       }
       case 'assign':{
-        const w=s.workers.find(w=>w.id===action.workerId);if(!w||!w.deskId)return this.result(false,'Worker unavailable','Choose someone with a workstation.');
-        if(this.busy(w.id))return this.result(false,'Their assignment is held','Wait for the scheduled session to finish before changing their assignment.');
-        if(action.projectId!==null&&!s.projects.some(p=>p.id===action.projectId&&p.status==='active'))return this.result(false,'Choose active work','This project is not accepting more work.');
-        w.projectId=action.projectId;w.onBreak=false;return this.result(true,action.projectId?`${w.name} is on it`:`${w.name} is available`,action.projectId?'Work progresses while the studio clock is running.':'They will recover a little fatigue while unassigned.');
+        const w=s.workers.find(w=>w.id===action.workerId);if(!w||!w.deskId)return studioResult(false,'Worker unavailable','Choose someone with a workstation.');
+        if(this.busy(w.id))return studioResult(false,'Their assignment is held','Wait for the scheduled session to finish before changing their assignment.');
+        if(action.projectId!==null&&!s.projects.some(p=>p.id===action.projectId&&p.status==='active'))return studioResult(false,'Choose active work','This project is not accepting more work.');
+        w.projectId=action.projectId;w.onBreak=false;return studioResult(true,action.projectId?`${w.name} is on it`:`${w.name} is available`,action.projectId?'Work progresses while the studio clock is running.':'They will recover a little fatigue while unassigned.');
       }
       case 'break':{
-        const w=s.workers.find(w=>w.id===action.workerId);if(!w)return this.result(false,'Worker unavailable','Choose someone on your team.');if(this.busy(w.id))return this.result(false,'Their break status is held','Wait for the scheduled session to finish before changing their break.');w.onBreak=!w.onBreak;return this.result(true,w.onBreak?`${w.name} is taking a break`:`${w.name} is back`,w.onBreak?'Their assignment is held. Fatigue falls and morale recovers while the clock runs.':'Their existing assignment resumes automatically.');
+        const w=s.workers.find(w=>w.id===action.workerId);if(!w)return studioResult(false,'Worker unavailable','Choose someone on your team.');if(this.busy(w.id))return studioResult(false,'Their break status is held','Wait for the scheduled session to finish before changing their break.');w.onBreak=!w.onBreak;return studioResult(true,w.onBreak?`${w.name} is taking a break`:`${w.name} is back`,w.onBreak?'Their assignment is held. Fatigue falls and morale recovers while the clock runs.':'Their existing assignment resumes automatically.');
       }
       case 'policy':{
-        if(!['balanced','crunch','craft'].includes(action.policy))return this.result(false,'Unknown policy','Choose balanced, craft or crunch.');s.policy=action.policy;return this.result(true,`${action.policy[0].toUpperCase()+action.policy.slice(1)} is the priority`,action.policy==='balanced'?'Standard speed, quality and fatigue.':action.policy==='crunch'?'32% faster work, −8 quality, faster fatigue and −8 overnight morale.':'20% slower work, +8 quality, gentler fatigue and +4 overnight morale.');
+        if(!['balanced','crunch','craft'].includes(action.policy))return studioResult(false,'Unknown policy','Choose balanced, craft or crunch.');s.policy=action.policy;return studioResult(true,`${action.policy[0].toUpperCase()+action.policy.slice(1)} is the priority`,action.policy==='balanced'?'Standard speed, quality and fatigue.':action.policy==='crunch'?'32% faster work, −8 quality, faster fatigue and −8 overnight morale.':'20% slower work, +8 quality, gentler fatigue and +4 overnight morale.');
       }
       case 'bid':{
-        if(!['lean','full','premium'].includes(action.scope)||!['value','balanced','quality'].includes(action.approach))return this.result(false,'Choose an offer','Select a valid scope and approach.');
-        const b=s.briefs.find(b=>b.id===action.briefId),preview=this.previewBid(action.briefId,action.scope,action.approach);if(!b||!preview)return this.result(false,'Brief unavailable','Choose one of today’s available briefs.');
-        if(b.flagship&&s.delivered<2||b.closes<=now(s)||s.projects.filter(live).length>=3||b.requirements.some(r=>!this.has(r)))return this.result(false,'Not ready to bid',preview.reason);
+        if(!['lean','full','premium'].includes(action.scope)||!['value','balanced','quality'].includes(action.approach))return studioResult(false,'Choose an offer','Select a valid scope and approach.');
+        const b=s.briefs.find(b=>b.id===action.briefId),preview=this.previewBid(action.briefId,action.scope,action.approach);if(!b||!preview)return studioResult(false,'Brief unavailable','Choose one of today’s available briefs.');
+        if(b.flagship&&s.delivered<2||b.closes<=now(s)||s.projects.filter(live).length>=3||b.requirements.some(r=>!this.has(r)))return studioResult(false,'Not ready to bid',preview.reason);
         s.briefs=s.briefs.filter(x=>x.id!==b.id);
         const rival=s.life.rivals.find(r=>r.name===b.rival);if(rival){if(preview.wins)rival.lost++;else rival.won++;}
-        if(!preview.wins){s.rivalWins++;s.reputation=clamp(s.reputation-1);this.addLog(`${b.rival} won the pitch`,`${preview.score} against ${preview.rivalScore}. ${b.title} went elsewhere; reputation −1.`,'bad');return this.result(false,'The rival won this brief',`Your score ${preview.score}; ${b.rival} scored ${preview.rivalScore}. The brief is closed.`);}
+        if(!preview.wins){s.rivalWins++;s.reputation=clamp(s.reputation-1);this.addLog(`${b.rival} won the pitch`,`${preview.score} against ${preview.rivalScore}. ${b.title} went elsewhere; reputation −1.`,'bad');return studioResult(false,'The rival won this brief',`Your score ${preview.score}; ${b.rival} scored ${preview.rivalScore}. The brief is closed.`);}
         const p:StudioProject={id:`project-${s.serial++}`,brief:clone(b),scope:action.scope,approach:action.approach,workDone:0,workTotal:preview.work,qualitySum:0,qualityWeight:0,deadline:now(s)+preview.deadlineDays*DAY,fee:preview.fee,requiredQuality:preview.quality,status:'active',rework:0,manualDay:0,...(b.flagship?{production:this.newProduction(preview.work,preview.quality,b.skill)}:{})};s.projects.push(p);s.projects=s.projects.filter(live).concat(s.projects.filter(p=>!live(p)).slice(-80));
         const free=s.workers.filter(w=>!w.projectId&&!w.onBreak&&!this.busy(w.id)).sort((a,b)=>b.skills[this.currentStage(p)?.skill??p.brief.skill]-a.skills[this.currentStage(p)?.skill??p.brief.skill]);
         if(free[0])free[0].projectId=p.id;
-        this.addLog('The studio won a new commission',`${b.client}: ${money(p.fee)}, ${p.workTotal} work, target ${p.requiredQuality} quality. ${preview.score} beat ${preview.rivalScore}.`,'good');return this.result(true,'The client chose your studio',`${money(p.fee)} commission. ${free[0]?`${free[0].name} is assigned automatically.`:'Assign a team member before work begins.'}`);
+        this.addLog('The studio won a new commission',`${b.client}: ${formatCurrency(p.fee)}, ${p.workTotal} work, target ${p.requiredQuality} quality. ${preview.score} beat ${preview.rivalScore}.`,'good');return studioResult(true,'The client chose your studio',`${formatCurrency(p.fee)} commission. ${free[0]?`${free[0].name} is assigned automatically.`:'Assign a team member before work begins.'}`);
       }
       case 'deliver':{
-        const p=s.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='review')return this.result(false,'Finish the work first','Only a completed, undelivered project can be signed off.');
-        if(now(s)>=p.deadline){this.expireProjects();return this.result(false,'The deadline passed','The client has already moved on.');}
-        const quality=this.projectQuality(p);if(p.production&&!p.production.stages.every(x=>x.status==='signed'))return this.result(false,'Every phase needs approval','Meet the client and sign every phase before final delivery.');if(!p.production&&quality+1e-6<p.requiredQuality)return this.result(false,'The quality promise is not met',`${Math.round(quality)} quality; ${p.requiredQuality} promised. Rework with a stronger specialist or craft policy.`);
+        const p=s.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='review')return studioResult(false,'Finish the work first','Only a completed, undelivered project can be signed off.');
+        if(now(s)>=p.deadline){this.expireProjects();return studioResult(false,'The deadline passed','The client has already moved on.');}
+        const quality=this.projectQuality(p);if(p.production&&!p.production.stages.every(x=>x.status==='signed'))return studioResult(false,'Every phase needs approval','Meet the client and sign every phase before final delivery.');if(!p.production&&quality+1e-6<p.requiredQuality)return studioResult(false,'The quality promise is not met',`${Math.round(quality)} quality; ${p.requiredQuality} promised. Rework with a stronger specialist or craft policy.`);
         const payment=Math.max(0,p.fee-(p.production?.paid??0));p.status='delivered';s.cash+=payment;s.revenue+=payment;s.dayRevenue+=payment;if(p.production)p.production.paid=p.fee;s.delivered++;const rep=2+Math.max(0,Math.min(2,Math.floor((quality-p.requiredQuality)/7)));s.reputation=clamp(s.reputation+rep);
         const client=this.client(p.brief.client);if(client){client.trust=clamp(client.trust+6+Math.max(0,Math.min(4,Math.floor((quality-p.requiredQuality)/4))));client.delivered++;client.lastDeliveryDay=s.day;}this.projectBonds(p,4);
         for(const w of s.workers){if((p.contributions?.[w.id]??0)>=5){w.morale=clamp(w.morale+5);if(w.trait==='Quick learner')w.skills[p.brief.skill]=Math.min(10,w.skills[p.brief.skill]+.25);}}
-        this.releaseProject(p.id);this.addLog('A promise kept',`${p.brief.client} paid ${money(payment)}${p.production?` final balance (${money(p.fee)} total)`:""}. ${Math.round(quality)} quality; reputation +${rep}.`,'good');
+        this.releaseProject(p.id);this.addLog('A promise kept',`${p.brief.client} paid ${formatCurrency(payment)}${p.production?` final balance (${formatCurrency(p.fee)} total)`:""}. ${Math.round(quality)} quality; reputation +${rep}.`,'good');
         recordStudioStoryDelivery(s,p);
         if(this.goalsMet()&&!s.wonCelebrated){s.phase='won';this.addLog('Your studio made it','Eight deliveries, $8,000 revenue and 65 reputation: you reached every launch goal.','good');}
-        return this.result(true,'Delivered and paid',`${money(payment)} received. Reputation +${rep}.`);
+        return studioResult(true,'Delivered and paid',`${formatCurrency(payment)} received. Reputation +${rep}.`);
       }
       case 'rework':{
-        const p=s.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='review')return this.result(false,'Finish a first version','Rework opens when the existing version is complete.');if(p.rework>=3)return this.result(false,'Three review rounds are enough','Deliver if the promise is met, or make room for other work.');
-        if(p.production){const stage=p.production.stages.at(-1)!;if(stage.revisions>=3)return this.result(false,'Three handover drafts are enough','The final phase has used its three revision rounds. Deliver the signed version or release the deadline.');const extra=Math.max(12,Math.ceil(stage.workTotal*.25));stage.workTotal+=extra;stage.qualitySum*=.45;stage.qualityWeight*=.45;stage.status='working';stage.revisions=Math.min(3,stage.revisions+1);p.rework++;p.status='active';this.syncProduction(p);return this.result(true,'Handover revision scheduled',`${extra} people work added; earlier handover quality counts at 45%. Signed earlier phases and payments stay intact.`);}
-        const extra=Math.max(20,Math.ceil(p.brief.work*.3));p.workTotal+=extra;p.qualitySum*=.45;p.qualityWeight*=.45;p.rework++;p.status='active';this.addLog('A better second draft',`${p.brief.title}: ${extra} more work. Earlier quality counts at 45% weight; the deadline stays put.`,'info');return this.result(true,'Rework scheduled',`${extra} work added. Put a rested specialist on it; craft policy adds 8 quality.`);
+        const p=s.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='review')return studioResult(false,'Finish a first version','Rework opens when the existing version is complete.');if(p.rework>=3)return studioResult(false,'Three review rounds are enough','Deliver if the promise is met, or make room for other work.');
+        if(p.production){const stage=p.production.stages.at(-1)!;if(stage.revisions>=3)return studioResult(false,'Three handover drafts are enough','The final phase has used its three revision rounds. Deliver the signed version or release the deadline.');const extra=Math.max(12,Math.ceil(stage.workTotal*.25));stage.workTotal+=extra;stage.qualitySum*=.45;stage.qualityWeight*=.45;stage.status='working';stage.revisions=Math.min(3,stage.revisions+1);p.rework++;p.status='active';this.syncProduction(p);return studioResult(true,'Handover revision scheduled',`${extra} people work added; earlier handover quality counts at 45%. Signed earlier phases and payments stay intact.`);}
+        const extra=Math.max(20,Math.ceil(p.brief.work*.3));p.workTotal+=extra;p.qualitySum*=.45;p.qualityWeight*=.45;p.rework++;p.status='active';this.addLog('A better second draft',`${p.brief.title}: ${extra} more work. Earlier quality counts at 45% weight; the deadline stays put.`,'info');return studioResult(true,'Rework scheduled',`${extra} work added. Put a rested specialist on it; craft policy adds 8 quality.`);
       }
       case 'negotiate':{
-        const p=s.projects.find(p=>p.id===action.projectId);if(!p||!live(p))return this.result(false,'No live agreement','Choose a current project.');if(s.logs.some(x=>x.id===`negotiated-${p.id}`))return this.result(false,'The extension is already used','Each client grants one extension per commission.');
-        const client=this.client(p.brief.client);if(client)client.trust=clamp(client.trust-3);p.deadline+=DAY;p.fee=(p.production?.paid??0)+Math.round((p.fee-(p.production?.paid??0))*.9);s.reputation=clamp(s.reputation-2);this.addLog('An honest deadline conversation',`${p.brief.client} agreed to one extra working day for 10% less of the unpaid commission. Reputation −2.`,'info',`negotiated-${p.id}`);return this.result(true,'One extra working day','Deadline +480 minutes, unpaid commission −10%, reputation −2.');
+        const p=s.projects.find(p=>p.id===action.projectId);if(!p||!live(p))return studioResult(false,'No live agreement','Choose a current project.');if(s.logs.some(x=>x.id===`negotiated-${p.id}`))return studioResult(false,'The extension is already used','Each client grants one extension per commission.');
+        const client=this.client(p.brief.client);if(client)client.trust=clamp(client.trust-3);p.deadline+=DAY;p.fee=(p.production?.paid??0)+Math.round((p.fee-(p.production?.paid??0))*.9);s.reputation=clamp(s.reputation-2);this.addLog('An honest deadline conversation',`${p.brief.client} agreed to one extra working day for 10% less of the unpaid commission. Reputation −2.`,'info',`negotiated-${p.id}`);return studioResult(true,'One extra working day','Deadline +480 minutes, unpaid commission −10%, reputation −2.');
       }
       case 'manual':{
-        const p=s.projects.find(p=>p.id===action.projectId),founder=s.workers.find(w=>w.founder);if(!p||!this.acceptsWork(p)||!founder)return this.result(false,'Choose unfinished production','The founder can contribute only while a phase is actively accepting work. Resolve its approval or scope decision first.');
-        if(this.busy(founder.id))return this.result(false,'Your founder is in a session','Finish the scheduled session before starting hands-on work.');
-        if(!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return this.result(false,'Invalid challenge result','Finish a hands-on challenge to contribute.');
-        if(p.manualDay===s.day)return this.result(false,'You already led this work today','One hands-on contribution per project per day.');if(s.minute>DAY-60||p.deadline<=now(s)+60)return this.result(false,'Leave time to do it well','This contribution needs 60 office minutes before closing and before the deadline.');
+        const p=s.projects.find(p=>p.id===action.projectId),founder=s.workers.find(w=>w.founder);if(!p||!this.acceptsWork(p)||!founder)return studioResult(false,'Choose unfinished production','The founder can contribute only while a phase is actively accepting work. Resolve its approval or scope decision first.');
+        if(this.busy(founder.id))return studioResult(false,'Your founder is in a session','Finish the scheduled session before starting hands-on work.');
+        if(!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return studioResult(false,'Invalid challenge result','Finish a hands-on challenge to contribute.');
+        if(p.manualDay===s.day)return studioResult(false,'You already led this work today','One hands-on contribution per project per day.');if(s.minute>DAY-60||p.deadline<=now(s)+60)return studioResult(false,'Leave time to do it well','This contribution needs 60 office minutes before closing and before the deadline.');
         const stage=this.currentStage(p),skill=stage?.skill??p.brief.skill,prior=founder.projectId;founder.projectId=null;p.manualDay=s.day;const output=14+founder.skills[skill]*1.3+action.quality*5,quality=clamp(50+action.quality*45+(s.policy==='craft'?5:0),20,99);let credited=0;
         this.advanceTime(60,()=>{credited=this.creditWork(p,founder,output,quality,stage?.id);founder.fatigue=clamp(founder.fatigue+10);founder.morale=clamp(founder.morale-1);});founder.projectId=prior&&s.projects.some(x=>x.id===prior&&x.status==='active')?prior:null;
-        return this.result(true,credited?'Your contribution is in':'Your team finished the phase first',`${Math.round(credited)} work credited at ${Math.round(quality)} quality. 60 minutes used; work never crosses a client approval gate.`);
+        return studioResult(true,credited?'Your contribution is in':'Your team finished the phase first',`${Math.round(credited)} work credited at ${Math.round(quality)} quality. 60 minutes used; work never crosses a client approval gate.`);
       }
       case 'incident':return this.resolveIncident(action.optionId);
       case 'expand':{
-        if(s.expansion>=2)return this.result(false,'Room for the whole studio','You already have the largest floor plan.');const required=s.expansion===0?2:6,price=s.expansion===0?700:1400;if(s.delivered<required)return this.result(false,'Earn a larger lease',`Deliver ${required} commissions before expanding.`);if(s.cash<price)return this.result(false,'Keep the deposit ready',`The larger floor costs ${money(price)}.`);s.cash-=price;s.expansion=(s.expansion+1)as 1|2;return this.result(true,'Room to grow',`Your floor is now ${GRID[s.expansion][0]} × ${GRID[s.expansion][1]}. Daily rent is ${money(this.rent())}.`);
+        if(s.expansion>=2)return studioResult(false,'Room for the whole studio','You already have the largest floor plan.');const required=s.expansion===0?2:6,price=s.expansion===0?700:1400;if(s.delivered<required)return studioResult(false,'Earn a larger lease',`Deliver ${required} commissions before expanding.`);if(s.cash<price)return studioResult(false,'Keep the deposit ready',`The larger floor costs ${formatCurrency(price)}.`);s.cash-=price;s.expansion=(s.expansion+1)as 1|2;return studioResult(true,'Room to grow',`Your floor is now ${GRID[s.expansion][0]} × ${GRID[s.expansion][1]}. Daily rent is ${formatCurrency(this.rent())}.`);
       }
-      default:return this.result(false,'Unknown action','Choose a studio control.');
+      default:return studioResult(false,'Unknown action','Choose a studio control.');
     }
   }
   private startSession(action:Extract<StudioAction,{type:'train'|'bond-session'|'client-care'}>):StudioResult {
     const s=this.state;let duration=60,cost=90,ids:string[]=[],kind:StudioSession['kind']='training',skill:StudioSkill|undefined,clientName:string|undefined;
     if(action.type==='train'){
-      const w=s.workers.find(w=>w.id===action.workerId);if(!w||!w.deskId||!SKILLS.includes(action.skill))return this.result(false,'Choose a training plan','Select someone with a workstation and a valid skill.');
-      if(w.skills[action.skill]>=10&&!s.careers.some(c=>c.workerId===w.id&&c.request?.status==='promised'&&c.request.kind==='training'&&c.request.skill===action.skill))return this.result(false,'Already a master','That skill has reached 10. Choose another discipline.');
-      if(s.life.trainingDays[w.id]===s.day)return this.result(false,'Let the learning settle','Each person can train once per office day.');ids=[w.id];skill=action.skill;
+      const w=s.workers.find(w=>w.id===action.workerId);if(!w||!w.deskId||!SKILLS.includes(action.skill))return studioResult(false,'Choose a training plan','Select someone with a workstation and a valid skill.');
+      if(w.skills[action.skill]>=10&&!s.careers.some(c=>c.workerId===w.id&&c.request?.status==='promised'&&c.request.kind==='training'&&c.request.skill===action.skill))return studioResult(false,'Already a master','That skill has reached 10. Choose another discipline.');
+      if(s.life.trainingDays[w.id]===s.day)return studioResult(false,'Let the learning settle','Each person can train once per office day.');ids=[w.id];skill=action.skill;
     }else if(action.type==='bond-session'){
       kind='mediation';duration=45;cost=60;ids=[action.workerA,action.workerB];
-      if(ids[0]===ids[1]||ids.some(id=>!s.workers.some(w=>w.id===id)))return this.result(false,'Choose two colleagues','Both people must currently work at your studio.');
-      if(!this.has('meeting'))return this.result(false,'A place to talk','Install a meeting table before scheduling a team conversation.');
-      if(this.bond(ids[0],ids[1])?.lastSocialDay===s.day)return this.result(false,'Give it time','This pair already has a conversation scheduled or completed today.');
+      if(ids[0]===ids[1]||ids.some(id=>!s.workers.some(w=>w.id===id)))return studioResult(false,'Choose two colleagues','Both people must currently work at your studio.');
+      if(!this.has('meeting'))return studioResult(false,'A place to talk','Install a meeting table before scheduling a team conversation.');
+      if(this.bond(ids[0],ids[1])?.lastSocialDay===s.day)return studioResult(false,'Give it time','This pair already has a conversation scheduled or completed today.');
     }else{
       kind='client-care';duration=30;cost=60;clientName=action.client;const c=this.client(clientName),founder=s.workers.find(w=>w.founder);
-      if(!c||c.delivered<1||!founder)return this.result(false,'Build a real relationship first','Follow-ups open after your studio successfully delivers a commission for that client.');
-      if(c.trust>=70)return this.result(false,'The work speaks for itself','Client care raises trust to 70. Exceptional deliveries can take it further.');
-      if(c.lastContactDay>0&&s.day-c.lastContactDay<3)return this.result(false,'Give the client room','A personal follow-up is available once every three office days.');ids=[founder.id];
+      if(!c||c.delivered<1||!founder)return studioResult(false,'Build a real relationship first','Follow-ups open after your studio successfully delivers a commission for that client.');
+      if(c.trust>=70)return studioResult(false,'The work speaks for itself','Client care raises trust to 70. Exceptional deliveries can take it further.');
+      if(c.lastContactDay>0&&s.day-c.lastContactDay<3)return studioResult(false,'Give the client room','A personal follow-up is available once every three office days.');ids=[founder.id];
     }
-    if(ids.some(id=>this.busy(id)))return this.result(false,'A session is already underway','These participants must finish their current session first.');
+    if(ids.some(id=>this.busy(id)))return studioResult(false,'A session is already underway','These participants must finish their current session first.');
     const departure=s.stories?.arcs.find(a=>a.kind==='offer'&&a.status==='waiting'&&a.step===2&&a.path.includes('leave')&&ids.includes(a.workerId)&&a.nextAt<=now(s)+duration);
-    if(departure)return this.result(false,'The handover must respect the departure','This person has already agreed to leave before this session would finish. Schedule someone staying at the studio.');
-    if(s.minute+duration>DAY)return this.result(false,'Leave time before closing',`This session needs ${duration} office minutes before 17:00.`);
-    if(s.cash<cost)return this.result(false,'Keep the session funded',`This session costs ${money(cost)}.`);
+    if(departure)return studioResult(false,'The handover must respect the departure','This person has already agreed to leave before this session would finish. Schedule someone staying at the studio.');
+    if(s.minute+duration>DAY)return studioResult(false,'Leave time before closing',`This session needs ${duration} office minutes before 17:00.`);
+    if(s.cash<cost)return studioResult(false,'Keep the session funded',`This session costs ${formatCurrency(cost)}.`);
     s.cash-=cost;const session:StudioSession={id:`session-${s.serial++}`,kind,workerIds:ids,starts:now(s),ends:now(s)+duration,...(skill?{skill}:{}),...(clientName?{client:clientName}:{})};s.life.sessions.push(session);
     if(kind==='training')s.life.trainingDays[ids[0]]=s.day;
     if(kind==='mediation'){const bond=this.bond(ids[0],ids[1]);if(bond)bond.lastSocialDay=s.day;}
     if(kind==='client-care'){const client=this.client(clientName!);if(client)client.lastContactDay=s.day;}
     const names=ids.map(id=>s.workers.find(w=>w.id===id)!.name).join(' and '),title=kind==='training'?'Training is on the calendar':kind==='mediation'?'A conversation has time to happen':'A client follow-up is booked';
-    const message=`${money(cost)} paid. ${names} ${ids.length===1?'is':'are'} occupied for ${duration} office minutes. Assignments and break status are held; the rest of the studio keeps working.`;this.addLog(title,message,'info');return this.result(true,title,message);
+    const message=`${formatCurrency(cost)} paid. ${names} ${ids.length===1?'is':'are'} occupied for ${duration} office minutes. Assignments and break status are held; the rest of the studio keeps working.`;this.addLog(title,message,'info');return studioResult(true,title,message);
   }
   private restoreProduction(value:unknown,p:StudioProject){
     const raw=obj(value),production=this.newProduction(p.workTotal,p.requiredQuality,p.brief.skill),items=Array.isArray(raw.stages)?raw.stages:[];

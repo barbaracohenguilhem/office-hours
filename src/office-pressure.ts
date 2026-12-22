@@ -1,15 +1,14 @@
 import {rememberClient} from './world-reactions.ts';
 import {featureKnown} from './discovery.ts';
 import { floorReservedNpc, floorWorkPenalty } from './floor-state.ts';
-import {COWORKERS,type Simulation,type GameState,type ActionResult,type WorkAction} from './simulation.ts';
+import {formatClock} from './format.ts';
+import {COWORKERS,failAction,type Simulation,type GameState,type ActionResult,type WorkAction} from './simulation.ts';
 import {sanitizePressure,pressureWorkPenalty,PRESSURE_DIFFICULTIES,type PressureData,type PressureProjectData,type PressureStageData,type PressureJobData} from './pressure-state.ts';
 import type {PressureBridge,PressureSnapshot,PressureAction,PressureProjectView,PressureStageView,PressureChoice,PressureDifficulty,ProjectScope,WorkApproach} from './pressure-contract.ts';
 
 const clamp=(n:number,min=0,max=100)=>Math.min(max,Math.max(min,n));
 const round=(n:number)=>Math.round(n*100)/100;
-const time=(m:number)=>`${Math.floor(m/60).toString().padStart(2,'0')}:${Math.floor(m%60).toString().padStart(2,'0')}`;
-const stamp=(day:number,minute:number)=>`Day ${day} · ${time(minute)}`;
-const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
+const stamp=(day:number,minute:number)=>`Day ${day} · ${formatClock(minute)}`;
 const SCOPES:ProjectScope[]=['lean','full','bold'];
 const APPROACH={rush:{label:'Rush',minutes:20,modifier:-.18,fatigue:10},focused:{label:'Focused',minutes:40,modifier:0,fatigue:3},careful:{label:'Careful',minutes:55,modifier:.08,fatigue:1}} as const;
 const TARGET:Record<PressureDifficulty,number>={relaxed:.60,standard:.70,demanding:.76};
@@ -139,7 +138,7 @@ export class OfficePressure implements PressureBridge {
   if(committed>today&&s.phase==='office')warnings.push(`Today's work forecast needs ${Math.ceil(committed)} minutes; ${Math.floor(today)} minutes remain. Reduce a promise, delegate or move work to another day.`);
   for(const p of projects.filter(p=>p.status==='active'&&p.remainingMinutes<p.estimatedMinutes))warnings.push(`${p.title}: the ${p.estimatedMinutes}-minute plan exceeds the time before its deadline. Renegotiate or reduce scope.`);
   if(d.standing<35)warnings.push('Client probation: new contracts are smaller recovery briefs. A clean recovery delivery restores 20 standing.');
-  return{day:s.day,time:time(s.minute),phase:s.phase,active,startsDay:d.startsDay,difficulty:d.difficulty,pendingDifficulty:d.pendingDifficulty,
+  return{day:s.day,time:formatClock(s.minute),phase:s.phase,active,startsDay:d.startsDay,difficulty:d.difficulty,pendingDifficulty:d.pendingDifficulty,
    difficulties:[{id:'relaxed',label:'Relaxed',detail:'Lower quality targets, an extra contract day and stronger overnight recovery. New contracts only.'},{id:'standard',label:'Standard',detail:'Three-day briefs, 70% full-scope quality and steady recovery. New contracts only.'},{id:'demanding',label:'Demanding',detail:'Three-day briefs due at 15:00, 76% full-scope quality and fatigue that rewards protected evenings. New contracts only.'}],
    fatigue:Math.round(d.fatigue),qualityPenalty:pressureWorkPenalty(d),recovery:'Exercise removes 8 fatigue, reading 6 and cooking 4; each once per evening. Sleep removes 12 / 16 / 22 in demanding / standard / relaxed. Peak stress above 75 adds 4 overnight. Fatigue can reduce morning energy by up to 12.',standing:Math.round(d.standing),standingLabel:d.standing<35?'Client probation':d.standing>=75?'Trusted partner':d.standing>=50?'Reliable, with expectations':'Trust needs repair',probation:d.standing<35,
    workload:{availableMinutes:Math.floor(today),committedMinutes:Math.ceil(committed),dailyTaskMinutes:Math.ceil(dailyTaskMinutes),overloaded:committed>today,detail:'Forecast spreads remaining project work across its remaining shifts, then adds today’s daily tasks. Travel, meals and unexpected decisions still need room.'},projects,
@@ -159,43 +158,43 @@ export class OfficePressure implements PressureBridge {
  act(action:PressureAction):ActionResult {
   this.sync();const s=this.s,d=this.data;
   if(action.type==='difficulty'){
-   if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return fail('Choose a valid pace','Choose relaxed, standard or demanding.');
+   if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return failAction('Choose a valid pace','Choose relaxed, standard or demanding.');
    d.pendingDifficulty=action.difficulty===d.difficulty?null:action.difficulty;
    return{ok:true,title:d.pendingDifficulty?'Pace set for next shift':'Current pace retained',message:d.pendingDifficulty?`${action.difficulty} begins next shift. Existing contracts keep their original deadlines and quality targets.`:'Your current pace will continue.'};
   }
-  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
+  if(!featureKnown(this.s,'contracts'))return failAction('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   if(action.type==='acceptStretch'){
-   const offer=this.getSnapshot().stretchOffer;if(!offer.available)return fail('No extra commitment right now',offer.reason);
+   const offer=this.getSnapshot().stretchOffer;if(!offer.available)return failAction('No extra commitment right now',offer.reason);
    this.create(true);return this.finish({ok:true,title:'A second promise is on the board',message:'The stretch brief shares your time and team. Its forecast and deadline are visible before you begin.'},10);
   }
-  const p=d.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='active')return fail('That commitment is closed','Choose an active project. Completed rewards are paid once.');
-  let reason=this.roomFor(0);if(reason)return fail('Not available right now',reason);
+  const p=d.projects.find(p=>p.id===action.projectId);if(!p||p.status!=='active')return failAction('That commitment is closed','Choose an active project. Completed rewards are paid once.');
+  let reason=this.roomFor(0);if(reason)return failAction('Not available right now',reason);
   if(action.type==='scope'){
-   if(!SCOPES.includes(action.scope))return fail('Choose a valid scope','Choose lean, full or bold.');
-   const option=this.projectView(p).scopeChoices.find(c=>c.id===action.scope)!;if(option.disabled)return fail('Scope cannot change',option.reason!);
+   if(!SCOPES.includes(action.scope))return failAction('Choose a valid scope','Choose lean, full or bold.');
+   const option=this.projectView(p).scopeChoices.find(c=>c.id===action.scope)!;if(option.disabled)return failAction('Scope cannot change',option.reason!);
    this.setScope(p,action.scope);this.note(`${p.id}-scope-${action.scope}`,'A smaller or clearer promise',`${p.title}: ${action.scope} scope. Target ${Math.round(this.target(p)*100)}%, payout $${this.reward(p)}.`);
    return this.finish({ok:true,title:'Scope agreed',message:`${p.title} now has ${action.scope} scope. Required quality ${Math.round(this.target(p)*100)}%; payout $${this.reward(p)}.`},10);
   }
   if(action.type==='work'||action.type==='delegate'){
-   const stage=p.stages.find(x=>x.id===action.stageId);if(!stage)return fail('Choose a project stage','That stage does not exist.');reason=this.stageReason(p,stage);if(reason)return fail('This stage is not ready',reason);
+   const stage=p.stages.find(x=>x.id===action.stageId);if(!stage)return failAction('Choose a project stage','That stage does not exist.');reason=this.stageReason(p,stage);if(reason)return failAction('This stage is not ready',reason);
    if(action.type==='delegate'){
-    if(!COWORKERS.some(n=>n.id===action.npcId))return fail('Choose a colleague','Choose one of your four teammates.');
-    const option=this.delegateOption(p,stage,action.npcId);if(!option.available)return fail('Handover unavailable',option.reason);
+    if(!COWORKERS.some(n=>n.id===action.npcId))return failAction('Choose a colleague','Choose one of your four teammates.');
+    const option=this.delegateOption(p,stage,action.npcId);if(!option.available)return failAction('Handover unavailable',option.reason);
     const c=s.officeLife!.colleagues[action.npcId];s.officeLife!.budget-=option.cost;c.workload=clamp(c.workload+24);
     const count=d.jobs.filter(j=>j.projectId===p.id&&j.stageId===stage.id).reduce((max,j)=>Math.max(max,Number(j.id.split('-job-').at(-1))||0),0);
     d.jobs.push({id:`${p.id}-${stage.id}-job-${count+1}`,projectId:p.id,stageId:stage.id,npcId:action.npcId,day:s.day,dueDay:s.day,dueMinute:s.minute+8+option.minutes,quality:option.quality,status:'working'});
-    return this.finish({ok:true,title:`Handed to ${option.name}`,message:`$18 team budget used. Expected ${Math.round(option.quality*100)}% quality at ${time(s.minute+8+option.minutes)}. ${option.quality<this.target(p)?'This forecast is below the required quality; plan a revision.':'The forecast meets the current target.'} Closing the shift before handover interrupts the assignment.`},8);
+    return this.finish({ok:true,title:`Handed to ${option.name}`,message:`$18 team budget used. Expected ${Math.round(option.quality*100)}% quality at ${formatClock(s.minute+8+option.minutes)}. ${option.quality<this.target(p)?'This forecast is below the required quality; plan a revision.':'The forecast meets the current target.'} Closing the shift before handover interrupts the assignment.`},8);
    }
-   if(!Object.prototype.hasOwnProperty.call(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('A real work result is required','Complete the project minigame and submit its quality.');
-   const approach=APPROACH[action.approach];reason=this.roomFor(approach.minutes);if(reason)return fail('Not enough time',reason);
+   if(!Object.prototype.hasOwnProperty.call(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return failAction('A real work result is required','Complete the project minigame and submit its quality.');
+   const approach=APPROACH[action.approach];reason=this.roomFor(approach.minutes);if(reason)return failAction('Not enough time',reason);
    const needsPenalty=this.needsPenalty(),quality=clamp(action.quality+approach.modifier-pressureWorkPenalty(d)-needsPenalty,0,1);
    this.recordStage(p,stage,quality,action.approach==='rush');d.fatigue=clamp(d.fatigue+approach.fatigue);
    const result=this.sim.applyOfficeImpact({energy:-(action.approach==='careful'?10:action.approach==='focused'?8:6),stress:action.approach==='rush'?6:2,xp:stage.attempts===1?12:0},stage.complete?'Stage ready':'A revision is needed',`${stage.title}: ${Math.round(stage.quality*100)}%, target ${Math.round(this.target(p)*100)}%. ${stage.complete?'The agreed standard is met.':'Repeat the activity with a stronger result or negotiate a smaller scope.'} ${p.debt?`${p.debt} correction points require review. `:''}${needsPenalty?'Low energy, fullness or high stress reduced this result. ':''}The best result is preserved.`);result.quality=stage.quality;
    return this.finish(result,approach.minutes);
   }
   if(action.type==='resolve'){
-   if(!['verify','specialist','cut'].includes(action.choice))return fail('Choose a resolution','Verify, commission a specialist, or reduce the promise.');
-   const option=this.projectView(p).setback.choices.find(c=>c.id===action.choice)!;if(option.disabled)return fail('Resolution unavailable',option.reason!);
+   if(!['verify','specialist','cut'].includes(action.choice))return failAction('Choose a resolution','Verify, commission a specialist, or reduce the promise.');
+   const option=this.projectView(p).setback.choices.find(c=>c.id===action.choice)!;if(option.disabled)return failAction('Resolution unavailable',option.reason!);
    p.setback='resolved';p.setbackChoice=action.choice==='verify'?'source verified':action.choice==='specialist'?'independent specialist review':'a smaller client promise';
    if(action.choice==='specialist'){s.officeLife!.budget-=25;p.debt=clamp(p.debt+2,0,12);}
    if(action.choice==='cut'){this.setScope(p,'lean');d.standing=clamp(d.standing-2);}
@@ -203,10 +202,10 @@ export class OfficePressure implements PressureBridge {
    this.note(`${p.id}-resolved`,'The project has a path forward',`${p.title}: ${p.setbackChoice}. Client input still arrives ${stamp(p.dependencyDay,p.dependencyMinute)}.`);
    return this.finish({ok:true,title:'Project problem resolved',message:`${p.setbackChoice}. ${action.choice==='specialist'?'The external handover adds 2 correction points, requiring a 25-minute review. ':''}Continue when the client input arrives ${stamp(p.dependencyDay,p.dependencyMinute)}.`},action.choice==='verify'?40:action.choice==='specialist'?5:10);
   }
-  const option=this.projectView(p).choices.find(c=>c.id===action.type);if(!option||option.disabled)return fail('Action unavailable',option?.reason||'Choose a valid project action.');
+  const option=this.projectView(p).choices.find(c=>c.id===action.type);if(!option||option.disabled)return failAction('Action unavailable',option?.reason||'Choose a valid project action.');
   if(action.type==='review'){p.debt=Math.max(0,p.debt-4);d.fatigue=clamp(d.fatigue+1);return this.finish({ok:true,title:'Corrections reviewed',message:`${p.debt} correction points remain. Stages below the agreed quality still need a real revision.`},25);}
   if(action.type==='extend'){const standingBefore=d.standing;p.extended=true;p.deadlineDay=Math.min(10000,p.deadlineDay+1);d.standing=clamp(d.standing-5);rememberClient(s,p,'extended',d.standing-standingBefore);this.note(`${p.id}-extended`,'An honest renegotiation',`${p.title} now closes ${stamp(p.deadlineDay,p.deadlineMinute)}. Standing −5 and payout −15%; a broken promise costs more.`);return this.finish({ok:true,title:'One extra day agreed',message:`New deadline ${stamp(p.deadlineDay,p.deadlineMinute)}. Client standing −5; revised payout $${this.reward(p)}.`},15);}
-  if(action.type==='escalate'){if(!s.officeLife)return fail('Meet your team first','Team support is not available yet.');p.escalated=true;s.officeLife.budget=clamp(s.officeLife.budget+30,0,2000);d.standing=clamp(d.standing-6);return this.finish({ok:true,title:'Morgan arranged support',message:'$30 added to team budget, −6 client standing. Use the budget for a specialist or handover; the project still needs its agreed deliverables.'},10);}
+  if(action.type==='escalate'){if(!s.officeLife)return failAction('Meet your team first','Team support is not available yet.');p.escalated=true;s.officeLife.budget=clamp(s.officeLife.budget+30,0,2000);d.standing=clamp(d.standing-6);return this.finish({ok:true,title:'Morgan arranged support',message:'$30 added to team budget, −6 client standing. Use the budget for a specialist or handover; the project still needs its agreed deliverables.'},10);}
   if(action.type==='deliver'){
    const standingBefore=d.standing;
    p.status='delivered';p.reward=this.reward(p);const gain=p.recovery?20:p.scope==='bold'?14:p.scope==='lean'?7:11;d.standing=clamp(d.standing+gain);
@@ -216,7 +215,7 @@ export class OfficePressure implements PressureBridge {
    this.note(`${p.id}-delivered`,'A promise kept',`${p.title}. ${p.outcome}`);
    return this.finish(this.sim.applyOfficeImpact({money:p.reward,xp:p.recovery?35:60,reputation:4,stress:-5},'Client delivery accepted',p.outcome),10);
   }
-  return fail('Choose a valid action','The project board has the available choices.');
+  return failAction('Choose a valid action','The project board has the available choices.');
  }
  private setScope(p:PressureProjectData,scope:ProjectScope):void {p.scope=scope;for(let index=0;index<p.stages.length;index++){const stage=p.stages[index];stage.waived=index===3&&scope!=='bold'||scope==='lean'&&index===1;stage.complete=stage.attempts>0&&stage.quality>=this.target(p);}}
 }

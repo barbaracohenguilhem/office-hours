@@ -13,6 +13,7 @@ export interface StudioDayReview {day:number;revenue:number;wages:number;rent:nu
 export interface StudioData {stories?:StudioStories;careers:StudioCareer[];life:StudioLife;version:1;name:string;seed:number;day:number;minute:number;phase:StudioPhase;cash:number;reputation:number;delivered:number;missed:number;revenue:number;debt:number;debtUsed:boolean;expansion:0|1|2;policy:StudioPolicy;workers:StudioWorker[];furniture:StudioFurniture[];briefs:StudioBrief[];projects:StudioProject[];incident:StudioIncident|null;logs:StudioLog[];reviews:StudioDayReview[];serial:number;dayRevenue:number;rivalWins:number;wonCelebrated:boolean;}
 export interface StudioCatalogItem {kind:StudioFurnitureKind;name:string;price:number;width:number;height:number;description:string;}
 export interface StudioResult {ok:boolean;title:string;message:string;}
+export function studioResult(ok:boolean,title:string,message:string):StudioResult {return {ok,title,message};}
 export type StudioAction =
  | {type:'story-choice';storyId:string;choiceId:string}
  | {type:'stage-review'|'stage-revise'|'stage-concede';projectId:string}

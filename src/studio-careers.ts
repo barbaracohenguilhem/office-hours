@@ -1,4 +1,4 @@
-import type { StudioCareer, StudioData, StudioLog, StudioResult, StudioSkill, StudioStaffRequest, StudioWorker } from './studio-contract';
+import { studioResult, type StudioCareer, type StudioData, type StudioLog, type StudioResult, type StudioSkill, type StudioStaffRequest, type StudioWorker } from './studio-contract.ts';
 
 /** Career counters track actual activity after this feature is introduced. */
 export type StudioCareerEmitter = (title:string,text:string,kind:StudioLog['kind'])=>void;
@@ -25,7 +25,6 @@ const clampMorale=(worker:StudioWorker,amount:number)=>{worker.morale=Math.min(1
 const metric=(career:StudioCareer,kind:StudioStaffRequest['kind'])=>kind==='training'?career.training:kind==='rest'?career.rest:career.work[career.skill];
 const needed=(kind:StudioStaffRequest['kind'])=>kind==='training'?1:kind==='rest'?90:30;
 const commitment=(career:StudioCareer,kind:StudioStaffRequest['kind'])=>kind==='training'?`one completed ${career.skill} training session`:kind==='rest'?'90 minutes actually on break':`30 new ${career.skill} work`;
-const result=(ok:boolean,title:string,message:string):StudioResult=>({ok,title,message});
 function requestCopy(workerId:string,kind:StudioStaffRequest['kind']):{title:string;body:string} {
   const ambition=AMBITIONS[workerId];
   return kind==='ownership'&&ambition.kind==='training'
@@ -152,26 +151,26 @@ export function settleCareerRequests(state:StudioData,emit:StudioCareerEmitter):
 }
 
 export function actStaffRequest(state:StudioData,workerId:string,choice:'raise'|'promise'|'decline',emit:StudioCareerEmitter):StudioResult {
-  if(state.phase!=='playing')return result(false,'Open the studio first','Staff conversations are available during the working day.');
+  if(state.phase!=='playing')return studioResult(false,'Open the studio first','Staff conversations are available during the working day.');
   const worker=state.workers.find(w=>w.id===workerId),career=state.careers.find(c=>c.workerId===workerId),request=career?.request;
-  if(!worker||worker.founder||!career||!request||request.status!=='open')return result(false,'No unanswered request','Choose a team member with an open request. A promise already made must be carried out.');
-  if(state.day>request.dueDay)return result(false,'The deadline has passed','This request is overdue and will be settled at closing.');
+  if(!worker||worker.founder||!career||!request||request.status!=='open')return studioResult(false,'No unanswered request','Choose a team member with an open request. A promise already made must be carried out.');
+  if(state.day>request.dueDay)return studioResult(false,'The deadline has passed','This request is overdue and will be settled at closing.');
   if(choice==='raise') {
     const increase=Math.ceil(worker.salary*.15);
-    if(worker.salary+increase>100_000)return result(false,'Salary limit reached','Use the request’s practical commitment or decline it.');
+    if(worker.salary+increase>100_000)return studioResult(false,'Salary limit reached','Use the request’s practical commitment or decline it.');
     worker.salary+=increase;request.status='raised';clampMorale(worker,10);
     const message=`Permanent salary +$${increase} to $${worker.salary}/day, starting with today’s wages. Morale +10; this request is settled.`;
-    emit(`${worker.name} accepted a raise`,message,'info');return result(true,'A permanent raise agreed',message);
+    emit(`${worker.name} accepted a raise`,message,'info');return studioResult(true,'A permanent raise agreed',message);
   }
   if(choice==='promise') {
-    if(metric(career,request.kind)>LIMIT-needed(request.kind))return result(false,'Career record at its limit','Offer a raise or decline this request. This career counter cannot record another full commitment.');
+    if(metric(career,request.kind)>LIMIT-needed(request.kind))return studioResult(false,'Career record at its limit','Offer a raise or decline this request. This career counter cannot record another full commitment.');
     request.baseline=metric(career,request.kind);request.target=Math.min(LIMIT,request.baseline+needed(request.kind));request.status='promised';clampMorale(worker,2);
     const message=`Provide ${commitment(career,request.kind)} from now until the end of day ${request.dueDay}. Morale +2 now; +10 if kept, −14 if broken.`;
-    emit(`A promise to ${worker.name}`,message,'info');return result(true,'Your promise is on record',message);
+    emit(`A promise to ${worker.name}`,message,'info');return studioResult(true,'Your promise is on record',message);
   }
   if(choice==='decline') {
     request.status='declined';clampMorale(worker,-5);const message='The answer was honest, but disappointing. Morale −5; this request is settled.';
-    emit(`${worker.name} received your answer`,message,'info');return result(true,'Request declined',message);
+    emit(`${worker.name} received your answer`,message,'info');return studioResult(true,'Request declined',message);
   }
-  return result(false,'Choose a response','Offer a raise, make a practical promise, or decline.');
+  return studioResult(false,'Choose a response','Offer a raise, make a practical promise, or decline.');
 }
