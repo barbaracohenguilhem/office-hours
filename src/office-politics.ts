@@ -1,13 +1,12 @@
 import {featureKnown} from './discovery.ts';
 import { floorReservedNpc } from './floor-state.ts';
-import type { Simulation, ActionResult, GameState } from './simulation';
+import { formatClock } from './format.ts';
+import { failAction, type Simulation, type ActionResult, type GameState } from './simulation.ts';
 import type { OfficeChoice, OfficePolicy } from './office-contract';
 import type { PoliticsAction, PoliticsBridge, PoliticsSnapshot, PoliticsPosition, PoliticsEncounter, PoliticsNearby, CandidateId, EndorserId, EncounterStation, PoliticsCandidate, PoliticsVerdict } from './politics-contract';
 import { freshPoliticsCycle, sanitizePolitics, type PoliticsData, type HeardClue } from './politics-state.ts';
 
 const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
-const time=(n:number)=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(Math.floor(n%60)).padStart(2,'0')}`;
-const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 const NAMES:Record<string,string>={maya:'Maya',theo:'Theo',jules:'Jules',leon:'Leon',boss:'Morgan'};
 const ANCHORS:Record<EncounterStation,PoliticsPosition>={coffee:{x:-8.25,z:5.55},water:{x:-10.1,z:2.8},meeting:{x:6.1,z:-1.45},lounge:{x:5.7,z:4.2},archive:{x:.6,z:-6.35}};
 const LOCATIONS:Record<EncounterStation,string>={coffee:'Coffee bar',water:'Water cooler',meeting:'Meeting room',lounge:'Lounge',archive:'Archive'};
@@ -198,27 +197,27 @@ export class OfficePolitics implements PoliticsBridge {
     const result=d.history.find(v=>v.id===`contest-${c.id}`)??null,active=this.getEncounter();
     let candidates=this.candidates();
     if(result)candidates=candidates.map(candidate=>{const saved=result.scores.find(v=>v.id===candidate.id);return {...candidate,score:saved?.score??candidate.score,breakdown:saved?.breakdown??candidate.breakdown,endorsedBy:result.endorsements.filter(e=>e.candidate===candidate.id).map(e=>e.name),standing:candidate.id===result.winner?'Appointed Studio director':'Final result'};});
-    return {day:s.day,time:time(s.minute),title:'The Studio director appointment',status,cycle:c.id,startDay:c.startDay,endDay:c.endDay,deadline:`Day ${c.endDay} · 15:00`,daysRemaining:Math.max(0,c.endDay-s.day),briefing:status==='resolved'?result?.body??'The board has decided.':status==='upcoming'?`A full five-day contest starts on Day ${c.startDay}. Your existing career is preserved.`:'One director position, three candidates. Deliver useful work, prepare your pitch on three different days, earn endorsements and decide how to use what you hear. Scores are live; endorsements can change with trust.',applied:c.applied,platform:c.platform,preparation:c.preparation,evidence:c.evidence,
+    return {day:s.day,time:formatClock(s.minute),title:'The Studio director appointment',status,cycle:c.id,startDay:c.startDay,endDay:c.endDay,deadline:`Day ${c.endDay} · 15:00`,daysRemaining:Math.max(0,c.endDay-s.day),briefing:status==='resolved'?result?.body??'The board has decided.':status==='upcoming'?`A full five-day contest starts on Day ${c.startDay}. Your existing career is preserved.`:'One director position, three candidates. Deliver useful work, prepare your pitch on three different days, earn endorsements and decide how to use what you hear. Scores are live; endorsements can change with trust.',applied:c.applied,platform:c.platform,preparation:c.preparation,evidence:c.evidence,
       actions:[action('apply','Apply for Studio director','Put your name on the shortlist. 10 min.',10,c.applied?'Your application is already on the shortlist.':''),action('prepare','Prepare your leadership pitch',`${c.preparation}/3 sessions completed. One session per day; 25 min and 6 energy.`,25,!c.applied?'Apply first.':c.preparation>=3?'Your three-part pitch is ready.':c.preparationDays.includes(s.day)?'You prepared today. Let the work inform your next session.':''),...(['balanced','craft','growth'] as OfficePolicy[]).map(p=>action(`platform-${p}`,p[0].toUpperCase()+p.slice(1),PLATFORMS[p],0,!c.applied?'Apply first.':c.platform===p?'This is your current platform.':''))],
       candidates,endorsements:ENDORSERS.map(id=>{const candidate=result?.endorsements.find(e=>e.name===this.name(id))?.candidate??this.endorsement(id);return{id,name:this.name(id),preference:id==='jules'?'Fair workload. Balanced platform needs 45 trust; other platforms need 60.':id==='leon'?'Credible growth. Growth platform needs 45 trust; other platforms need 60.':'Delivery and judgment: 58 reputation, one pitch session and 25 relationship.',requested:c.endorsements[id].requested,candidate,status:result?`${this.name(id)} endorsed ${this.name(candidate)} in the final vote.`:c.endorsements[id].requested?`${this.name(candidate)} currently has ${this.name(id)}’s backing. It can change before the vote.`:'You have not asked for an endorsement.',action:action(`endorsement-${id}`,`Ask ${this.name(id)}`, 'Discuss your case for leadership. 15 min; support depends on earned trust.',15,!c.applied?'Apply first.':c.endorsements[id].requested?'You have asked. Improve the work and trust; their final choice remains live.':'')};}),
       clues:d.clues.map(clue=>{const def=CONVERSATIONS[clue.definition];return{id:clue.id,title:clue.title,body:clue.body,heardDay:clue.day,location:LOCATIONS[def.station],speakers:def.people.map(id=>this.name(id)),resolved:!!clue.choice,chosen:clue.choice||undefined,consequence:clue.consequence||undefined,choices:def.choices.map(choice=>this.choice(choice,clue))};}),
-      overheardToday:d.clues.filter(x=>x.day===s.day).length,listeningHint:active?`A quiet conversation is happening near the ${LOCATIONS[active.station].toLowerCase()} until ${time(active.end)}. Walk over and choose Listen.`:status!=='open'?'The next contest will bring new conversations.':'Keep an ear out in the studio, 09:45–11:55 and 12:45–14:55. Only conversations you actually hear enter your notebook.',activeEncounter:active,
+      overheardToday:d.clues.filter(x=>x.day===s.day).length,listeningHint:active?`A quiet conversation is happening near the ${LOCATIONS[active.station].toLowerCase()} until ${formatClock(active.end)}. Walk over and choose Listen.`:status!=='open'?'The next contest will bring new conversations.':'Keep an ear out in the studio, 09:45–11:55 and 12:45–14:55. Only conversations you actually hear enter your notebook.',activeEncounter:active,
       currentBoss:{id:d.director??'boss',name:d.director?this.name(d.director):'Morgan',policy:d.director?d.directorPolicy:s.officeLife?.policy??'balanced',detail:d.director==='player'?'You lead the studio. Your appointment brings director pay and expanded management authority.':d.director?`${this.name(d.director)} runs the studio. Your earned specialist or management career remains intact.`:'Morgan runs the studio while the board opens the director position.'},result,history:[...d.history].reverse()};
   }
   act(action:PoliticsAction):ActionResult{
-    if(!featureKnown(this.state,'elections'))return fail('Talk with Theo first','The selection window starts after your conversation.');
+    if(!featureKnown(this.state,'elections'))return failAction('Talk with Theo first','The selection window starts after your conversation.');
     this.sync();const s=this.state,d=this.data,c=d.cycle;
     if(action.type==='listen'){
       const nearby=this.nearby(action.position),e=this.getEncounter();
-      if(!nearby||!e||nearby.encounterId!==action.encounterId)return fail('Move closer to the conversation','Listen while the colleagues are nearby, in the studio, during the conversation’s time window.');
+      if(!nearby||!e||nearby.encounterId!==action.encounterId)return failAction('Move closer to the conversation','Listen while the colleagues are nearby, in the studio, during the conversation’s time window.');
       const definition=this.definitionForEncounter(e.id),def=CONVERSATIONS[definition];
       d.clues.push({id:e.id,definition,cycle:c.id,day:s.day,title:def.title,body:this.transcript(definition),choice:'',consequence:''});d.clues=d.clues.slice(-30);
       return {ok:true,title:def.title,message:'You heard the conversation. It is now in your private notebook; decide how to respond.'};
     }
     if(action.type==='clue'){
-      const clue=d.clues.find(v=>v.id===action.id);if(!clue)return fail('You have not heard that','Walk close enough to listen before using information.');
-      const choice=CONVERSATIONS[clue.definition].choices.find(v=>v.id===action.choice);if(!choice)return fail('Unknown response','Choose one of the responses in your notebook.');
-      const view=this.choice(choice,clue);if(view.disabled)return fail('This response is unavailable',view.reason!);
+      const clue=d.clues.find(v=>v.id===action.id);if(!clue)return failAction('You have not heard that','Walk close enough to listen before using information.');
+      const choice=CONVERSATIONS[clue.definition].choices.find(v=>v.id===action.choice);if(!choice)return failAction('Unknown response','Choose one of the responses in your notebook.');
+      const view=this.choice(choice,clue);if(view.disabled)return failAction('This response is unavailable',view.reason!);
       clue.choice=choice.id;clue.consequence=choice.consequence;c.evidence=clamp(c.evidence+(choice.evidence??0),0,18);
       for(const [id,value] of Object.entries(choice.influence??{}))c.influence[id as 'maya'|'theo']=clamp(c.influence[id as 'maya'|'theo']+(value??0),-20,20);
       if(s.officeLife){s.officeLife.morale=clamp(s.officeLife.morale+(choice.morale??0));s.officeLife.confidence=clamp(s.officeLife.confidence+(choice.confidence??0));s.officeLife.budget=clamp(s.officeLife.budget+(choice.budget??0),0,2000);}
@@ -227,29 +226,29 @@ export class OfficePolitics implements PoliticsBridge {
       return this.finish('A choice with consequences',choice.consequence,choice.minutes,{energy:choice.energy,reputation:choice.reputation});
     }
     const minutes=action.type==='apply'?10:action.type==='prepare'?25:action.type==='endorsement'?15:0;
-    const reason=this.room(minutes);if(reason)return fail('Campaign action unavailable',reason);
+    const reason=this.room(minutes);if(reason)return failAction('Campaign action unavailable',reason);
     if(action.type==='apply'){
-      if(c.applied)return fail('Already on the shortlist','Your application has been recorded.');c.applied=true;
+      if(c.applied)return failAction('Already on the shortlist','Your application has been recorded.');c.applied=true;
       this.note(`contest-${c.id}-applied`,'Your name is on the shortlist',`${s.name} applied for Studio director with a ${c.platform} platform.`);
       return this.finish('Your name is in the running','Build a case over the next five shifts. The board will compare your work, preparation, judgment and endorsements.',10);
     }
-    if(!c.applied)return fail('Apply first','Put your name on the shortlist before campaigning.');
+    if(!c.applied)return failAction('Apply first','Put your name on the shortlist before campaigning.');
     if(action.type==='platform'){
-      if(!['craft','balanced','growth'].includes(action.platform))return fail('Unknown platform','Choose craft, balanced or growth.');
-      if(c.platform===action.platform)return fail('That is your current platform','Your pitch already follows this platform.');c.platform=action.platform;
+      if(!['craft','balanced','growth'].includes(action.platform))return failAction('Unknown platform','Choose craft, balanced or growth.');
+      if(c.platform===action.platform)return failAction('That is your current platform','Your pitch already follows this platform.');c.platform=action.platform;
       return this.finish('Your platform is clear',PLATFORMS[c.platform]+' Endorsers will weigh the platform against your working relationship.');
     }
     if(action.type==='prepare'){
-      if(c.preparation>=3||c.preparationDays.includes(s.day))return fail('Give the pitch room to develop',c.preparation>=3?'Your three-part pitch is ready.':'One preparation session per day. Return tomorrow with more experience.');
+      if(c.preparation>=3||c.preparationDays.includes(s.day))return failAction('Give the pitch room to develop',c.preparation>=3?'Your three-part pitch is ready.':'One preparation session per day. Return tomorrow with more experience.');
       c.preparation++;c.preparationDays.push(s.day);
       return this.finish(`Pitch session ${c.preparation}/3`,`You prepared ${['a concrete leadership problem','a plan with owners and tradeoffs','a short, defensible final presentation'][c.preparation-1]}. +6 points of preparation.`,25,{energy:-6});
     }
     if(action.type==='endorsement'){
-      if(!ENDORSERS.includes(action.npcId))return fail('Unknown endorser','Ask Jules, Leon or Morgan.');
-      const request=c.endorsements[action.npcId];if(request.requested)return fail('They heard your case','Their support remains tied to your platform, evidence and trust.');
+      if(!ENDORSERS.includes(action.npcId))return failAction('Unknown endorser','Ask Jules, Leon or Morgan.');
+      const request=c.endorsements[action.npcId];if(request.requested)return failAction('They heard your case','Their support remains tied to your platform, evidence and trust.');
       request.requested=true;request.pledged=this.endorsement(action.npcId);
       return this.finish(`${this.name(action.npcId)} gives you an answer`,request.pledged==='player'?`“I am backing you today. Keep showing the judgment you described.” ${this.name(action.npcId)}’s endorsement adds 7 points, but it can change before the vote.`:`“I am backing ${this.name(request.pledged)} right now. I need more confidence in your ${action.npcId==='boss'?'work and preparation':'platform and our working relationship'}.” Their final decision remains live.`,15);
     }
-    return fail('Unknown campaign action','Choose an action from the promotion app.');
+    return failAction('Unknown campaign action','Choose an action from the promotion app.');
   }
 }

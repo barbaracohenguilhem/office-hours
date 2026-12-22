@@ -1,7 +1,7 @@
 import {captureOffice,rememberOffice} from './world-reactions.ts';
 import {featureKnown} from './discovery.ts';
 import {firstDayActive} from './first-day.ts';
-import type {Simulation,GameState,ActionResult} from './simulation.ts';
+import {failAction,type Simulation,type GameState,type ActionResult} from './simulation.ts';
 import {sanitizeFloor,floorWorkPenalty,type FloorData,type FloorEvent,type FloorPerson,type FloorScenario,type FloorStation,type FloorPuzzle,type FloorUpgrade} from './floor-state.ts';
 export const FLOOR_STATIONS:Record<FloorStation,{x:number;z:number;name:string}>={desk:{x:-4.8,z:1.55,name:'Your desk'},printer:{x:8.6,z:1.05,name:'Print station'},archive:{x:.6,z:-6.35,name:'The archive'},meeting:{x:6.1,z:-1.45,name:'Meeting room'},water:{x:-10.1,z:2.8,name:'Water cooler'},coffee:{x:-8.25,z:5.55,name:'Coffee bar'}};
 export interface FloorDefinition {id:FloorScenario;title:string;body:string;npcId:FloorPerson;source:FloorStation;target:FloorStation;item:string;steps:[string,string,string];puzzle:FloorPuzzle;window:number;upgrade:FloorUpgrade;success:string;miss:string}
@@ -21,7 +21,6 @@ export const FLOOR_UPGRADES=[
 const NAMES:Record<FloorPerson,string>={maya:'Maya',theo:'Theo',jules:'Jules',leon:'Leon'};
 const TIERS=[{tier:1,successes:2,xp:135,title:'Trusted fixer'},{tier:2,successes:5,xp:610,title:'Floor lead'},{tier:3,successes:9,xp:980,title:'A floor worth leading'}];
 const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
-const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 type Point={x:number;z:number};
 export type FloorAction={type:'step';eventId:string;position:Point;department:string}|{type:'repair';eventId:string;quality:number;position:Point;department:string}|{type:'help';eventId:string;npcId:FloorPerson;mode:'carry'|'extend';payment:'budget'|'favor'}|{type:'upgrade';id:FloorUpgrade};
 export class FloorEngine {
@@ -36,7 +35,7 @@ export class FloorEngine {
  private release(e:FloorEvent){if(e.assistant){const c=this.state.officeLife?.colleagues[e.assistant.npcId];if(c)c.workload=clamp(c.workload-12);e.assistant=null;}}
  private finishEvent(e:FloorEvent,resolved:boolean,quality=0):ActionResult {
   const d=this.data,s=this.state,def=this.definition(e);
-  if(d.active?.id!==e.id||d.history.some(h=>h.id===e.id))return fail('Already handled','This incident has already been settled.');
+  if(d.active?.id!==e.id||d.history.some(h=>h.id===e.id))return failAction('Already handled','This incident has already been settled.');
   const before=captureOffice(s);
   this.release(e);d.active=null;d.nextSpawn=Math.min(1021,s.minute+(resolved?65:45));
   d.history.push({id:e.id,day:e.day,scenario:e.scenario,outcome:resolved?'resolved':'missed',attempts:e.attempts,quality});d.history=d.history.slice(-40);
@@ -90,48 +89,48 @@ export class FloorEngine {
   return '';
  }
  act(action:FloorAction):ActionResult {
-  if(!featureKnown(this.state,'equipment'))return fail('Talk with Jules first','No repair deadline is running until Jules introduces the equipment.');
+  if(!featureKnown(this.state,'equipment'))return failAction('Talk with Jules first','No repair deadline is running until Jules introduces the equipment.');
   this.sync();const d=this.data,s=this.state;
-  if(s.phase!=='office')return fail('The floor is closed','Take care of your evening. The next shift brings new opportunities.');
+  if(s.phase!=='office')return failAction('The floor is closed','Take care of your evening. The next shift brings new opportunities.');
   if(action.type==='upgrade'){
-   const upgrade=FLOOR_UPGRADES.find(u=>u.id===action.id);if(!upgrade)return fail('Unknown improvement','Choose one of the three floor improvements.');
-   if(d.upgrades.includes(action.id))return fail('Already installed','This improvement is already helping the floor.');
-   if(this.tier<1)return fail('Earn the team’s confidence','Resolve two incidents or reach 135 career XP to unlock improvements.');
-   if(d.servicePoints<2)return fail('Two service points needed','Each resolved incident earns one service point.');
-   if(s.minute+8>1020)return fail('Install it next shift','An installation needs eight minutes.');
+   const upgrade=FLOOR_UPGRADES.find(u=>u.id===action.id);if(!upgrade)return failAction('Unknown improvement','Choose one of the three floor improvements.');
+   if(d.upgrades.includes(action.id))return failAction('Already installed','This improvement is already helping the floor.');
+   if(this.tier<1)return failAction('Earn the team’s confidence','Resolve two incidents or reach 135 career XP to unlock improvements.');
+   if(d.servicePoints<2)return failAction('Two service points needed','Each resolved incident earns one service point.');
+   if(s.minute+8>1020)return failAction('Install it next shift','An installation needs eight minutes.');
    d.upgrades.push(action.id);d.servicePoints-=2;d.serviceHealth=clamp(d.serviceHealth+8,25,100);
    if(d.active&&this.definition(d.active).upgrade===action.id)d.active.deadline=Math.min(1015,d.active.deadline+30);
    this.note(`upgrade-${action.id}`,upgrade.title,upgrade.description);
    return this.spend({ok:true,title:'An office that learns',message:`${upgrade.description} Two service points spent; service health +8.`},8);
   }
-  const e=d.active;if(!e||e.id!==action.eventId)return fail('This situation has moved on','Check the current incident before acting.');
+  const e=d.active;if(!e||e.id!==action.eventId)return failAction('This situation has moved on','Check the current incident before acting.');
   const def=this.definition(e);
   if(action.type==='help'){
-   if(e.helpUsed)return fail('Help is already arranged','Each incident supports one request for help.');
-   if(!Object.hasOwn(NAMES,action.npcId))return fail('Choose a colleague','Ask someone on your floor.');
-   const reason=this.helperReason(action.npcId);if(reason)return fail(`${NAMES[action.npcId]} cannot help yet`,reason);
-   if(action.mode!=='carry'&&action.mode!=='extend')return fail('Choose a clear request','Ask for a handover or more time.');
-   if(action.mode==='carry'&&e.step===2)return fail('The repair is yours','All materials are in place. Ask for a deadline extension instead.');
-   if(s.minute+12>=e.deadline)return fail('There is not enough time','Your colleague needs twelve minutes to reach the station and help.');
-   if(action.payment==='budget'){if((s.officeLife?.budget??0)<8)return fail('Team budget is short','This request uses $8 of team budget. You can ask for a favor instead.');s.officeLife!.budget-=8;}
+   if(e.helpUsed)return failAction('Help is already arranged','Each incident supports one request for help.');
+   if(!Object.hasOwn(NAMES,action.npcId))return failAction('Choose a colleague','Ask someone on your floor.');
+   const reason=this.helperReason(action.npcId);if(reason)return failAction(`${NAMES[action.npcId]} cannot help yet`,reason);
+   if(action.mode!=='carry'&&action.mode!=='extend')return failAction('Choose a clear request','Ask for a handover or more time.');
+   if(action.mode==='carry'&&e.step===2)return failAction('The repair is yours','All materials are in place. Ask for a deadline extension instead.');
+   if(s.minute+12>=e.deadline)return failAction('There is not enough time','Your colleague needs twelve minutes to reach the station and help.');
+   if(action.payment==='budget'){if((s.officeLife?.budget??0)<8)return failAction('Team budget is short','This request uses $8 of team budget. You can ask for a favor instead.');s.officeLife!.budget-=8;}
    else if(action.payment==='favor'){this.relation(action.npcId,-3,-1);}
-   else return fail('Choose how to arrange it','Use team budget or ask for a favor.');
+   else return failAction('Choose how to arrange it','Use team budget or ask for a favor.');
    e.helpUsed=true;e.assistant={npcId:action.npcId,mode:action.mode,due:s.minute+12,step:e.step,station:this.currentStation(e),payment:action.payment};s.officeLife!.colleagues[action.npcId].workload=clamp(s.officeLife!.colleagues[action.npcId].workload+12);
    this.note(`${e.id}-helper`,`${NAMES[action.npcId]} is on the way`,`${action.mode==='carry'?'They will complete the next collection or delivery step.':'They will coordinate 35 extra minutes.'} Their capacity is reserved until this handover ends.`);
    return {ok:true,title:'You have backup',message:`${NAMES[action.npcId]} will help in twelve game minutes. ${action.payment==='budget'?'$8 of team budget used.':'A favor costs 3 relationship and 1 trust.'}`};
   }
-  if(!this.near(e,action.position,action.department))return fail('Get close to the station',`Walk to ${FLOOR_STATIONS[this.currentStation(e)].name} on the studio floor.`);
-  if(e.assistant?.mode==='carry')return fail('Your colleague is handling that',`${NAMES[e.assistant.npcId]} will finish this step in ${Math.max(0,Math.ceil(e.assistant.due-s.minute))} game minutes. You can work on something else.`);
+  if(!this.near(e,action.position,action.department))return failAction('Get close to the station',`Walk to ${FLOOR_STATIONS[this.currentStation(e)].name} on the studio floor.`);
+  if(e.assistant?.mode==='carry')return failAction('Your colleague is handling that',`${NAMES[e.assistant.npcId]} will finish this step in ${Math.max(0,Math.ceil(e.assistant.due-s.minute))} game minutes. You can work on something else.`);
   if(action.type==='step'){
-   if(e.step===2)return fail('Ready for calibration','Complete the repair puzzle to finish this incident.');
-   if(s.minute+4>=e.deadline)return fail('Too late for a careful handover','The four-minute handover would miss the incident deadline.');
+   if(e.step===2)return failAction('Ready for calibration','Complete the repair puzzle to finish this incident.');
+   if(s.minute+4>=e.deadline)return failAction('Too late for a careful handover','The four-minute handover would miss the incident deadline.');
    e.step=(e.step+1) as 1|2;
    const result=this.sim.applyOfficeImpact({energy:-1},e.step===1?'You have the parts':'Everything is in place',e.step===1?`Carry the ${def.item} to ${FLOOR_STATIONS[def.target].name}.`:'Complete the calibration here. A score of at least 65% restores service.');
    return this.spend(result,4);
   }
-  if(e.step!==2)return fail('Prepare the repair first','Collect the item and deliver it before opening the calibration.');
-  if(!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('Invalid calibration','Try the puzzle again with a complete result.');
-  if(s.minute+7>=e.deadline)return fail('The window is closing','Calibration needs seven minutes before the incident deadline.');
+  if(e.step!==2)return failAction('Prepare the repair first','Collect the item and deliver it before opening the calibration.');
+  if(!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return failAction('Invalid calibration','Try the puzzle again with a complete result.');
+  if(s.minute+7>=e.deadline)return failAction('The window is closing','Calibration needs seven minutes before the incident deadline.');
   e.attempts=Math.min(99,e.attempts+1);
   if(action.quality<.65){d.serviceHealth=clamp(d.serviceHealth-2,25,100);if(s.pressure)s.pressure.fatigue=clamp(s.pressure.fatigue+1);this.note(`${e.id}-attempt-${e.attempts}`,'A calibration that needs another pass','The test did not hold. You can retry at this station; each attempt uses seven minutes and a little energy.');return this.spend(this.sim.applyOfficeImpact({energy:-2,stress:2},'Not stable yet','Reach 65% to restore service. Materials remain in place; retry here. Seven minutes spent.'),7);}
   // Settle first, then advance time: callbacks cannot pay the same incident twice.

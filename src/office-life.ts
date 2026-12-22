@@ -1,13 +1,12 @@
 import {captureOffice, rememberOffice, latestReaction, reactionWhy} from './world-reactions.ts';
 import { floorReservedNpc } from './floor-state.ts';
-import { COWORKERS, type ActionResult, type Simulation } from './simulation.ts';
+import { formatClock } from './format.ts';
+import { COWORKERS, failAction, type ActionResult, type Simulation } from './simulation.ts';
 import { sanitizeOfficeLife, type LifeCase, type OfficeLifeData } from './office-life-state.ts';
 import { CASE_DEFINITIONS, type CaseChoiceDef, type CaseImpact } from './office-cases.ts';
 import type { OfficeAction, OfficeBridge, OfficeChoice, OfficeSnapshot, CoworkerView, OfficeCalendarEvent } from './office-contract';
 
 const clamp=(value:number,min=0,max=100)=>Math.min(max,Math.max(min,value));
-const time=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(Math.floor(minute%60)).padStart(2,'0')}`;
-const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 const PROFILES:Record<string,{personality:string;ambition:string;fit:string[]}>={
   maya:{personality:'Thoughtful perfectionist; protective of quiet time and shared credit.',ambition:'Build a design team that can do beautiful work and go home on time.',fit:['meeting','report']},
   theo:{personality:'Exacting, dryly funny and slow to trust unsupported claims.',ambition:'Own the analytics practice and stop being called at the last minute.',fit:['report','archive']},
@@ -56,8 +55,8 @@ export class OfficeLife implements OfficeBridge {
   private spend(minutes:number):ActionResult|null{return minutes>0?this.sim.tick(minutes):null;}
   private roomFor(minutes:number):ActionResult|null {
     const s=this.sim.state;
-    if(s.phase!=='office')return fail('Off the clock','Your colleagues will be here next shift. You can still read your computer and decorate at home.');
-    if(s.minute+minutes>1020)return fail('Not enough time today',`This takes ${minutes} minutes. There is not enough shift left; pick it up tomorrow.`);
+    if(s.phase!=='office')return failAction('Off the clock','Your colleagues will be here next shift. You can still read your computer and decorate at home.');
+    if(s.minute+minutes>1020)return failAction('Not enough time today',`This takes ${minutes} minutes. There is not enough shift left; pick it up tomorrow.`);
     return null;
   }
   private finish(result:ActionResult,minutes=0):ActionResult {
@@ -111,7 +110,7 @@ export class OfficeLife implements OfficeBridge {
         const eveningIndex=CASE_DEFINITIONS.findIndex(c=>c.id==='dinner-or-deadline');
         if(s.day%5===2&&eveningIndex>=0){const evening=CASE_DEFINITIONS[eveningIndex];d.cases.push({id:`d${s.day}-${evening.id}`,day:s.day,definition:eveningIndex,deadline:evening.deadline,status:'open',choice:'',callbackDone:false,read:false});this.post(`d${s.day}-evening-briefing`,evening.from,evening.summary,'#team');}
         d.cases=d.cases.slice(-30);
-        this.post(`d${s.day}-briefing`,'Morgan',`${def.title}. ${def.summary} Please decide by ${time(deadline)}.`,'#studio');
+        this.post(`d${s.day}-briefing`,'Morgan',`${def.title}. ${def.summary} Please decide by ${formatClock(deadline)}.`,'#studio');
         this.note(`d${s.day}-arrival`,s.day===1?'A workplace with a memory':`Day ${s.day}: people carry yesterday forward`,s.day===1?'Read your inbox, choose how to handle the day’s situation, and watch the response in company chat. Choices affect colleagues, budgets and tomorrow.':`The ${d.policy} team policy is active. Morale ${Math.round(d.morale)}; client confidence ${Math.round(d.confidence)}. Colleagues have fresh schedules and remember previous decisions.`);
       }
       // Bring pre-existing conversations into the same social model.
@@ -225,20 +224,20 @@ export class OfficeLife implements OfficeBridge {
   }
   getSnapshot():OfficeSnapshot {
     const s=this.sim.state,d=this.data,active=d.cases.filter(c=>c.day===s.day),career=this.sim.getCareer().title;
-    const cases=active.map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,title:def.title,summary:def.summary,department:def.department,deadline:time(c.deadline),status:c.status,choices:def.choices.map(x=>this.choice(c,x)),...(c.status==='open'?{}:{consequence:c.status==='missed'?def.missed:selected?.reply??'Your decision was recorded.'})};});
-    const messages=[{id:'welcome',sender:'Morgan · Department manager',subject:'Your desk has a working computer',body:`${s.name}, welcome back. The inbox and company chat refer to the same office decisions: replying once updates both. Your calendar reserves focus time; the task ledger shows the work that actually gets paid. Team leadership opens at 610 XP. Today’s policy is ${d.policy}.`,time:'09:00',read:d.welcomeRead,tag:'Orientation',choices:[],resolved:true},...d.cases.slice(-6).reverse().map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,sender:def.from,subject:def.title,body:def.summary,time:`Day ${c.day} · 09:00`,read:c.read,tag:c.status==='open'?`Reply by ${time(c.deadline)}`:c.status==='missed'?'Deadline missed':'Decision recorded',choices:c.day===s.day?def.choices.map(x=>this.choice(c,x)):[],resolved:c.status!=='open',...(c.status==='open'?{}:{reply:c.status==='missed'?def.missed:selected?.reply??'Decision recorded.'})};})];
+    const cases=active.map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,title:def.title,summary:def.summary,department:def.department,deadline:formatClock(c.deadline),status:c.status,choices:def.choices.map(x=>this.choice(c,x)),...(c.status==='open'?{}:{consequence:c.status==='missed'?def.missed:selected?.reply??'Your decision was recorded.'})};});
+    const messages=[{id:'welcome',sender:'Morgan · Department manager',subject:'Your desk has a working computer',body:`${s.name}, welcome back. The inbox and company chat refer to the same office decisions: replying once updates both. Your calendar reserves focus time; the task ledger shows the work that actually gets paid. Team leadership opens at 610 XP. Today’s policy is ${d.policy}.`,time:'09:00',read:d.welcomeRead,tag:'Orientation',choices:[],resolved:true},...d.cases.slice(-6).reverse().map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,sender:def.from,subject:def.title,body:def.summary,time:`Day ${c.day} · 09:00`,read:c.read,tag:c.status==='open'?`Reply by ${formatClock(c.deadline)}`:c.status==='missed'?'Deadline missed':'Decision recorded',choices:c.day===s.day?def.choices.map(x=>this.choice(c,x)):[],resolved:c.status!=='open',...(c.status==='open'?{}:{reply:c.status==='missed'?def.missed:selected?.reply??'Decision recorded.'})};})];
     for(const r of s.reactions?.entries.filter(e=>e.target.startsWith('client:')).slice(-6)??[])messages.unshift({id:r.id,sender:r.speaker,subject:`Following up: ${r.cause}`,body:r.line+'\n'+reactionWhy(r),time:`Day ${r.day}`,read:r.read,tag:'Client follow-up',choices:[],resolved:true});
     const calendar:OfficeCalendarEvent[]=[
       {id:'morning',title:'Maya + Leon · client planning',start:'10:00',end:'10:55',kind:'Team routine',detail:'Find Maya and Leon in the meeting area during this block.'},
       {id:'lunch',title:'Lunch away from the desk',start:'12:00',end:'12:40',kind:'Personal',detail:'Coworkers move to the lounge and water cooler. Eat and give your energy a chance to recover.'},
-      ...active.map(c=>({id:c.id,title:CASE_DEFINITIONS[c.definition].title,start:time(c.deadline-30),end:time(c.deadline),kind:c.status==='open'?'Decision deadline':c.status,detail:c.status==='open'?'Choose a response in Inbox or Decisions before this deadline.':'The outcome is in your inbox and journal.'})),
+      ...active.map(c=>({id:c.id,title:CASE_DEFINITIONS[c.definition].title,start:formatClock(c.deadline-30),end:formatClock(c.deadline),kind:c.status==='open'?'Decision deadline':c.status,detail:c.status==='open'?'Choose a response in Inbox or Decisions before this deadline.':'The outcome is in your inbox and journal.'})),
       {id:'shift',title:'Office closes',start:'17:00',end:'17:00',kind:'Shift',detail:'Delegated work due by this time is credited before payroll. Open cases close when your shift ends.'},
     ];
-    if(d.eveningMinutes>0)calendar.push({id:'evening-handover',title:'The handover you promised',start:'18:00',end:time(1080+d.eveningMinutes),kind:'Evening commitment',detail:`${d.eveningMinutes} minutes are reserved for work when you get home. This leaves less time for your personal evening.`});
+    if(d.eveningMinutes>0)calendar.push({id:'evening-handover',title:'The handover you promised',start:'18:00',end:formatClock(1080+d.eveningMinutes),kind:'Evening commitment',detail:`${d.eveningMinutes} minutes are reserved for work when you get home. This leaves less time for your personal evening.`});
     if(d.focusScheduled)calendar.push({id:'focus',title:'Protected focus · next two assignments',start:'Now',end:`${d.focusRemaining} uses left`,kind:'Focus',detail:'Your next two self-completed tasks receive an 8% quality multiplier bonus. Company chat knows you are unavailable.'});
-    for(const w of d.delegated)calendar.push({id:`delegate-${w.taskId}`,title:`${COWORKERS.find(n=>n.id===w.npcId)?.name}: ${w.title}`,start:'In progress',end:time(w.due),kind:w.status==='complete'?'Delivered':'Delegated',detail:`Expected ${Math.round(w.quality*100)}% quality. Time passes while you do other work.`});
-    return{day:s.day,time:time(s.minute),phase:s.phase,playerName:s.name,career,coworkers:this.colleagues(),messages,chats:d.chats.map(c=>({...c,stamp:`D${c.day} · ${time(c.minute)}`})),cases,calendar,
-      management:{unlocked:s.xp>=610||s.politics?.director==='player',level:career,policy:d.policy,morale:Math.round(d.morale),clientConfidence:Math.round(d.confidence),budget:Math.round(d.budget),culture:d.morale>=75?'People have each other’s backs':d.morale<40?'Trust needs rebuilding':d.policy==='growth'?'Ambitious, with a full calendar':d.policy==='craft'?'Careful work, realistic reviews':'Steady work and protected evenings',delegated:d.delegated.map(w=>({taskId:w.taskId,title:w.title,npcId:w.npcId,npcName:COWORKERS.find(n=>n.id===w.npcId)!.name,due:time(w.due),status:w.status,quality:w.quality})),negotiated:d.negotiated,briefing:s.politics?.director==='player'?'You won the director selection. Delegate up to five assignments per day, one active task per colleague. Director funding adds $40 to your daily team budget. Your platform sets the direction; your team still needs support.':s.xp>=980?'Lead the department: delegate up to four assignments per day, with one active task per colleague. Department funding adds $25 to your daily team budget. Set the policy, negotiate scope and protect team morale.':s.xp>=610?'Delegate up to two assignments per day. Match skills, trust and workload; results arrive in game time. Team budget funds help and deadline changes.':'Team leadership opens at 610 XP. Until then, earn trust, use focus blocks, and see how your decisions affect team morale and client confidence.'},
+    for(const w of d.delegated)calendar.push({id:`delegate-${w.taskId}`,title:`${COWORKERS.find(n=>n.id===w.npcId)?.name}: ${w.title}`,start:'In progress',end:formatClock(w.due),kind:w.status==='complete'?'Delivered':'Delegated',detail:`Expected ${Math.round(w.quality*100)}% quality. Time passes while you do other work.`});
+    return{day:s.day,time:formatClock(s.minute),phase:s.phase,playerName:s.name,career,coworkers:this.colleagues(),messages,chats:d.chats.map(c=>({...c,stamp:`D${c.day} · ${formatClock(c.minute)}`})),cases,calendar,
+      management:{unlocked:s.xp>=610||s.politics?.director==='player',level:career,policy:d.policy,morale:Math.round(d.morale),clientConfidence:Math.round(d.confidence),budget:Math.round(d.budget),culture:d.morale>=75?'People have each other’s backs':d.morale<40?'Trust needs rebuilding':d.policy==='growth'?'Ambitious, with a full calendar':d.policy==='craft'?'Careful work, realistic reviews':'Steady work and protected evenings',delegated:d.delegated.map(w=>({taskId:w.taskId,title:w.title,npcId:w.npcId,npcName:COWORKERS.find(n=>n.id===w.npcId)!.name,due:formatClock(w.due),status:w.status,quality:w.quality})),negotiated:d.negotiated,briefing:s.politics?.director==='player'?'You won the director selection. Delegate up to five assignments per day, one active task per colleague. Director funding adds $40 to your daily team budget. Your platform sets the direction; your team still needs support.':s.xp>=980?'Lead the department: delegate up to four assignments per day, with one active task per colleague. Department funding adds $25 to your daily team budget. Set the policy, negotiate scope and protect team morale.':s.xp>=610?'Delegate up to two assignments per day. Match skills, trust and workload; results arrive in game time. Team budget funds help and deadline changes.':'Team leadership opens at 610 XP. Until then, earn trust, use focus blocks, and see how your decisions affect team morale and client confidence.'},
       tasks:s.tasks.map(t=>({id:t.id,title:t.title,action:t.action,done:t.done,delegated:d.delegated.some(w=>w.taskId===t.id&&w.status==='working')})),journal:[...d.journal.map(n=>({...n})),...(s.reactions?.entries.map(r=>({id:r.id,day:r.day,title:`${r.speaker}: ${r.cause}`,body:r.line+' '+reactionWhy(r)}))??[])],room:{...d.room},department:d.department,focusScheduled:d.focusScheduled};
   }
 
@@ -247,17 +246,17 @@ export class OfficeLife implements OfficeBridge {
     if(action.type==='read'){
       const receipt=s.reactions?.entries.find(r=>r.id===action.id&&r.target.startsWith('client:'));if(receipt){receipt.read=true;return {ok:true,title:'Follow-up read',message:'The client’s response stays in your correspondence.'};}
       if(action.id==='welcome'){d.welcomeRead=true;return{ok:true,title:'Message read',message:'The office guide is ready whenever you need it.'};}
-      const c=d.cases.find(c=>c.id===action.id);if(!c)return fail('Message unavailable','That message is no longer in the inbox.');c.read=true;return{ok:true,title:'Message read',message:'Choose a reply to make a decision.'};
+      const c=d.cases.find(c=>c.id===action.id);if(!c)return failAction('Message unavailable','That message is no longer in the inbox.');c.read=true;return{ok:true,title:'Message read',message:'Choose a reply to make a decision.'};
     }
     if(action.type==='decorate'){
-      if(action.layout&&!['classic','window','social'].includes(action.layout)||action.palette&&!['sage','clay','ink'].includes(action.palette)||action.desk&&!['minimal','creative','focused'].includes(action.desk))return fail('Choose a preset','Use one of the available room and desk presets.');
+      if(action.layout&&!['classic','window','social'].includes(action.layout)||action.palette&&!['sage','clay','ink'].includes(action.palette)||action.desk&&!['minimal','creative','focused'].includes(action.desk))return failAction('Choose a preset','Use one of the available room and desk presets.');
       if(action.layout)d.room.layout=action.layout;if(action.palette)d.room.palette=action.palette;if(action.desk)d.room.desk=action.desk;
       return{ok:true,title:'A place that feels like yours',message:`${d.room.layout} apartment layout, ${d.room.palette} palette and ${d.room.desk} desk. Your choices are saved and visible in the world.`};
     }
     if(action.type==='case'||action.type==='reply'){
-      const c=d.cases.find(c=>c.id===action.id);if(!c)return fail('Case unavailable','Choose one of today’s decisions.');
-      const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===action.choice);if(!selected)return fail('Choose a response','That response is not part of this case.');
-      const view=this.choice(c,selected);if(view.disabled)return fail('That option is unavailable',view.reason!);
+      const c=d.cases.find(c=>c.id===action.id);if(!c)return failAction('Case unavailable','Choose one of today’s decisions.');
+      const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===action.choice);if(!selected)return failAction('Choose a response','That response is not part of this case.');
+      const view=this.choice(c,selected);if(view.disabled)return failAction('That option is unavailable',view.reason!);
       c.status='resolved';c.choice=selected.id;c.read=true;
       const result=this.change(selected.impact,`${def.title} — ${selected.label}`,selected.reply);
       this.note(`${c.id}-resolved`,def.title,selected.reply,selected.impact.relation?.npc??this.senderId(def.from));
@@ -266,58 +265,58 @@ export class OfficeLife implements OfficeBridge {
       return this.finish(result,selected.impact.minutes);
     }
     if(action.type==='department'){
-      if(!['studio','operations','terrace'].includes(action.department))return fail('Unknown department','Choose Studio, Operations or Terrace.');
-      if(d.department===action.department)return fail('You are already here',`You are in ${action.department}.`);
+      if(!['studio','operations','terrace'].includes(action.department))return failAction('Unknown department','Choose Studio, Operations or Terrace.');
+      if(d.department===action.department)return failAction('You are already here',`You are in ${action.department}.`);
       const minutes=action.department==='terrace'?6:8,blocked=this.roomFor(minutes);if(blocked)return blocked;
       d.department=action.department;
       return this.finish({ok:true,title:`Arrived at ${action.department}`,message:action.department==='operations'?'Deliveries, filing and the less glamorous parts of keeping promises happen here. Some decisions can now be investigated.':action.department==='terrace'?'A quieter place to sit down, take a breath and see beyond your inbox.':'Back on the studio floor. Your desk, colleagues and workstations are ready.'},minutes);
     }
     if(action.type==='focus'){
-      const blocked=this.roomFor(5);if(blocked)return blocked;if(d.focusScheduled)return fail('Focus is already reserved','You can protect one focus block per shift. The bonus applies to your next two self-completed assignments.');
+      const blocked=this.roomFor(5);if(blocked)return blocked;if(d.focusScheduled)return failAction('Focus is already reserved','You can protect one focus block per shift. The bonus applies to your next two self-completed assignments.');
       d.focusScheduled=true;d.focusRemaining=2;this.post(`d${s.day}-focus`,s.name,'I’m protecting a focus block for my next two assignments. Please leave non-urgent requests here.','#studio');
       return this.finish(this.change({minutes:0,stress:-3},'Focus time protected','Five minutes to plan. Your next two self-completed tasks gain an 8% quality multiplier bonus.'),5);
     }
     if(action.type==='chat')return this.chat(action.npcId,action.topic);
     if(action.type==='delegate')return this.delegate(action.taskId,action.npcId);
     if(action.type==='policy'){
-      if(s.xp<610&&s.politics?.director!=='player')return fail('Team lead responsibility','Reach Team lead at 610 XP to set the team policy.');
-      if(!['balanced','craft','growth'].includes(action.policy))return fail('Choose a policy','Choose Balanced, Craft or Growth.');
-      if(action.policy===d.policy)return fail('This policy is active','The current policy is already shaping the team’s work.');
+      if(s.xp<610&&s.politics?.director!=='player')return failAction('Team lead responsibility','Reach Team lead at 610 XP to set the team policy.');
+      if(!['balanced','craft','growth'].includes(action.policy))return failAction('Choose a policy','Choose Balanced, Craft or Growth.');
+      if(action.policy===d.policy)return failAction('This policy is active','The current policy is already shaping the team’s work.');
       const blocked=this.roomFor(10);if(blocked)return blocked;
       d.policy=action.policy;const detail={balanced:'Work adds 2 less stress. Daily morale recovers and workloads ease.',craft:'Self-completed assignments take 10% longer and gain a 4% quality multiplier bonus.',growth:'Completed tasks build $5 team budget instead of $2; daily budget grows faster, but work uses more energy and adds stress.'}[action.policy];
       this.post(`d${s.day}-policy-${action.policy}-${Math.floor(s.minute)}`,'Morgan',`The team is adopting ${action.policy}. ${detail}`,'#team');
       return this.finish({ok:true,title:`${action.policy[0].toUpperCase()+action.policy.slice(1)} policy adopted`,message:detail},10);
     }
     if(action.type==='negotiate'){
-      if(s.xp<610&&s.politics?.director!=='player')return fail('Team lead responsibility','Reach Team lead at 610 XP to negotiate on behalf of the department.');
-      const blocked=this.roomFor(10);if(blocked)return blocked;if(d.negotiated)return fail('Already negotiated today','The client agreed to one revised deadline for this shift.');
-      const current=d.cases.find(c=>c.day===s.day&&c.status==='open');if(!current)return fail('No open deadline','Resolve an open case before it expires; closed decisions cannot be reopened.');
-      if(d.confidence<35)return fail('Rebuild client confidence','The client needs confidence of at least 35 before accepting another promise.');
-      if(d.budget<20)return fail('The team needs $20','A revised handover uses $20 from the department budget.');
+      if(s.xp<610&&s.politics?.director!=='player')return failAction('Team lead responsibility','Reach Team lead at 610 XP to negotiate on behalf of the department.');
+      const blocked=this.roomFor(10);if(blocked)return blocked;if(d.negotiated)return failAction('Already negotiated today','The client agreed to one revised deadline for this shift.');
+      const current=d.cases.find(c=>c.day===s.day&&c.status==='open');if(!current)return failAction('No open deadline','Resolve an open case before it expires; closed decisions cannot be reopened.');
+      if(d.confidence<35)return failAction('Rebuild client confidence','The client needs confidence of at least 35 before accepting another promise.');
+      if(d.budget<20)return failAction('The team needs $20','A revised handover uses $20 from the department budget.');
       d.negotiated=true;d.budget-=20;current.deadline=Math.min(1015,current.deadline+75);
-      this.post(`d${s.day}-negotiated`,'Leon',`The client agreed: “${CASE_DEFINITIONS[current.definition].title}” is now due at ${time(current.deadline)}. We used $20 of coordination budget.`,'#decisions');
-      return this.finish({ok:true,title:'A realistic deadline',message:`Today’s open case now closes at ${time(current.deadline)}. $20 team budget used; 10 minutes spent agreeing on scope.`},10);
+      this.post(`d${s.day}-negotiated`,'Leon',`The client agreed: “${CASE_DEFINITIONS[current.definition].title}” is now due at ${formatClock(current.deadline)}. We used $20 of coordination budget.`,'#decisions');
+      return this.finish({ok:true,title:'A realistic deadline',message:`Today’s open case now closes at ${formatClock(current.deadline)}. $20 team budget used; 10 minutes spent agreeing on scope.`},10);
     }
     if(action.type==='physical'){
       if(action.activity==='coffee')return this.finish(this.sim.act('coffee'));
       if(action.activity==='rest')return this.finish(this.sim.act('relax'));
-      if(action.activity!=='carry')return fail('Unknown activity','Choose a marked physical activity.');
-      if(d.packetDelivered)return fail('Delivery complete','Operations already has the packet. One delivery is needed per shift.');
-      if(!d.carryingPacket){const blocked=this.roomFor(5);if(blocked)return blocked;if(d.department!=='studio')return fail('Collect it in the studio','Pick up today’s paper packet from the studio before taking it to Operations.');d.carryingPacket=true;return this.finish({ok:true,title:'Packet collected',message:'You are carrying the packet. Visit Operations, then choose Carry / Deliver again to finish the handover.'},5);}
-      if(d.department!=='operations')return fail('Operations is expecting it','Visit Operations with the packet, then deliver it.');
+      if(action.activity!=='carry')return failAction('Unknown activity','Choose a marked physical activity.');
+      if(d.packetDelivered)return failAction('Delivery complete','Operations already has the packet. One delivery is needed per shift.');
+      if(!d.carryingPacket){const blocked=this.roomFor(5);if(blocked)return blocked;if(d.department!=='studio')return failAction('Collect it in the studio','Pick up today’s paper packet from the studio before taking it to Operations.');d.carryingPacket=true;return this.finish({ok:true,title:'Packet collected',message:'You are carrying the packet. Visit Operations, then choose Carry / Deliver again to finish the handover.'},5);}
+      if(d.department!=='operations')return failAction('Operations is expecting it','Visit Operations with the packet, then deliver it.');
       const blocked=this.roomFor(8);if(blocked)return blocked;d.packetDelivered=true;d.carryingPacket=false;
       this.post(`d${s.day}-packet`,'Jules','The paper packet is here. Thank you for closing the loop instead of just saying “sent”.','#operations');
       return this.finish(this.change({minutes:0,confidence:1,budget:8,relation:{npc:'jules',amount:3,trust:2},energy:-2},'Handover delivered','Jules has the packet. +3 relationship, +2 trust, +$8 team budget. Physical evidence is now available for any delivery case.'),8);
     }
-    return fail('Action unavailable','Choose an available computer or office action.');
+    return failAction('Action unavailable','Choose an available computer or office action.');
   }
   private chat(npcId:string,topic:'help'|'credit'|'coffee'|'boundary'):ActionResult {
     const s=this.sim.state,d=this.data,npc=COWORKERS.find(n=>n.id===npcId);
-    if(!npc)return fail('Choose a colleague','Maya, Theo, Jules and Leon are available during office hours.');
-    if(!['help','credit','coffee','boundary'].includes(topic))return fail('Choose a topic','Select one of the conversation options.');
-    if(d.chatsToday.includes(npcId))return fail('Give the conversation room','You have already had a personal check-in with this colleague today. Their usual daily conversation is still available.');
+    if(!npc)return failAction('Choose a colleague','Maya, Theo, Jules and Leon are available during office hours.');
+    if(!['help','credit','coffee','boundary'].includes(topic))return failAction('Choose a topic','Select one of the conversation options.');
+    if(d.chatsToday.includes(npcId))return failAction('Give the conversation room','You have already had a personal check-in with this colleague today. Their usual daily conversation is still available.');
     const minutes=topic==='help'?18:topic==='coffee'?12:10,blocked=this.roomFor(minutes);if(blocked)return blocked;
-    if(topic==='coffee'&&s.money<3)return fail('Coffee for two needs $3','Choose a different way to connect today.');
+    if(topic==='coffee'&&s.money<3)return failAction('Coffee for two needs $3','Choose a different way to connect today.');
     d.chatsToday.push(npcId);const c=d.colleagues[npcId];
     const impact:CaseImpact={minutes:0,relation:{npc:npcId,amount:topic==='help'?7:topic==='credit'?6:4,trust:topic==='help'?8:topic==='boundary'?5:4,rivalry:topic==='credit'?-8:-2},energy:topic==='help'?-4:topic==='coffee'?8:-1,stress:topic==='boundary'?-5:-2,morale:topic==='credit'?3:1,money:topic==='coffee'?-3:0};
     c.workload=clamp(c.workload-(topic==='help'?16:topic==='boundary'?8:0));
@@ -332,21 +331,21 @@ export class OfficeLife implements OfficeBridge {
     return this.finish(this.change(impact,`${{help:'Practical help',credit:'Shared credit',coffee:'Coffee together',boundary:'An honest boundary'}[topic]} — ${npc.name}`,reply),minutes);
   }
   private delegate(taskId:string,npcId:string):ActionResult {
-    const s=this.sim.state,d=this.data;if(s.xp<610&&s.politics?.director!=='player')return fail('Become a Team lead','Delegation opens at 610 XP. You can build trust with future teammates now.');
+    const s=this.sim.state,d=this.data;if(s.xp<610&&s.politics?.director!=='player')return failAction('Become a Team lead','Delegation opens at 610 XP. You can build trust with future teammates now.');
     const task=s.tasks.find(t=>t.id===taskId),npc=COWORKERS.find(n=>n.id===npcId);
-    if(!task||!npc)return fail('Choose work and a colleague','Select an assignment and one of your four colleagues.');
-    if(task.done||d.delegated.some(w=>w.taskId===taskId))return fail('This work is already assigned','A task can only be delegated or paid once.');
+    if(!task||!npc)return failAction('Choose work and a colleague','Select an assignment and one of your four colleagues.');
+    if(task.done||d.delegated.some(w=>w.taskId===taskId))return failAction('This work is already assigned','A task can only be delegated or paid once.');
     const capacity=s.politics?.director==='player'?5:s.xp>=980?4:2;
-    if(d.delegated.length>=capacity)return fail('Keep responsibility distributed',`You can delegate ${capacity} assignments per shift. Complete or review the rest yourself.`);
-    if(floorReservedNpc(s.floor,npcId))return fail(`${npc.name} is helping on the floor`,'Their capacity is reserved until the live incident handover.');
-    if(s.pressure?.jobs.some(w=>w.npcId===npcId&&w.status==='working'))return fail(`${npc.name} is on a client project`,'Their capacity is reserved until the project handover. Check Projects before assigning more work.');
-    const c=d.colleagues[npcId];if(c.workload>82||d.delegated.some(w=>w.npcId===npcId&&w.status==='working'))return fail(`${npc.name} is at capacity`,'Choose another colleague or help reduce their workload first.');
-    if(c.trust<20||c.rivalry>75)return fail('Repair trust first',`${npc.name} needs trust of 20 or more and rivalry below 76 to accept your handover.`);
+    if(d.delegated.length>=capacity)return failAction('Keep responsibility distributed',`You can delegate ${capacity} assignments per shift. Complete or review the rest yourself.`);
+    if(floorReservedNpc(s.floor,npcId))return failAction(`${npc.name} is helping on the floor`,'Their capacity is reserved until the live incident handover.');
+    if(s.pressure?.jobs.some(w=>w.npcId===npcId&&w.status==='working'))return failAction(`${npc.name} is on a client project`,'Their capacity is reserved until the project handover. Check Projects before assigning more work.');
+    const c=d.colleagues[npcId];if(c.workload>82||d.delegated.some(w=>w.npcId===npcId&&w.status==='working'))return failAction(`${npc.name} is at capacity`,'Choose another colleague or help reduce their workload first.');
+    if(c.trust<20||c.rivalry>75)return failAction('Repair trust first',`${npc.name} needs trust of 20 or more and rivalry below 76 to accept your handover.`);
     const duration=Math.ceil(this.sim.getActionCost(task.action)*(PROFILES[npcId].fit.includes(task.action)?1.1:1.65)+12+c.workload*.2),blocked=this.roomFor(duration+6);if(blocked)return blocked;
-    if(d.budget<12)return fail('Delegation needs $12 of team budget','Coordinate a delivery or finish more work to replenish the department budget.');
+    if(d.budget<12)return failAction('Delegation needs $12 of team budget','Coordinate a delivery or finish more work to replenish the department budget.');
     const quality=clamp(.57+(PROFILES[npcId].fit.includes(task.action)?.19:0)+c.trust*.0015-c.workload*.0015-c.rivalry*.001+(d.morale-50)*.001+(d.policy==='craft'?.05:0),.35,.98);
     const due=s.minute+6+duration;d.delegated.push({taskId,day:s.day,title:task.title,npcId,due,status:'working',quality:Math.round(quality*100)/100});d.budget-=12;c.workload=clamp(c.workload+22);
-    this.post(`${task.id}-assigned`,npc.name,`I’ve got “${task.title}”. I’ll hand it over by ${time(due)}. ${PROFILES[npcId].fit.includes(task.action)?'This matches my strengths.':'I can cover it, but it is outside my usual specialty.'}`,'#studio');
-    return this.finish({ok:true,title:`Delegated to ${npc.name}`,message:`Due ${time(due)}, estimated ${Math.round(quality*100)}% quality. $12 team budget used; your six-minute handover is complete. Work on something else while they handle it. You earn the task bonus and 45% of its normal XP when it arrives.`},6);
+    this.post(`${task.id}-assigned`,npc.name,`I’ve got “${task.title}”. I’ll hand it over by ${formatClock(due)}. ${PROFILES[npcId].fit.includes(task.action)?'This matches my strengths.':'I can cover it, but it is outside my usual specialty.'}`,'#studio');
+    return this.finish({ok:true,title:`Delegated to ${npc.name}`,message:`Due ${formatClock(due)}, estimated ${Math.round(quality*100)}% quality. $12 team budget used; your six-minute handover is complete. Work on something else while they handle it. You earn the task bonus and 45% of its normal XP when it arrives.`},6);
   }
 }

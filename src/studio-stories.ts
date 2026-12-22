@@ -1,5 +1,6 @@
 import type { StudioData, StudioProject, StudioResult, StudioSkill, StudioWorker } from './studio-contract.ts';
 import type { StudioStories, StudioStory, StudioStoryChoice, StudioStoryView, StudioStoryPlace } from './studio-stories-contract.ts';
+import { formatCurrency } from './format.ts';
 import { recordCareerTraining } from './studio-careers.ts';
 
 type Emit=(title:string,text:string,tone?:'good'|'bad'|'info')=>void;
@@ -11,7 +12,6 @@ const number=(x:unknown,d:number,a=0,b=1e8)=>typeof x==='number'&&Number.isFinit
 const integer=(x:unknown,d:number,a=0,b=1e8)=>Math.floor(number(x,d,a,b));
 const object=(x:unknown):Record<string,any>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,any>:{};
 const text=(x:unknown,d='',max=400)=>typeof x==='string'?x.slice(0,max):d;
-const money=(n:number)=>`$${Math.round(n).toLocaleString('en-US')}`;
 const nextMorning=(s:StudioData)=>s.day*DAY+15;
 const data=(s:StudioData)=>s.stories??(s.stories={version:1,arcs:[],moments:[],lastStartedDay:0,culture:{care:0,craft:0,voice:0}});
 const person=(s:StudioData,id:string)=>s.workers.find(w=>w.id===id);
@@ -132,7 +132,7 @@ export function tickStudioStories(s:StudioData,emit:Emit):void {
 
 function sessionReason(s:StudioData,a:StudioStory,duration:number,cost=0):string|undefined {
  const ids=actualPeople(s,a);if(ids.length!==(a.partnerId?2:1))return 'A participant no longer works here.';
- if(s.cash<cost)return `Needs ${money(cost)} in available cash.`;
+ if(s.cash<cost)return `Needs ${formatCurrency(cost)} in available cash.`;
  if(s.minute+duration>DAY)return `Needs ${duration} office minutes before closing.`;
  if(ids.some(id=>s.life.sessions.some(x=>x.workerIds.includes(id))||data(s).moments.some(m=>m.storyId!==a.id&&m.ends>clock(s)&&m.workerIds.includes(id))||data(s).arcs.some(x=>x.id!==a.id&&x.step===1&&x.status==='waiting'&&x.nextAt>clock(s)&&(x.kind==='mentorship'&&has(x,'protect-time')&&!has(x,'lesson-complete')&&[x.workerId,x.partnerId].includes(id)||x.kind==='client'&&has(x,'audit-running')&&!has(x,'audit-complete')&&x.workerId===id))))return 'A participant must finish their scheduled session first.';
  return undefined;
@@ -152,7 +152,7 @@ function choices(s:StudioData,a:StudioStory):StudioStoryChoice[]{
   if(a.step===1)return [{id:'confirm-stay',label:'Put the agreement in writing',detail:'Confirm the terms already paid or promised. Their morale +3; a written agreement cannot be replayed.'},{id:'leave',label:'Arrange a respectful departure instead',detail:'They leave next morning for four office days. Any raise already agreed remains in their history; no payment is refunded.'}];
   const increase=w?Math.ceil(w.salary*.18):0;
   const voiceEnough=d.culture.voice>=2&&d.culture.care>=0&&has(a,'visible-author');
-  return [{id:'counteroffer',label:'Match the offer',detail:`${money(180)} retention payment now; permanent salary +${money(increase)}/day. Their morale +8; care +1.`,disabledReason:!w?'They no longer work here.':s.cash<180?'Needs $180 in available cash.':undefined},
+  return [{id:'counteroffer',label:'Match the offer',detail:`${formatCurrency(180)} retention payment now; permanent salary +${formatCurrency(increase)}/day. Their morale +8; care +1.`,disabledReason:!w?'They no longer work here.':s.cash<180?'Needs $180 in available cash.':undefined},
    {id:'coauthor',label:'Offer an authored practice, not a bidding war',detail:voiceEnough?'Your record of credit makes this credible. Permanent salary +$8/day; morale +6, voice +1.':'Requires this person’s public authorship, culture voice ≥2 and care ≥0; permanent salary +$8/day.',disabledReason:!w?'They no longer work here.':!voiceEnough?'This person needs a record of public authorship here, with voice ≥2 and care ≥0.':undefined},
    {id:'leave',label:'Support the next chapter',detail:`They stay until tomorrow morning, then take a four-day engagement at ${a.rival}. No bonus, no severance, no surprise firing.`}];
  }
