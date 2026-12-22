@@ -17,7 +17,7 @@ const AMBITIONS:Record<string,Ambition>={
   sora:{skill:'analysis',title:'Evidence that matters',description:'Contribute 120 analysis work and give careful research a place in important decisions.',kind:'rest',request:'Time to clear my head',body:'Sora asks for protected rest during the workday so careful research can stay careful.'},
   eli:{skill:'people',title:'Bring the team together',description:'Contribute 120 people work and turn good intentions into a team that can deliver.',kind:'ownership',request:'Give me a piece to own',body:'Eli wants meaningful people work and a chance to take responsibility for the team’s delivery.'},
 };
-const known=(workerId:string)=>Object.prototype.hasOwnProperty.call(AMBITIONS,workerId);
+const known=(workerId:string)=>Object.hasOwn(AMBITIONS,workerId);
 const bounded=(value:unknown,fallback=0,min=0,max=LIMIT)=>typeof value==='number'&&Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback;
 const day=(value:unknown,fallback:number,max:number)=>Math.floor(bounded(value,fallback,0,max));
 const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -74,11 +74,9 @@ export function restoreCareers(state:StudioData,raw:unknown):StudioCareer[] {
 /** Pass emit on hire to settle any request whose deadline passed during a departure. */
 export function syncCareers(state:StudioData,emit?:StudioCareerEmitter):void {
   if(!Array.isArray(state.careers))state.careers=[];
-  const byWorker=new Map<string,StudioCareer>();
-  for(const c of state.careers)byWorker.set(c.workerId,c);
-  for(const worker of state.workers)if(known(worker.id)&&!byWorker.has(worker.id)){const c=newCareer(worker.id,state.day);state.careers.push(c);byWorker.set(worker.id,c);}
+  for(const worker of state.workers)if(known(worker.id)&&!state.careers.some(c=>c.workerId===worker.id))state.careers.push(newCareer(worker.id,state.day));
   if(emit)for(const worker of state.workers) {
-    const career=byWorker.get(worker.id),request=career?.request;
+    const career=state.careers.find(c=>c.workerId===worker.id),request=career?.request;
     if(career&&request&&ACTIVE.has(request.status)&&state.day>request.dueDay)closeMissedRequest(worker,career,emit);
   }
 }
@@ -111,11 +109,9 @@ function closeMissedRequest(worker:StudioWorker,career:StudioCareer,emit:StudioC
   emit(promised?`A promise broken to ${worker.name}`:`${worker.name} never got an answer`,promised?`The promised ${commitment(career,request.kind)} did not happen by day ${request.dueDay}. Morale −14.`:`The request reached its deadline without a reply. Morale −8.`,'bad');
 }
 
-export function recordCareerWork(state:StudioData,worker:StudioWorker,skill:StudioSkill,amount:number,emit:StudioCareerEmitter,careers?:Map<string,StudioCareer>):void {
-  if(!SKILLS.includes(skill)||!Number.isFinite(amount)||amount<=0)return;
-  let career:StudioCareer|undefined;
-  if(careers){career=careers.get(worker.id);}else{if(!state.workers.some(w=>w.id===worker.id))return;syncCareers(state);career=state.careers.find(c=>c.workerId===worker.id);}
-  if(!career)return;
+export function recordCareerWork(state:StudioData,worker:StudioWorker,skill:StudioSkill,amount:number,emit:StudioCareerEmitter):void {
+  if(!SKILLS.includes(skill)||!Number.isFinite(amount)||amount<=0||!state.workers.some(w=>w.id===worker.id))return;
+  syncCareers(state);const career=state.careers.find(c=>c.workerId===worker.id);if(!career)return;
   career.work[skill]=Math.min(LIMIT,career.work[skill]+Math.min(LIMIT,amount));
   if(!career.completedDay&&career.work[career.skill]>=career.target-1e-7) {
     career.completedDay=state.day;clampMorale(worker,8);worker.skills[career.skill]=Math.min(10,worker.skills[career.skill]+.25);
@@ -124,11 +120,9 @@ export function recordCareerWork(state:StudioData,worker:StudioWorker,skill:Stud
   keepPromise(state,worker,career,emit);
 }
 
-export function recordCareerRest(state:StudioData,worker:StudioWorker,minutes:number,emit:StudioCareerEmitter,careers?:Map<string,StudioCareer>):void {
-  if(!worker.onBreak||!Number.isFinite(minutes)||minutes<=0)return;
-  let career:StudioCareer|undefined;
-  if(careers){career=careers.get(worker.id);}else{if(!state.workers.some(w=>w.id===worker.id))return;syncCareers(state);career=state.careers.find(c=>c.workerId===worker.id);}
-  if(!career)return;
+export function recordCareerRest(state:StudioData,worker:StudioWorker,minutes:number,emit:StudioCareerEmitter):void {
+  if(!worker.onBreak||!Number.isFinite(minutes)||minutes<=0||!state.workers.some(w=>w.id===worker.id))return;
+  syncCareers(state);const career=state.careers.find(c=>c.workerId===worker.id);if(!career)return;
   career.rest=Math.min(LIMIT,career.rest+Math.min(480,minutes));keepPromise(state,worker,career,emit);
 }
 

@@ -225,7 +225,7 @@ export class StudioSound {
   private createContext(): void {
     if (this.context) return;
     if (typeof window === 'undefined') return;
-    const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtor = window.AudioContext;
     if (!AudioCtor) return;
     const context = new AudioCtor();
     this.context = context;

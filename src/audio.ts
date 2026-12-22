@@ -20,7 +20,7 @@ export class OfficeAudio {
   start() {
     if (!this.ctx) {
       if (typeof window === 'undefined') return;
-      const AudioCtor = window.AudioContext || (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+      const AudioCtor = window.AudioContext;
       if (!AudioCtor) return;
       this.ctx = new AudioCtor();
       this.master = this.ctx.createGain();
@@ -89,6 +89,5 @@ export class OfficeAudio {
   click() { this.note(420, .08, .12, 'sine', 0, 'sfx'); }
   success() { [523.25, 659.25, 783.99].forEach((f, i) => this.note(f, .45, .14, 'sine', i * .09, 'sfx')); }
   warn() { this.note(220, .3, .15, 'triangle', 0, 'sfx'); this.note(185, .3, .1, 'sine', .15, 'sfx'); }
-  stepSound() { this.note(95 + Math.random() * 25, .035, .04, 'triangle', 0, 'sfx'); }
   dispose() { if (this.timer) clearInterval(this.timer); void this.ctx?.close(); }
 }
