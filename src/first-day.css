@@ -1,29 +1,124 @@
 /* A quiet first Monday: the room stays playable, the wider simulation waits. */
-.first-day .work-shortcuts,.first-day .game-dock,.first-day .needs-tray,
-.first-day .objective,.first-day .career-chip,.first-day .money-chip,
-.first-day .interaction-wrap,.first-day #speed-button,.first-day .day-progress,
-.first-day #floor-marker,.first-day #floor-speech,.first-day #photo-button,
-.first-day #pause-difficulty,.first-day #pause-help{display:none!important}
-#first-day-card{position:absolute;left:27px;bottom:38px;width:340px;max-width:calc(100vw - 32px);padding:23px;background:var(--cream);border:1px solid #fff9;border-top:3px solid var(--orange);border-radius:10px;box-shadow:0 8px 36px #18372a24}
-#first-day-progress{font-size:10px;letter-spacing:.12em}
-#first-day-title{font:34px/1.05 var(--display);font-weight:400;margin:12px 0}
-#first-day-detail{font-size:14px;line-height:1.65;color:var(--ink-light);margin-bottom:18px}
-#first-day-action{font-size:14px;min-height:48px;text-align:center}
-#first-day-clock{display:block;font-size:12px;line-height:1.5;margin-top:14px;color:var(--ink-light)}
-#first-day-skip{margin-top:8px;min-height:44px;font-size:12px;text-align:left}
-.first-day .touch-joystick{bottom:45px;left:auto;right:85px}
-@media(max-width:700px){
-  #first-day-card{left:16px;bottom:max(22px,env(safe-area-inset-bottom));width:calc(100vw - 32px);padding:18px}
-  #first-day-title{font-size:29px;margin:8px 0}
-  #first-day-detail{font-size:13px;margin-bottom:12px;line-height:1.55}
-  #first-day-clock{font-size:11px;margin-top:10px}
-  #first-day-skip{margin-top:2px}
-  .first-day .touch-joystick{right:20px;left:auto;bottom:350px}
-  .first-day .camera-tools{top:140px;bottom:auto;right:12px}
+.first-day .work-shortcuts,
+.first-day .game-dock,
+.first-day .needs-tray,
+.first-day .objective,
+.first-day .career-chip,
+.first-day .money-chip,
+.first-day .interaction-wrap,
+.first-day #speed-button,
+.first-day .day-progress,
+.first-day #floor-marker,
+.first-day #floor-speech,
+.first-day #photo-button,
+.first-day #pause-difficulty,
+.first-day #pause-help {
+  display: none !important;
 }
-@media(max-height:550px){
-  #first-day-card{left:16px;bottom:16px;width:300px;padding:14px;max-height:calc(100dvh - 145px);overflow-y:auto}
-  #first-day-title{font-size:25px;margin:6px 0}
-  #first-day-detail{font-size:12px;margin-bottom:10px}
-  .first-day .touch-joystick{bottom:30px;right:85px}
+#first-day-card {
+  position: absolute;
+  left: 27px;
+  bottom: 38px;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 23px;
+  background: var(--cream);
+  border: 1px solid #fff9;
+  border-top: 3px solid var(--orange);
+  border-radius: 10px;
+  box-shadow: 0 8px 36px #18372a24;
+}
+#first-day-progress {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+#first-day-title {
+  font: 34px / 1.05 var(--display);
+  font-weight: 400;
+  margin: 12px 0;
+}
+#first-day-detail {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-light);
+  margin-bottom: 18px;
+}
+#first-day-action {
+  font-size: 14px;
+  min-height: 48px;
+  text-align: center;
+}
+#first-day-clock {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 14px;
+  color: var(--ink-light);
+}
+#first-day-skip {
+  margin-top: 8px;
+  min-height: 44px;
+  font-size: 12px;
+  text-align: left;
+}
+.first-day .touch-joystick {
+  bottom: 45px;
+  left: auto;
+  right: 85px;
+}
+@media (max-width: 700px) {
+  #first-day-card {
+    left: 16px;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    width: calc(100vw - 32px);
+    padding: 18px;
+  }
+  #first-day-title {
+    font-size: 29px;
+    margin: 8px 0;
+  }
+  #first-day-detail {
+    font-size: 13px;
+    margin-bottom: 12px;
+    line-height: 1.55;
+  }
+  #first-day-clock {
+    font-size: 11px;
+    margin-top: 10px;
+  }
+  #first-day-skip {
+    margin-top: 2px;
+  }
+  .first-day .touch-joystick {
+    right: 20px;
+    left: auto;
+    bottom: 350px;
+  }
+  .first-day .camera-tools {
+    top: 140px;
+    bottom: auto;
+    right: 12px;
+  }
+}
+@media (max-height: 550px) {
+  #first-day-card {
+    left: 16px;
+    bottom: 16px;
+    width: 300px;
+    padding: 14px;
+    max-height: calc(100dvh - 145px);
+    overflow-y: auto;
+  }
+  #first-day-title {
+    font-size: 25px;
+    margin: 6px 0;
+  }
+  #first-day-detail {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+  .first-day .touch-joystick {
+    bottom: 30px;
+    right: 85px;
+  }
 }

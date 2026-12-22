@@ -1,36 +1,208 @@
-.mobile-day-bar{display:none}
-@media(max-width:700px){
- .play-state .mobile-day-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:8px;align-items:stretch;z-index:5}
- #mobile-next{flex:1;min-width:0;text-align:left;justify-content:flex-start;font-size:16px;line-height:1.4;padding:13px 16px;min-height:54px}
- #mobile-more{font-size:16px;padding:13px 16px;min-height:54px}
- .play-state .work-shortcuts,.play-state .game-dock,.play-state .needs-tray,.play-state .camera-tools,.play-state .objective{display:none!important}
- .play-state .interaction-wrap{bottom:100px;max-width:calc(100vw - 28px);left:50%;right:auto;transform:translateX(-50%)}
- .play-state .interaction-wrap .movement-hint{display:none}
- .play-state .touch-joystick{bottom:175px;left:16px}
- .play-state .hud-time{width:148px;top:12px;left:12px;padding:12px}
- .play-state #day-label{font-size:10px}.play-state .time-sub>span{font-size:9px}.play-state .time-sub button{font-size:13px;min-width:36px;min-height:36px}
- .play-state .hud-person{right:12px;top:12px}.play-state .career-chip,.play-state .money-chip{display:none}
- .play-state #pause-button{width:48px;height:48px}
- .play-state #save-label{left:14px;right:auto;bottom:5px;font-size:10px;line-height:1.4;max-width:calc(100vw - 28px)}
- .modal-header h2{font-size:30px}.modal-body>p,.modal-intro,.action-card small,.task-item p,.dialogue-choice small{font-size:15px!important;line-height:1.6!important}
- .action-card{min-height:54px}.action-card strong,.task-item h3,.secondary,.primary{font-size:16px}
- .text-btn{min-height:44px;font-size:14px}.small-button{min-height:44px;font-size:15px}
- .modal-close{min-width:44px!important;width:44px!important;height:44px!important}
- .game-dock button,.small-icon{min-width:44px;min-height:44px}
- .first-day .mobile-day-bar{display:none!important}
- .first-day #first-day-card{bottom:32px;max-height:calc(100dvh - 180px);overflow:auto}
- .first-day #first-day-detail{font-size:15px;line-height:1.6}.first-day #first-day-clock{font-size:12px}.first-day #first-day-action{font-size:16px}
- .first-day .touch-joystick{bottom:auto;top:150px;right:16px;left:auto}
- .evening-diary p{font-size:22px;line-height:1.6}
- #world-reaction{max-height:170px;overflow:auto;z-index:2}
- #home-scene-strip{bottom:100px!important;max-width:calc(100vw - 28px)}
- .title-card{max-height:calc(100dvh - 105px);overflow-y:auto;scrollbar-width:thin;padding-right:3px}
- .title-links{flex-wrap:wrap;gap:6px}.title-links .text-btn{font-size:14px}
- .photo-mode .mobile-day-bar{display:none!important}
+.mobile-day-bar {
+  display: none;
 }
-@media(max-width:700px){
- .mg-instructions,.mg-context,.mg-card p,.mg-choice-text small,.mg-reference{font-size:15px!important;line-height:1.6!important}
- .mg-choice,.mg-primary{min-height:48px!important;font-size:16px!important}
- .modal-body .button-row{flex-wrap:wrap}.modal-body .button-row>button{flex:1 1 140px}
- .studio-footer{flex-wrap:wrap;gap:8px}.studio-footer button{min-height:44px;font-size:13px}
+@media (max-width: 700px) {
+  .play-state .mobile-day-bar {
+    display: flex;
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px));
+    gap: 8px;
+    align-items: stretch;
+    z-index: 5;
+  }
+  #mobile-next {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    justify-content: flex-start;
+    font-size: 16px;
+    line-height: 1.4;
+    padding: 13px 16px;
+    min-height: 54px;
+  }
+  #mobile-more {
+    font-size: 16px;
+    padding: 13px 16px;
+    min-height: 54px;
+  }
+  .play-state .work-shortcuts,
+  .play-state .game-dock,
+  .play-state .needs-tray,
+  .play-state .camera-tools,
+  .play-state .objective {
+    display: none !important;
+  }
+  .play-state .interaction-wrap {
+    bottom: 100px;
+    max-width: calc(100vw - 28px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .play-state .interaction-wrap .movement-hint {
+    display: none;
+  }
+  .play-state .touch-joystick {
+    bottom: 175px;
+    left: 16px;
+  }
+  .play-state .hud-time {
+    width: 148px;
+    top: 12px;
+    left: 12px;
+    padding: 12px;
+  }
+  .play-state #day-label {
+    font-size: 10px;
+  }
+  .play-state .time-sub > span {
+    font-size: 9px;
+  }
+  .play-state .time-sub button {
+    font-size: 13px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .play-state .hud-person {
+    right: 12px;
+    top: 12px;
+  }
+  .play-state .career-chip,
+  .play-state .money-chip {
+    display: none;
+  }
+  .play-state #pause-button {
+    width: 48px;
+    height: 48px;
+  }
+  .play-state #save-label {
+    left: 14px;
+    right: auto;
+    bottom: 5px;
+    font-size: 10px;
+    line-height: 1.4;
+    max-width: calc(100vw - 28px);
+  }
+  .modal-header h2 {
+    font-size: 30px;
+  }
+  .modal-body > p,
+  .modal-intro,
+  .action-card small,
+  .task-item p,
+  .dialogue-choice small {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+  }
+  .action-card {
+    min-height: 54px;
+  }
+  .action-card strong,
+  .task-item h3,
+  .secondary,
+  .primary {
+    font-size: 16px;
+  }
+  .text-btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .small-button {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .modal-close {
+    min-width: 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .game-dock button,
+  .small-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .first-day .mobile-day-bar {
+    display: none !important;
+  }
+  .first-day #first-day-card {
+    bottom: 32px;
+    max-height: calc(100dvh - 180px);
+    overflow: auto;
+  }
+  .first-day #first-day-detail {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .first-day #first-day-clock {
+    font-size: 12px;
+  }
+  .first-day #first-day-action {
+    font-size: 16px;
+  }
+  .first-day .touch-joystick {
+    bottom: auto;
+    top: 150px;
+    right: 16px;
+    left: auto;
+  }
+  .evening-diary p {
+    font-size: 22px;
+    line-height: 1.6;
+  }
+  #world-reaction {
+    max-height: 170px;
+    overflow: auto;
+    z-index: 2;
+  }
+  #home-scene-strip {
+    bottom: 100px !important;
+    max-width: calc(100vw - 28px);
+  }
+  .title-card {
+    max-height: calc(100dvh - 105px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding-right: 3px;
+  }
+  .title-links {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .title-links .text-btn {
+    font-size: 14px;
+  }
+  .photo-mode .mobile-day-bar {
+    display: none !important;
+  }
+}
+@media (max-width: 700px) {
+  .mg-instructions,
+  .mg-context,
+  .mg-card p,
+  .mg-choice-text small,
+  .mg-reference {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+  }
+  .mg-choice,
+  .mg-primary {
+    min-height: 48px !important;
+    font-size: 16px !important;
+  }
+  .modal-body .button-row {
+    flex-wrap: wrap;
+  }
+  .modal-body .button-row > button {
+    flex: 1 1 140px;
+  }
+  .studio-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .studio-footer button {
+    min-height: 44px;
+    font-size: 13px;
+  }
 }
