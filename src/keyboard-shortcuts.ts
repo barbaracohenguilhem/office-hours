@@ -1,3 +1,10 @@
+import {
+  formatShortcutKey,
+  normalizeShortcutMode,
+  resolveShortcutKey,
+  type ShortcutMode as UserShortcutMode,
+} from './shortcuts.ts';
+
 export type ShortcutMode = 'office' | 'studio';
 export type ShortcutScope = 'gameplay' | 'build';
 
@@ -174,6 +181,7 @@ const GUIDE_ONLY_HINTS: readonly GuideOnlyHint[] = [
 
 export interface ShortcutEventLike {
   key: string;
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -186,6 +194,11 @@ export type ShortcutHandlers = Partial<Record<ShortcutActionId, (event: Shortcut
 
 export interface DispatchShortcutOptions {
   scope?: ShortcutScope;
+  shortcutMode?: UserShortcutMode;
+}
+
+function isSingleCharKey(key: string): boolean {
+  return key.length === 1 && key >= 'a' && key <= 'z';
 }
 
 const esc = (value: unknown): string =>
@@ -297,27 +310,48 @@ export function dispatchShortcut(
   options: DispatchShortcutOptions = {},
 ): ShortcutActionId | null {
   const scope = options.scope ?? 'gameplay';
+  const userMode = normalizeShortcutMode(options.shortcutMode ?? 'single');
   const normalizedKey = event.key.toLowerCase();
 
-  const binding = KEYBOARD_SHORTCUTS.find(
+  let binding = KEYBOARD_SHORTCUTS.find(
     (entry) =>
       !entry.guideOnly &&
+      !isSingleCharKey(entry.key) &&
       entry.modes.includes(mode) &&
       entry.scope === scope &&
       entry.key === normalizedKey,
   );
+
+  if (!binding) {
+    const resolvedChar = resolveShortcutKey(event, userMode);
+    if (!resolvedChar) return null;
+    binding = KEYBOARD_SHORTCUTS.find(
+      (entry) =>
+        !entry.guideOnly &&
+        isSingleCharKey(entry.key) &&
+        entry.modes.includes(mode) &&
+        entry.scope === scope &&
+        entry.key === resolvedChar,
+    );
+  }
   if (!binding) return null;
 
   const handler = handlers[binding.id];
   if (!handler) return null;
 
-  if (shouldIgnoreShortcutEvent(event, { allowRepeat: binding.allowRepeat })) {
-    return null;
+  if (isSingleCharKey(binding.key)) {
+    if (event.repeat && !binding.allowRepeat) return null;
+    if (isEditableTarget(event.target)) return null;
+    event.preventDefault();
+  } else {
+    if (shouldIgnoreShortcutEvent(event, { allowRepeat: binding.allowRepeat })) {
+      return null;
+    }
+    if (binding.preventDefault) {
+      event.preventDefault();
+    }
   }
 
-  if (binding.preventDefault) {
-    event.preventDefault();
-  }
   handler(event);
   return binding.id;
 }
@@ -327,11 +361,25 @@ interface GuideEntry {
   label: string;
 }
 
-function collectGuideEntries(mode: ShortcutMode, scope: ShortcutScope): GuideEntry[] {
+function collectGuideEntries(
+  mode: ShortcutMode,
+  scope: ShortcutScope,
+  userMode: UserShortcutMode,
+): GuideEntry[] {
   const entries: GuideEntry[] = [];
   const seenGroups = new Set<string>();
 
   for (const binding of getShortcutsForMode(mode, scope)) {
+    if (isSingleCharKey(binding.key)) {
+      if (userMode === 'off') continue;
+      const formatted = formatShortcutKey(binding.key, userMode);
+      if (!formatted) continue;
+      entries.push({
+        keyLabels: [formatted],
+        label: binding.label,
+      });
+      continue;
+    }
     if (binding.guideGroup) {
       const groupKey = `${binding.guideGroup.keyLabels.join('+')}:${binding.guideGroup.label}`;
       if (seenGroups.has(groupKey)) continue;
@@ -350,7 +398,16 @@ function collectGuideEntries(mode: ShortcutMode, scope: ShortcutScope): GuideEnt
 
   for (const hint of GUIDE_ONLY_HINTS) {
     if (hint.modes.includes(mode) && hint.scope === scope) {
-      entries.push({ keyLabels: hint.keyLabels, label: hint.label });
+      const keyLabels = hint.keyLabels.flatMap((cap) => {
+        if (cap === 'WASD') {
+          if (userMode === 'off') return [];
+          return [userMode === 'alt' ? 'Alt+WASD' : 'WASD'];
+        }
+        return [cap];
+      });
+      if (keyLabels.length) {
+        entries.push({ keyLabels, label: hint.label });
+      }
     }
   }
 
@@ -370,13 +427,19 @@ function renderGuideItems(entries: readonly GuideEntry[]): string {
  * Renders the keyboard shortcut Help guide directly from the shared registry
  * so Office life and Independent Help panels stay synchronized with active bindings.
  */
-export function renderKeyboardGuide(mode: ShortcutMode): string {
-  const gameplayEntries = collectGuideEntries(mode, 'gameplay');
-  const buildEntries = collectGuideEntries(mode, 'build');
+export function renderKeyboardGuide(
+  mode: ShortcutMode,
+  shortcutMode: UserShortcutMode = 'single',
+): string {
+  const activeUserMode = normalizeShortcutMode(shortcutMode);
+  const gameplayEntries = collectGuideEntries(mode, 'gameplay', activeUserMode);
+  const buildEntries = collectGuideEntries(mode, 'build', activeUserMode);
+  const offNotice =
+    activeUserMode === 'off' ? '<span>Character shortcuts off (change in Pause)</span>' : '';
 
   if (!buildEntries.length) {
-    return `<div class="keyboard-guide" aria-label="Keyboard shortcuts">${renderGuideItems(gameplayEntries)}</div>`;
+    return `<div class="keyboard-guide" aria-label="Keyboard shortcuts">${renderGuideItems(gameplayEntries)}${offNotice}</div>`;
   }
 
-  return `<div class="keyboard-guide-groups"><div class="keyboard-guide" aria-label="Studio keyboard shortcuts">${renderGuideItems(gameplayEntries)}</div><div class="keyboard-guide-subheading">Build mode</div><div class="keyboard-guide" aria-label="Build mode keyboard shortcuts">${renderGuideItems(buildEntries)}</div></div>`;
+  return `<div class="keyboard-guide-groups"><div class="keyboard-guide" aria-label="Studio keyboard shortcuts">${renderGuideItems(gameplayEntries)}${offNotice}</div><div class="keyboard-guide-subheading">Build mode</div><div class="keyboard-guide" aria-label="Build mode keyboard shortcuts">${renderGuideItems(buildEntries)}</div></div>`;
 }
