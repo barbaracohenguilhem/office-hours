@@ -48,7 +48,7 @@ test('ignored invitations never generate hidden penalties or commitments',()=>{
  assert.equal(politics.getEncounter(),null);
  assert.equal(floor.data.spawned,0);
  assert.equal(floor.data.misses,0);
- assert.equal(pressure.act({type:'stretch'}).ok,false);
+ assert.equal(pressure.act({type:'acceptStretch'}).ok,false);
  assert.equal(politics.act({type:'apply'}).ok,false);
  assert.equal(floor.act({type:'step',eventId:'missing',position:{x:0,z:0},department:'studio'}).ok,false);
 });
@@ -90,9 +90,9 @@ test('early introductions start now, and Jules gives a fresh repair window',()=>
  assert.equal(s.politics!.cycle.endDay,7);
  s.minute=600;floor.sync();
  assert.equal(introduceFeature(s,'equipment'),true);floor.sync();
- assert.equal(floor.data.active,null);sim.tick(4);floor.sync();
- assert.ok(floor.data.active);
- assert.equal(floor.data.active.deadline-floor.data.active.started,120);
+ const before=floor.data.active;assert.equal(before,null);sim.tick(4);floor.sync();
+ const active=floor.data.active;assert.ok(active);
+ assert.equal(active.deadline-active.started,120);
 });
 
 test('deferrals and unlocks survive reload; only a new shift reoffers an ignored scene',()=>{

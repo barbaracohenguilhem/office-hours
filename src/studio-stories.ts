@@ -1,4 +1,4 @@
-import type { StudioData, StudioProject, StudioResult, StudioSkill, StudioWorker } from './studio-contract.ts';
+import type { StudioData, StudioProject, StudioResult, StudioSkill } from './studio-contract.ts';
 import type { StudioStories, StudioStory, StudioStoryChoice, StudioStoryView, StudioStoryPlace } from './studio-stories-contract.ts';
 import { recordCareerTraining } from './studio-careers.ts';
 
