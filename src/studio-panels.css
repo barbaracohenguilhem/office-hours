@@ -293,13 +293,3 @@
   .studio-panels .stp-request-options > div { grid-template-columns: 1fr; }
   .studio-panels .stp-request-options .stp-button { grid-column: 1; grid-row: auto; justify-self: start; max-width: none; margin-top: 12px; }
 }
-.studio-panels .stp-shortcuts > .stp-caption { margin-top: 0; margin-bottom: 14px; }
-.studio-panels .stp-shortcut-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; margin: 0; }
-.studio-panels .stp-shortcut-grid > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--stp-line); }
-.studio-panels .stp-shortcut-grid dt { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.studio-panels .stp-shortcut-grid dd { margin: 0; font-size: 14px; color: var(--stp-ink); text-align: right; }
-.studio-panels .stp-shortcut-grid kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; padding: 2px 7px; border: 1px solid var(--stp-ink); background: var(--stp-white); color: var(--stp-ink); font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.3; box-shadow: 0 2px 0 var(--stp-line); }
-.studio-panels .stp-key-sep { color: var(--stp-muted); font-size: 12px; font-weight: 700; }
-@media (max-width: 640px) {
-  .studio-panels .stp-shortcut-grid { grid-template-columns: 1fr; }
-}

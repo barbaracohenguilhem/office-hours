@@ -56,14 +56,14 @@ export const STUDIO_ONBOARDING_COPY: Record<
   bid: {
     number: 2,
     title: 'Win your next client brief.',
-    detail: 'Open Clients (M), inspect a brief preview and rival comparison, then submit a winning bid.',
+    detail: 'Open Clients (N), inspect a brief preview and rival comparison, then submit a winning bid.',
     action: 'Open Clients',
     panel: 'market',
   },
   staff: {
     number: 3,
     title: 'Put someone on the work.',
-    detail: 'Open People (T) to hire a specialist for your spare desk or assign a worker to an active project.',
+    detail: 'Open People (G) to hire a specialist for your spare desk or assign a worker to an active project.',
     action: 'Open People',
     panel: 'team',
   },
