@@ -1,15 +1,15 @@
 # AGENTS.md
 
-Instructions for contributors and coding agents working on `office-hours`.
+Instructions for contributors and coding agents working in `office-hours`.
 
 ## Environment
 
-- Requires Node.js 22.12+ (or a later supported LTS), matching `.github/workflows/release.yml` and `README.md`.
+- Requires Node.js 22.12+ (or a later supported LTS), matching `node-version: 22` in `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and `README.md`.
 - Keep `dist/` ignored in `.gitignore` and never commit built artifacts.
 
 ## Local verification (CI parity)
 
-Run the same install, test, build, and artifact checks executed by `.github/workflows/release.yml`:
+GitHub Actions runs a single `verify` job in `.github/workflows/ci.yml` on every pull request and push to `main` (`npm ci`, `npm test`, `npm run build`), and `.github/workflows/release.yml` additionally runs `npm run verify:dist` on `v*` tag releases using Node.js 22. Run the full verification sequence locally before pushing changes:
 
 ```sh
 npm ci
@@ -18,9 +18,12 @@ npm run build
 npm run verify:dist
 ```
 
-- `npm test` runs the full Node test suite (`tests/*.test.ts`).
-- `npm run build` runs strict TypeScript typechecking (`tsc`) and builds both entry points (`index.html` and `studio.html`) into `dist/` via Vite.
-- `npm run verify:dist` runs `scripts/verify-dist.mjs` to confirm `dist/index.html`, `dist/studio.html`, `dist/favicon.svg`, and every local asset referenced by both HTML entry points exist and are non-empty.
+### What each command checks
+
+1. `npm ci` — Performs a clean, reproducible dependency install from `package-lock.json` (matching the lockfile cached in CI).
+2. `npm test` — Runs `node --experimental-strip-types --test tests/*.test.ts`, executing all 192 tests across 21 test files.
+3. `npm run build` — Runs `tsc && vite build`, enforcing strict TypeScript type checking (`"strict": true` in `tsconfig.json`) and building both production entry points (`index.html` and `studio.html`) into `dist/` via Vite.
+4. `npm run verify:dist` — Runs `scripts/verify-dist.mjs` to confirm `dist/index.html`, `dist/studio.html`, `dist/favicon.svg`, and every local asset referenced by both HTML entry points exist and are non-empty.
 
 ## Release packaging check
 
@@ -35,5 +38,6 @@ tar -czf "/tmp/office-hours-release/office-hours-${RELEASE_TAG}.tar.gz" -C dist 
 
 ## Guardrails
 
-- Preserve existing `package.json` scripts (`dev`, `build`, `preview`, `test`) and do not weaken tests or TypeScript compilation.
+- Preserve existing `package.json` scripts (`dev`, `build`, `preview`, `test`) and do not weaken `tsconfig.json` strict checks or skip tests to make verification pass.
+- Keep `package-lock.json` in sync whenever dependencies in `package.json` change so `npm ci` and CI caching stay valid.
 - When editing GitHub Actions workflows, default top-level `permissions` to `contents: read`, isolate write scopes to publish jobs, and pass `github.ref_name` through `env:` instead of interpolating it directly into `run:` shell commands.
