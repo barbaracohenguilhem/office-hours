@@ -23,6 +23,30 @@ const TEMPLATES=[
 export class OfficePressure implements PressureBridge {
  private syncing=false;
  private sim:Simulation;
+ private lastSyncRev=-1;
+ private lastSyncDay=-1;
+ private lastSyncMinute=-1;
+ private lastSyncPhase='';
+ private lastSyncKnown=false;
+ private lastSyncDone=-1;
+ private lastSyncHome=-1;
+ private cachedSnapshot:PressureSnapshot|null=null;
+ private cachedSnapRev=-1;
+ private cachedSnapDay=-1;
+ private cachedSnapMin=-1;
+ private cachedSnapPhase='';
+ private cachedSnapKnown=false;
+ private cachedSnapFatigue=-1;
+ private cachedSnapStanding=-1;
+ private cachedSnapDiff='';
+ private cachedSnapPending:PressureDifficulty|null=null;
+ private cachedSnapProjects=-1;
+ private cachedSnapJobs=-1;
+ private cachedSnapLowEnergy=false;
+ private cachedSnapLowHunger=false;
+ private cachedSnapHighStress=false;
+ private cachedSnapBudget=-1;
+ private cachedSnapDebtSum=-1;
  constructor(sim:Simulation){
   this.sim=sim;
   const wasPresent=!!this.s.pressure;
@@ -34,7 +58,7 @@ export class OfficePressure implements PressureBridge {
  private get data():PressureData{return this.s.pressure!;}
  private note(id:string,title:string,body:string):void {const d=this.data;if(d.journal.some(n=>n.id===id))return;d.journal.push({id,day:this.s.day,title,body});d.journal=d.journal.slice(-40);}
  private roomFor(minutes:number):string {const s=this.s;return s.phase!=='office'?'Return to the office next shift.':s.day<this.data.startsDay?`Commitments begin on Day ${this.data.startsDay}.`:s.minute+minutes>1020?`This needs ${minutes} minutes; there is not enough shift left.`:'';}
- private finish(result:ActionResult,minutes=0):ActionResult {const openIds=this.data.projects.filter(p=>p.status==='active').map(p=>p.id);const advanced=minutes>0?this.sim.tick(minutes):null;this.sync();const missed=this.data.projects.filter(p=>openIds.includes(p.id)&&p.status==='missed');if(missed.length){result.title='The deadline passed during this action';result.message+=' '+missed.map(p=>`${p.title}: ${p.outcome}`).join(' ');}if(advanced?.summary){result.summary=advanced.summary;result.message+=' Your shift is complete.';}return result;}
+ private finish(result:ActionResult,minutes=0):ActionResult {this.sim.bumpRevision();const openIds=this.data.projects.filter(p=>p.status==='active').map(p=>p.id);const advanced=minutes>0?this.sim.tick(minutes):null;this.sync();const missed=this.data.projects.filter(p=>openIds.includes(p.id)&&p.status==='missed');if(missed.length){result.title='The deadline passed during this action';result.message+=' '+missed.map(p=>`${p.title}: ${p.outcome}`).join(' ');}if(advanced?.summary){result.summary=advanced.summary;result.message+=' Your shift is complete.';}return result;}
  private needsPenalty():number {const s=this.s;return floorWorkPenalty(s.floor)+(s.energy<25?.08:0)+(s.hunger<25?.06:0)+(s.stress>75?.06:0);}
  private target(p:PressureProjectData):number{return round(TARGET[p.difficulty]+(p.scope==='lean'?-.10:p.scope==='bold'?.10:0)-(p.recovery?.08:0));}
  private remaining(p:PressureProjectData):number {return Math.max(0,(p.deadlineDay-this.s.day)*480+p.deadlineMinute-this.s.minute);}
@@ -71,11 +95,18 @@ export class OfficePressure implements PressureBridge {
   this.note(`${project.id}-accepted`,stretch?'A second promise':'A client commitment',`${project.title}: ${stamp(project.deadlineDay,project.deadlineMinute)}. ${recovery?'This smaller brief is your route back to good standing.':def.forecast}`);
  }
  sync():void {
-  if(this.syncing)return;this.syncing=true;
+  if(this.syncing)return;
+  const s=this.s,rev=this.sim.revision,minFloor=Math.floor(s.minute),known=featureKnown(s,'contracts');
+  let doneCount=0;for(let i=0;i<s.tasks.length;i++)if(s.tasks[i].done)doneCount++;
+  const homeLen=s.dailyStats.homeActivities.length;
+  if(this.lastSyncRev===rev&&this.lastSyncDay===s.day&&this.lastSyncMinute===minFloor&&this.lastSyncPhase===s.phase&&this.lastSyncKnown===known&&this.lastSyncDone===doneCount&&this.lastSyncHome===homeLen)return;
+  this.syncing=true;
+  let mutated=false;
   try{
-   const s=this.s,d=this.data;
-   if(!featureKnown(s,'contracts')){d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;}
+   const d=this.data;
+   if(!known){d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;}
    if(d.day!==s.day){
+    mutated=true;
     // Jobs cannot complete overnight when the player ended the assigned shift early.
     for(const j of d.jobs.filter(j=>j.status==='working'&&j.dueDay<s.day))this.interrupt(j);
     const elapsed=Math.max(1,s.day-d.day),recovery=d.difficulty==='relaxed'?22:d.difficulty==='standard'?16:12;
@@ -84,32 +115,45 @@ export class OfficePressure implements PressureBridge {
     if(d.pendingDifficulty){d.difficulty=d.pendingDifficulty;d.pendingDifficulty=null;this.note(`difficulty-${s.day}`,'A different pace',`${d.difficulty[0].toUpperCase()+d.difficulty.slice(1)} mode begins today. Accepted contracts keep their original terms.`);}
     d.day=s.day;d.observedTaskIds=[];d.homeActivities=[];d.recoveryApplied=false;d.dayPeakStress=0;d.lateMinutes=0;d.lastMinute=540;
    }
-   const active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
+   const active=known&&s.day>=d.startsDay;
    if(active){
     for(const task of s.tasks.filter(t=>t.done&&!d.observedTaskIds.includes(t.id))){
+     mutated=true;
      d.observedTaskIds.push(task.id);
      if(!s.officeLife?.delegated.some(j=>j.taskId===task.id))d.fatigue=clamp(d.fatigue+(d.difficulty==='demanding'?2:d.difficulty==='standard'?1.5:1));
     }
     if(s.phase==='office'){
-     d.dayPeakStress=Math.max(d.dayPeakStress,s.stress);
-     const late=Math.max(0,s.minute-Math.max(960,d.lastMinute));d.lateMinutes=clamp(d.lateMinutes+late,0,480);d.fatigue=clamp(d.fatigue+late/20);
+     if(s.stress>d.dayPeakStress)d.dayPeakStress=s.stress;
+     const late=Math.max(0,s.minute-Math.max(960,d.lastMinute));
+     if(late>0){d.lateMinutes=clamp(d.lateMinutes+late,0,480);d.fatigue=clamp(d.fatigue+late/20);mutated=true;}
     }
-    if(s.phase==='home'&&d.phase!=='home'&&s.minute>1080){const carried=Math.min(12,(s.minute-1080)/15);d.fatigue=clamp(d.fatigue+carried);this.note(`afterhours-${s.day}`,'Work followed you home',`${Math.round(s.minute-1080)} minutes of evening commitments added ${Math.round(carried)} accumulated fatigue. Evening activities can still help you recover.`);}
-    if(s.phase==='home'||s.phase==='ending')for(const activity of s.dailyStats.homeActivities){if(d.homeActivities.includes(activity))continue;d.homeActivities.push(activity);d.fatigue=clamp(d.fatigue-(activity==='exercise'?8:activity==='read'?6:4));}
+    if(s.phase==='home'&&d.phase!=='home'&&s.minute>1080){mutated=true;const carried=Math.min(12,(s.minute-1080)/15);d.fatigue=clamp(d.fatigue+carried);this.note(`afterhours-${s.day}`,'Work followed you home',`${Math.round(s.minute-1080)} minutes of evening commitments added ${Math.round(carried)} accumulated fatigue. Evening activities can still help you recover.`);}
+    if(s.phase==='home'||s.phase==='ending')for(const activity of s.dailyStats.homeActivities){if(d.homeActivities.includes(activity))continue;mutated=true;d.homeActivities.push(activity);d.fatigue=clamp(d.fatigue-(activity==='exercise'?8:activity==='read'?6:4));}
    }
    d.lastMinute=s.minute;
    for(const j of d.jobs.filter(j=>j.status==='working')){
-    if(j.dueDay===s.day&&s.minute>=j.dueMinute&&s.phase==='office')this.completeJob(j);
-    else if(s.phase!=='office'||j.dueDay<s.day)this.interrupt(j);
+    if(j.dueDay===s.day&&s.minute>=j.dueMinute&&s.phase==='office'){this.completeJob(j);mutated=true;}
+    else if(s.phase!=='office'||j.dueDay<s.day){this.interrupt(j);mutated=true;}
    }
    for(const p of d.projects.filter(p=>p.status==='active')){
-    for(const stage of p.stages)stage.complete=stage.attempts>0&&stage.quality>=this.target(p);
-    if(p.stages[0].complete&&p.setback==='forecast'){p.setback='active';this.note(`${p.id}-setback`,TEMPLATES[p.template].setback,TEMPLATES[p.template].detail);}
-    if(s.day>p.deadlineDay||s.day===p.deadlineDay&&(s.minute>=p.deadlineMinute||s.phase!=='office'))this.miss(p);
+    for(const stage of p.stages){const comp=stage.attempts>0&&stage.quality>=this.target(p);if(stage.complete!==comp){stage.complete=comp;mutated=true;}}
+    if(p.stages[0].complete&&p.setback==='forecast'){p.setback='active';this.note(`${p.id}-setback`,TEMPLATES[p.template].setback,TEMPLATES[p.template].detail);mutated=true;}
+    if(s.day>p.deadlineDay||s.day===p.deadlineDay&&(s.minute>=p.deadlineMinute||s.phase!=='office')){this.miss(p);mutated=true;}
    }
-   if(active&&s.phase==='office'&&s.day>=d.nextOfferDay&&!d.projects.some(p=>!p.stretch&&p.status==='active')){this.create(false);d.nextOfferDay=s.day+1;}
-   d.phase=s.phase;d.jobs=d.jobs.slice(-20);
-  }finally{this.syncing=false;}
+   if(active&&s.phase==='office'&&s.day>=d.nextOfferDay&&!d.projects.some(p=>!p.stretch&&p.status==='active')){this.create(false);d.nextOfferDay=s.day+1;mutated=true;}
+   if(d.phase!==s.phase){d.phase=s.phase;mutated=true;}
+   if(d.jobs.length>20)d.jobs=d.jobs.slice(-20);
+  }finally{
+   if(mutated)this.sim.bumpRevision();
+   this.lastSyncRev=this.sim.revision;
+   this.lastSyncDay=s.day;
+   this.lastSyncMinute=minFloor;
+   this.lastSyncPhase=s.phase;
+   this.lastSyncKnown=known;
+   this.lastSyncDone=doneCount;
+   this.lastSyncHome=homeLen;
+   this.syncing=false;
+  }
  }
  private interrupt(job:PressureJobData):void {job.status='interrupted';const p=this.data.projects.find(p=>p.id===job.projectId);this.release(job,12);this.note(`${job.id}-interrupted`,'The handover needs another shift',`${COWORKERS.find(n=>n.id===job.npcId)?.name} could not finish ${p?.title??'the project'} before you closed the shift. The stage is available again; its coordination fee was already spent.`);}
  private release(job:PressureJobData,amount=18):void {const c=this.s.officeLife?.colleagues[job.npcId];if(c)c.workload=clamp(c.workload-amount);}
@@ -124,8 +168,46 @@ export class OfficePressure implements PressureBridge {
   return{npcId,name:COWORKERS.find(n=>n.id===npcId)!.name,quality,minutes,cost,available:!reason,reason};
  }
  private estimate(p:PressureProjectData):number {return this.required(p).filter(s=>!s.complete).length*40+(p.setback==='resolved'?0:40)+Math.ceil(p.debt/4)*25+10;}
+ getWorkDifficulty():PressureDifficulty {
+  this.sync();
+  const s=this.s,d=this.data;
+  return featureKnown(s,'contracts')&&s.day>=d.startsDay?d.difficulty:'standard';
+ }
+ getHudAlert():{active:boolean;overloaded:boolean;hasAlert:boolean} {
+  this.sync();
+  const s=this.s,d=this.data,active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
+  if(!active)return {active:false,overloaded:false,hasAlert:false};
+  const delegated=s.officeLife?.delegated;
+  let dailyTaskMinutes=0;
+  for(let i=0;i<s.tasks.length;i++){
+   const t=s.tasks[i];
+   if(t.done)continue;
+   let isDelegated=false;
+   if(delegated)for(let j=0;j<delegated.length;j++){if(delegated[j].taskId===t.id&&delegated[j].status==='working'){isDelegated=true;break;}}
+   if(!isDelegated)dailyTaskMinutes+=this.sim.getActionCost(t.action);
+  }
+  const today=s.phase==='office'?Math.max(0,1020-s.minute):0;
+  let committed=dailyTaskMinutes;
+  let deadlineWarning=false;
+  for(let i=0;i<d.projects.length;i++){
+   const p=d.projects[i];
+   if(p.status!=='active')continue;
+   const est=this.estimate(p);
+   committed+=Math.ceil(est/Math.max(1,p.deadlineDay-s.day+1));
+   if(Math.round(this.remaining(p))<est)deadlineWarning=true;
+  }
+  const overloaded=committed>today;
+  const hasWarning=floorWorkPenalty(s.floor)>0||d.fatigue>=40||(overloaded&&s.phase==='office')||deadlineWarning||d.standing<35;
+  return {active:true,overloaded,hasAlert:overloaded||hasWarning};
+ }
  getSnapshot():PressureSnapshot {
-  this.sync();const s=this.s,d=this.data,active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
+  this.sync();const s=this.s,d=this.data,known=featureKnown(s,'contracts');
+  const rev=this.sim.revision,minFloor=Math.floor(s.minute),lowE=s.energy<25,lowH=s.hunger<25,highS=s.stress>75,budget=s.officeLife?.budget??-1;
+  let debtSum=0;for(let i=0;i<d.projects.length;i++)debtSum+=d.projects[i].debt;
+  if(this.cachedSnapshot&&this.cachedSnapRev===rev&&this.cachedSnapDay===s.day&&this.cachedSnapMin===minFloor&&this.cachedSnapPhase===s.phase&&this.cachedSnapKnown===known&&this.cachedSnapFatigue===d.fatigue&&this.cachedSnapStanding===d.standing&&this.cachedSnapDiff===d.difficulty&&this.cachedSnapPending===d.pendingDifficulty&&this.cachedSnapProjects===d.projects.length&&this.cachedSnapJobs===d.jobs.length&&this.cachedSnapLowEnergy===lowE&&this.cachedSnapLowHunger===lowH&&this.cachedSnapHighStress===highS&&this.cachedSnapBudget===budget&&this.cachedSnapDebtSum===debtSum){
+   return this.cachedSnapshot;
+  }
+  const active=known&&s.day>=d.startsDay;
   const projects=d.projects.map(p=>this.projectView(p)),dailyTaskMinutes=s.tasks.filter(t=>!t.done&&!s.officeLife?.delegated.some(j=>j.taskId===t.id&&j.status==='working')).reduce((n,t)=>n+this.sim.getActionCost(t.action),0);
   const today=s.phase==='office'?Math.max(0,1020-s.minute):0,committed=projects.filter(p=>p.status==='active').reduce((n,p)=>n+Math.ceil(p.estimatedMinutes/Math.max(1,p.deadlineDay-s.day+1)),0)+dailyTaskMinutes;
   const stretchReason=!active?`Opens on Day ${d.startsDay}.`:s.phase!=='office'?'Review new commitments during your shift.':d.standing<35?'Rebuild client standing to 35 before taking extra work.':d.projects.some(p=>p.stretch&&p.status==='active')?'You already have a stretch commitment.':!d.projects.some(p=>!p.stretch&&p.status==='active')?'Finish the current cycle; new offers arrive next shift.':this.roomFor(10);
@@ -136,12 +218,30 @@ export class OfficePressure implements PressureBridge {
   if(committed>today&&s.phase==='office')warnings.push(`Today's work forecast needs ${Math.ceil(committed)} minutes; ${Math.floor(today)} minutes remain. Reduce a promise, delegate or move work to another day.`);
   for(const p of projects.filter(p=>p.status==='active'&&p.remainingMinutes<p.estimatedMinutes))warnings.push(`${p.title}: the ${p.estimatedMinutes}-minute plan exceeds the time before its deadline. Renegotiate or reduce scope.`);
   if(d.standing<35)warnings.push('Client probation: new contracts are smaller recovery briefs. A clean recovery delivery restores 20 standing.');
-  return{day:s.day,time:time(s.minute),phase:s.phase,active,startsDay:d.startsDay,difficulty:d.difficulty,pendingDifficulty:d.pendingDifficulty,
+  const snap:PressureSnapshot={day:s.day,time:time(s.minute),phase:s.phase,active,startsDay:d.startsDay,difficulty:d.difficulty,pendingDifficulty:d.pendingDifficulty,
    difficulties:[{id:'relaxed',label:'Relaxed',detail:'Lower quality targets, an extra contract day and stronger overnight recovery. New contracts only.'},{id:'standard',label:'Standard',detail:'Three-day briefs, 70% full-scope quality and steady recovery. New contracts only.'},{id:'demanding',label:'Demanding',detail:'Three-day briefs due at 15:00, 76% full-scope quality and fatigue that rewards protected evenings. New contracts only.'}],
    fatigue:Math.round(d.fatigue),qualityPenalty:pressureWorkPenalty(d),recovery:'Exercise removes 8 fatigue, reading 6 and cooking 4; each once per evening. Sleep removes 12 / 16 / 22 in demanding / standard / relaxed. Peak stress above 75 adds 4 overnight. Fatigue can reduce morning energy by up to 12.',standing:Math.round(d.standing),standingLabel:d.standing<35?'Client probation':d.standing>=75?'Trusted partner':d.standing>=50?'Reliable, with expectations':'Trust needs repair',probation:d.standing<35,
    workload:{availableMinutes:Math.floor(today),committedMinutes:Math.ceil(committed),dailyTaskMinutes:Math.ceil(dailyTaskMinutes),overloaded:committed>today,detail:'Forecast spreads remaining project work across its remaining shifts, then adds today’s daily tasks. Travel, meals and unexpected decisions still need room.'},projects,
    stretchOffer:{available:!stretchReason,title:`Stretch brief: ${nextDef.title}`,detail:`Due ${nextDeadline}; full-scope target ${Math.round(TARGET[d.difficulty]*100)}%; $100 on delivery. Three stages and a verification decision; client input ${nextInput}. It shares your time, fatigue and coworkers. Declining has no penalty.`,reason:stretchReason},
    jobs:d.jobs.map(j=>({id:j.id,projectId:j.projectId,stageId:j.stageId,npcId:j.npcId,npcName:COWORKERS.find(n=>n.id===j.npcId)!.name,status:j.status,due:stamp(j.dueDay,j.dueMinute),quality:j.quality})),journal:d.journal.map(n=>({...n})),history:d.history.map(h=>({...h})),warnings};
+  this.cachedSnapshot=snap;
+  this.cachedSnapRev=rev;
+  this.cachedSnapDay=s.day;
+  this.cachedSnapMin=minFloor;
+  this.cachedSnapPhase=s.phase;
+  this.cachedSnapKnown=known;
+  this.cachedSnapFatigue=d.fatigue;
+  this.cachedSnapStanding=d.standing;
+  this.cachedSnapDiff=d.difficulty;
+  this.cachedSnapPending=d.pendingDifficulty;
+  this.cachedSnapProjects=d.projects.length;
+  this.cachedSnapJobs=d.jobs.length;
+  this.cachedSnapLowEnergy=lowE;
+  this.cachedSnapLowHunger=lowH;
+  this.cachedSnapHighStress=highS;
+  this.cachedSnapBudget=budget;
+  this.cachedSnapDebtSum=debtSum;
+  return snap;
  }
  private projectView(p:PressureProjectData):PressureProjectView {
   const s=this.s,target=this.target(p),def=TEMPLATES[p.template],deliveryReason=this.deliveryReason(p),officeReason=this.roomFor(0);
@@ -159,6 +259,7 @@ export class OfficePressure implements PressureBridge {
   if(action.type==='difficulty'){
    if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return fail('Choose a valid pace','Choose relaxed, standard or demanding.');
    d.pendingDifficulty=action.difficulty===d.difficulty?null:action.difficulty;
+   this.sim.bumpRevision();
    return{ok:true,title:d.pendingDifficulty?'Pace set for next shift':'Current pace retained',message:d.pendingDifficulty?`${action.difficulty} begins next shift. Existing contracts keep their original deadlines and quality targets.`:'Your current pace will continue.'};
   }
   if(action.type==='acceptStretch'){

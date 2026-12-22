@@ -28,7 +28,12 @@ export function rememberReaction(s:GameState,entry:Omit<WorldReaction,'id'|'day'
  data.entries=data.entries.slice(-24);
 }
 export function latestReaction(s:GameState,target:string):WorldReaction|undefined {
- return s.reactions?.entries.slice().reverse().find(e=>e.target===target);
+ const entries=s.reactions?.entries;
+ if(!entries)return undefined;
+ for(let i=entries.length-1;i>=0;i--){
+  if(entries[i].target===target)return entries[i];
+ }
+ return undefined;
 }
 export function reactionWhy(r:WorldReaction):string {
  const delta=Math.round(r.delta*10)/10;
@@ -50,7 +55,7 @@ export function rememberOffice(s:GameState,before:ReturnType<typeof captureOffic
   line:delta>0?'The next conversation comes a little more easily. There is room to ask each other for help.':'Conversations turn back to individual queues. People are more careful about taking on another promise.'});
 }
 export function rememberClient(s:GameState,p:{id:string;client:string;title:string},outcome:'delivered'|'missed'|'extended',delta:number):void {
- const prior=s.reactions?.entries.slice().reverse().find(e=>e.target===`client:${p.client}`);
+ const prior=latestReaction(s,`client:${p.client}`);
  const line=outcome==='delivered'?`“We have the work you promised for ${p.title}. ${prior?.delta&&prior.delta<0?'After the earlier change of plan, that follow-through matters.':'Thank you for closing the loop.'}”`:outcome==='extended'?`“We’ve moved ${p.title} to the new date you requested. We can adjust, but we are planning around this agreement now.”`:`“We planned around ${p.title}, but the handover wasn’t ready. Before the next promise, we need a plan we can rely on.”`;
  rememberReaction(s,{target:`client:${p.client}`,speaker:p.client,cause:p.title,detail:outcome==='delivered'?'The agreed work was delivered.':outcome==='extended'?'You requested one extra day and agreed to revised terms.':'The agreed handover deadline passed without a delivery.',line,metric:'standing',delta},`${p.id}-client-${outcome}`);
 }

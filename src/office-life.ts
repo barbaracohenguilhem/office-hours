@@ -3,7 +3,7 @@ import { floorReservedNpc } from './floor-state.ts';
 import { COWORKERS, type ActionResult, type Simulation } from './simulation.ts';
 import { sanitizeOfficeLife, type LifeCase, type OfficeLifeData } from './office-life-state.ts';
 import { CASE_DEFINITIONS, type CaseChoiceDef, type CaseImpact } from './office-cases.ts';
-import type { OfficeAction, OfficeBridge, OfficeChoice, OfficeSnapshot, CoworkerView, OfficeCalendarEvent } from './office-contract';
+import type { Department, OfficeAction, OfficeBridge, OfficeChoice, OfficeSnapshot, CoworkerView, OfficeCalendarEvent } from './office-contract';
 
 const clamp=(value:number,min=0,max=100)=>Math.min(max,Math.max(min,value));
 const time=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(Math.floor(minute%60)).padStart(2,'0')}`;
@@ -19,6 +19,32 @@ const PROFILES:Record<string,{personality:string;ambition:string;fit:string[]}>=
 export class OfficeLife implements OfficeBridge {
   private sim:Simulation;
   private syncing=false;
+  private lastSyncRev=-1;
+  private lastSyncDay=-1;
+  private lastSyncMinute=-1;
+  private lastSyncPhase='';
+  private lastSyncChatted=-1;
+  private lastSyncRelSum=-1;
+  private cachedDelegatedRev=-1;
+  private cachedDelegatedLen=-1;
+  private cachedDelegatedWorking=-1;
+  private cachedDelegatedIds:ReadonlySet<string>=new Set();
+  private cachedSnapshot:OfficeSnapshot|null=null;
+  private cachedSnapRev=-1;
+  private cachedSnapDay=-1;
+  private cachedSnapMin=-1;
+  private cachedSnapPhase='';
+  private cachedSnapMoney=-1;
+  private cachedSnapXp=-1;
+  private cachedSnapDept='';
+  private cachedSnapBudget=-1;
+  private cachedSnapMorale=-1;
+  private cachedSnapConf=-1;
+  private cachedSnapPolicy='';
+  private cachedSnapWelcome=false;
+  private cachedSnapCases=-1;
+  private cachedSnapDelegated=-1;
+  private cachedSnapReactions=-1;
   constructor(sim:Simulation){
     this.sim=sim;
     sim.state.officeLife=sanitizeOfficeLife(sim.state.officeLife,sim.state.day,sim.state.relations,sim.state.phase);
@@ -61,6 +87,7 @@ export class OfficeLife implements OfficeBridge {
     return null;
   }
   private finish(result:ActionResult,minutes=0):ActionResult {
+    this.sim.bumpRevision();
     const advanced=this.spend(minutes);this.sync();
     if(advanced?.summary){result.summary=advanced.summary;result.message+=` Your shift is now complete. ${advanced.message}`;}
     return result;
@@ -68,10 +95,18 @@ export class OfficeLife implements OfficeBridge {
 
   sync():void {
     if(this.syncing)return;
+    const s=this.sim.state;
+    const rev=this.sim.revision;
+    const minFloor=Math.floor(s.minute);
+    const chattedLen=s.dailyStats.chatted.length;
+    const relSum=(s.relations.maya??0)+(s.relations.theo??0)+(s.relations.jules??0)+(s.relations.leon??0)+(s.relations.boss??0);
+    if(this.lastSyncRev===rev&&this.lastSyncDay===s.day&&this.lastSyncMinute===minFloor&&this.lastSyncPhase===s.phase&&this.lastSyncChatted===chattedLen&&this.lastSyncRelSum===relSum)return;
     this.syncing=true;
+    let mutated=false;
     try{
-      const s=this.sim.state,d=this.data;
+      const d=this.data;
       if(d.day!==s.day){
+        mutated=true;
         // Closed-shift cases and their callbacks survive a save and every route to the next day.
         for(const c of d.cases.filter(c=>c.day<s.day&&c.status==='open'))this.miss(c);
         d.day=s.day;d.department='studio';d.focusScheduled=false;d.focusRemaining=0;d.negotiated=false;d.chatsToday=[];d.dialogueSeen=[];d.routineEvents=[];d.delegated=[];d.eveningMinutes=0;d.carryingPacket=false;d.packetDelivered=false;d.storyIncome=0;
@@ -85,6 +120,7 @@ export class OfficeLife implements OfficeBridge {
         d.budget=clamp(d.budget+(d.policy==='growth'?30:15)+(s.politics?.director==='player'?40:s.xp>=980?25:0),0,2000);
       }
       if(d.phase!==s.phase){
+        mutated=true;
         if(s.phase!=='office')d.department='studio';
         if(s.phase==='home'&&d.eveningMinutes>0){
           const minutes=d.eveningMinutes;d.eveningMinutes=0;s.minute=Math.min(1440,s.minute+minutes);
@@ -94,6 +130,7 @@ export class OfficeLife implements OfficeBridge {
       }
       for(const c of d.cases){
         if(c.day<s.day&&!c.callbackDone&&c.status!=='open'){
+          mutated=true;
           c.callbackDone=true;
           const def=CASE_DEFINITIONS[c.definition],chosen=def.choices.find(x=>x.id===c.choice);
           const body=c.status==='resolved'&&chosen?chosen.callback:def.missedCallback;
@@ -104,6 +141,7 @@ export class OfficeLife implements OfficeBridge {
         }
       }
       if(s.phase==='office'&&s.minute<960&&!d.cases.some(c=>c.day===s.day)){
+        mutated=true;
         const regular=CASE_DEFINITIONS.map((def,index)=>({def,index})).filter(({def})=>def.id!=='dinner-or-deadline');
         const {index,def}=regular[(s.day-1)%regular.length];
         const deadline=Math.max(def.deadline,Math.min(1015,s.minute+90));
@@ -117,8 +155,9 @@ export class OfficeLife implements OfficeBridge {
       // Bring pre-existing conversations into the same social model.
       for(const [id,c] of Object.entries(d.colleagues)){
         const change=(s.relations[id]??20)-c.observedRelation;
-        if(change){c.trust=clamp(c.trust+change*.5);c.mood=clamp(c.mood+change*.45);c.observedRelation=s.relations[id]??20;}
+        if(change){mutated=true;c.trust=clamp(c.trust+change*.5);c.mood=clamp(c.mood+change*.45);c.observedRelation=s.relations[id]??20;}
         if(s.dailyStats.chatted.includes(id)&&!d.dialogueSeen.includes(id)){
+          mutated=true;
           d.dialogueSeen.push(id);
           const flag=s.storyFlags.filter(f=>f.startsWith(id+'-')).at(-1);
           const body=flag?`Your conversation stayed with ${id[0].toUpperCase()+id.slice(1)}. ${this.flagMemory(flag)}`:`${id[0].toUpperCase()+id.slice(1)} remembers that you took time to talk today.`;
@@ -126,8 +165,11 @@ export class OfficeLife implements OfficeBridge {
         }
       }
       if(s.phase==='office'){
+        const routinesBefore=d.routineEvents.length;
         this.advanceRoutines();
+        if(d.routineEvents.length!==routinesBefore)mutated=true;
         for(const work of d.delegated.filter(w=>w.day===s.day&&w.status==='working'&&w.due<=s.minute)){
+          mutated=true;
           const result=this.sim.finishDelegatedTask(work.taskId,work.quality);
           if(result.ok){
             const npc=COWORKERS.find(n=>n.id===work.npcId)!;d.colleagues[work.npcId].workload=clamp(d.colleagues[work.npcId].workload-12);
@@ -136,9 +178,20 @@ export class OfficeLife implements OfficeBridge {
           }else if(s.tasks.find(t=>t.id===work.taskId)?.done)work.status='complete';
         }
       }
+      const delBefore=d.delegated.length;
       d.delegated=d.delegated.filter(w=>s.tasks.some(t=>t.id===w.taskId));
-      for(const c of d.cases.filter(c=>c.day===s.day&&c.status==='open'))if(s.phase!=='office'||s.minute>=c.deadline)this.miss(c);
-    }finally{this.syncing=false;}
+      if(d.delegated.length!==delBefore)mutated=true;
+      for(const c of d.cases.filter(c=>c.day===s.day&&c.status==='open'))if(s.phase!=='office'||s.minute>=c.deadline){this.miss(c);mutated=true;}
+    }finally{
+      if(mutated)this.sim.bumpRevision();
+      this.lastSyncRev=this.sim.revision;
+      this.lastSyncDay=s.day;
+      this.lastSyncMinute=Math.floor(s.minute);
+      this.lastSyncPhase=s.phase;
+      this.lastSyncChatted=s.dailyStats.chatted.length;
+      this.lastSyncRelSum=(s.relations.maya??0)+(s.relations.theo??0)+(s.relations.jules??0)+(s.relations.leon??0)+(s.relations.boss??0);
+      this.syncing=false;
+    }
   }
   private advanceRoutines():void {
     const s=this.sim.state,d=this.data;
@@ -223,8 +276,52 @@ export class OfficeLife implements OfficeBridge {
   private colleagues():CoworkerView[]{
     return COWORKERS.map(n=>{const c=this.data.colleagues[n.id],profile=PROFILES[n.id];return{...n,role:this.sim.state.politics?.director===n.id?'Studio director':n.role,...profile,...this.routine(n.id),relationship:Math.round(this.sim.state.relations[n.id]),trust:Math.round(c.trust),rivalry:Math.round(c.rivalry),workload:Math.round(c.workload),reaction:latestReaction(this.sim.state,n.id),mood:c.workload>82?'Overloaded':c.mood<35?'Frustrated':c.rivalry>50?'Competitive':c.mood>78?'Encouraged':c.mood>55?'Steady':'Preoccupied',available:this.sim.state.phase==='office'&&!floorReservedNpc(this.sim.state.floor,n.id)&&!this.sim.state.pressure?.jobs.some(w=>w.npcId===n.id&&w.status==='working')&&c.workload<=82&&!this.data.delegated.some(w=>w.npcId===n.id&&w.status==='working'),memories:c.memories.map(m=>`Day ${m.day}: ${m.body}`)};});
   }
+  getDepartment():Department {
+    return this.data.department;
+  }
+  getDelegatedTaskIds():ReadonlySet<string> {
+    const d=this.data,rev=this.sim.revision;
+    let working=0;
+    for(let i=0;i<d.delegated.length;i++)if(d.delegated[i].status==='working')working++;
+    if(this.cachedDelegatedRev===rev&&this.cachedDelegatedLen===d.delegated.length&&this.cachedDelegatedWorking===working){
+      return this.cachedDelegatedIds;
+    }
+    const ids=new Set<string>();
+    for(let i=0;i<d.delegated.length;i++)if(d.delegated[i].status==='working')ids.add(d.delegated[i].taskId);
+    this.cachedDelegatedIds=ids;
+    this.cachedDelegatedRev=rev;
+    this.cachedDelegatedLen=d.delegated.length;
+    this.cachedDelegatedWorking=working;
+    return ids;
+  }
+  getUnreadMessageCount():number {
+    const s=this.sim.state,d=this.data;
+    let unread=d.welcomeRead?0:1;
+    for(let i=Math.max(0,d.cases.length-6);i<d.cases.length;i++){
+      if(!d.cases[i].read)unread++;
+    }
+    const entries=s.reactions?.entries;
+    if(entries){
+      let matched=0;
+      for(let i=entries.length-1;i>=0&&matched<6;i--){
+        if(entries[i].target.startsWith('client:')){
+          matched++;
+          if(!entries[i].read)unread++;
+        }
+      }
+    }
+    return unread;
+  }
+  getCoworkerRoutine(id:string):{station:string;activity:string} {
+    return this.routine(id);
+  }
   getSnapshot():OfficeSnapshot {
-    const s=this.sim.state,d=this.data,active=d.cases.filter(c=>c.day===s.day),career=this.sim.getCareer().title;
+    const s=this.sim.state,d=this.data;
+    const rev=this.sim.revision,minFloor=Math.floor(s.minute),reactionsLen=s.reactions?.entries.length??0;
+    if(this.cachedSnapshot&&this.cachedSnapRev===rev&&this.cachedSnapDay===s.day&&this.cachedSnapMin===minFloor&&this.cachedSnapPhase===s.phase&&this.cachedSnapMoney===s.money&&this.cachedSnapXp===s.xp&&this.cachedSnapDept===d.department&&this.cachedSnapBudget===d.budget&&this.cachedSnapMorale===d.morale&&this.cachedSnapConf===d.confidence&&this.cachedSnapPolicy===d.policy&&this.cachedSnapWelcome===d.welcomeRead&&this.cachedSnapCases===d.cases.length&&this.cachedSnapDelegated===d.delegated.length&&this.cachedSnapReactions===reactionsLen){
+      return this.cachedSnapshot;
+    }
+    const active=d.cases.filter(c=>c.day===s.day),career=this.sim.getCareer().title;
     const cases=active.map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,title:def.title,summary:def.summary,department:def.department,deadline:time(c.deadline),status:c.status,choices:def.choices.map(x=>this.choice(c,x)),...(c.status==='open'?{}:{consequence:c.status==='missed'?def.missed:selected?.reply??'Your decision was recorded.'})};});
     const messages=[{id:'welcome',sender:'Morgan · Department manager',subject:'Your desk has a working computer',body:`${s.name}, welcome back. The inbox and company chat refer to the same office decisions: replying once updates both. Your calendar reserves focus time; the task ledger shows the work that actually gets paid. Team leadership opens at 610 XP. Today’s policy is ${d.policy}.`,time:'09:00',read:d.welcomeRead,tag:'Orientation',choices:[],resolved:true},...d.cases.slice(-6).reverse().map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,sender:def.from,subject:def.title,body:def.summary,time:`Day ${c.day} · 09:00`,read:c.read,tag:c.status==='open'?`Reply by ${time(c.deadline)}`:c.status==='missed'?'Deadline missed':'Decision recorded',choices:c.day===s.day?def.choices.map(x=>this.choice(c,x)):[],resolved:c.status!=='open',...(c.status==='open'?{}:{reply:c.status==='missed'?def.missed:selected?.reply??'Decision recorded.'})};})];
     for(const r of s.reactions?.entries.filter(e=>e.target.startsWith('client:')).slice(-6)??[])messages.unshift({id:r.id,sender:r.speaker,subject:`Following up: ${r.cause}`,body:r.line+'\n'+reactionWhy(r),time:`Day ${r.day}`,read:r.read,tag:'Client follow-up',choices:[],resolved:true});
@@ -237,21 +334,39 @@ export class OfficeLife implements OfficeBridge {
     if(d.eveningMinutes>0)calendar.push({id:'evening-handover',title:'The handover you promised',start:'18:00',end:time(1080+d.eveningMinutes),kind:'Evening commitment',detail:`${d.eveningMinutes} minutes are reserved for work when you get home. This leaves less time for your personal evening.`});
     if(d.focusScheduled)calendar.push({id:'focus',title:'Protected focus · next two assignments',start:'Now',end:`${d.focusRemaining} uses left`,kind:'Focus',detail:'Your next two self-completed tasks receive an 8% quality multiplier bonus. Company chat knows you are unavailable.'});
     for(const w of d.delegated)calendar.push({id:`delegate-${w.taskId}`,title:`${COWORKERS.find(n=>n.id===w.npcId)?.name}: ${w.title}`,start:'In progress',end:time(w.due),kind:w.status==='complete'?'Delivered':'Delegated',detail:`Expected ${Math.round(w.quality*100)}% quality. Time passes while you do other work.`});
-    return{day:s.day,time:time(s.minute),phase:s.phase,playerName:s.name,career,coworkers:this.colleagues(),messages,chats:d.chats.map(c=>({...c,stamp:`D${c.day} · ${time(c.minute)}`})),cases,calendar,
+    const snap:OfficeSnapshot={day:s.day,time:time(s.minute),phase:s.phase,playerName:s.name,career,coworkers:this.colleagues(),messages,chats:d.chats.map(c=>({...c,stamp:`D${c.day} · ${time(c.minute)}`})),cases,calendar,
       management:{unlocked:s.xp>=610||s.politics?.director==='player',level:career,policy:d.policy,morale:Math.round(d.morale),clientConfidence:Math.round(d.confidence),budget:Math.round(d.budget),culture:d.morale>=75?'People have each other’s backs':d.morale<40?'Trust needs rebuilding':d.policy==='growth'?'Ambitious, with a full calendar':d.policy==='craft'?'Careful work, realistic reviews':'Steady work and protected evenings',delegated:d.delegated.map(w=>({taskId:w.taskId,title:w.title,npcId:w.npcId,npcName:COWORKERS.find(n=>n.id===w.npcId)!.name,due:time(w.due),status:w.status,quality:w.quality})),negotiated:d.negotiated,briefing:s.politics?.director==='player'?'You won the director selection. Delegate up to five assignments per day, one active task per colleague. Director funding adds $40 to your daily team budget. Your platform sets the direction; your team still needs support.':s.xp>=980?'Lead the department: delegate up to four assignments per day, with one active task per colleague. Department funding adds $25 to your daily team budget. Set the policy, negotiate scope and protect team morale.':s.xp>=610?'Delegate up to two assignments per day. Match skills, trust and workload; results arrive in game time. Team budget funds help and deadline changes.':'Team leadership opens at 610 XP. Until then, earn trust, use focus blocks, and see how your decisions affect team morale and client confidence.'},
       tasks:s.tasks.map(t=>({id:t.id,title:t.title,action:t.action,done:t.done,delegated:d.delegated.some(w=>w.taskId===t.id&&w.status==='working')})),journal:[...d.journal.map(n=>({...n})),...(s.reactions?.entries.map(r=>({id:r.id,day:r.day,title:`${r.speaker}: ${r.cause}`,body:r.line+' '+reactionWhy(r)}))??[])],room:{...d.room},department:d.department,focusScheduled:d.focusScheduled};
+    this.cachedSnapshot=snap;
+    this.cachedSnapRev=rev;
+    this.cachedSnapDay=s.day;
+    this.cachedSnapMin=minFloor;
+    this.cachedSnapPhase=s.phase;
+    this.cachedSnapMoney=s.money;
+    this.cachedSnapXp=s.xp;
+    this.cachedSnapDept=d.department;
+    this.cachedSnapBudget=d.budget;
+    this.cachedSnapMorale=d.morale;
+    this.cachedSnapConf=d.confidence;
+    this.cachedSnapPolicy=d.policy;
+    this.cachedSnapWelcome=d.welcomeRead;
+    this.cachedSnapCases=d.cases.length;
+    this.cachedSnapDelegated=d.delegated.length;
+    this.cachedSnapReactions=reactionsLen;
+    return snap;
   }
 
   act(action:OfficeAction):ActionResult {
     this.sync();const s=this.sim.state,d=this.data;
     if(action.type==='read'){
-      const receipt=s.reactions?.entries.find(r=>r.id===action.id&&r.target.startsWith('client:'));if(receipt){receipt.read=true;return {ok:true,title:'Follow-up read',message:'The client’s response stays in your correspondence.'};}
-      if(action.id==='welcome'){d.welcomeRead=true;return{ok:true,title:'Message read',message:'The office guide is ready whenever you need it.'};}
-      const c=d.cases.find(c=>c.id===action.id);if(!c)return fail('Message unavailable','That message is no longer in the inbox.');c.read=true;return{ok:true,title:'Message read',message:'Choose a reply to make a decision.'};
+      const receipt=s.reactions?.entries.find(r=>r.id===action.id&&r.target.startsWith('client:'));if(receipt){receipt.read=true;this.sim.bumpRevision();return {ok:true,title:'Follow-up read',message:'The client’s response stays in your correspondence.'};}
+      if(action.id==='welcome'){d.welcomeRead=true;this.sim.bumpRevision();return{ok:true,title:'Message read',message:'The office guide is ready whenever you need it.'};}
+      const c=d.cases.find(c=>c.id===action.id);if(!c)return fail('Message unavailable','That message is no longer in the inbox.');c.read=true;this.sim.bumpRevision();return{ok:true,title:'Message read',message:'Choose a reply to make a decision.'};
     }
     if(action.type==='decorate'){
       if(action.layout&&!['classic','window','social'].includes(action.layout)||action.palette&&!['sage','clay','ink'].includes(action.palette)||action.desk&&!['minimal','creative','focused'].includes(action.desk))return fail('Choose a preset','Use one of the available room and desk presets.');
       if(action.layout)d.room.layout=action.layout;if(action.palette)d.room.palette=action.palette;if(action.desk)d.room.desk=action.desk;
+      this.sim.bumpRevision();
       return{ok:true,title:'A place that feels like yours',message:`${d.room.layout} apartment layout, ${d.room.palette} palette and ${d.room.desk} desk. Your choices are saved and visible in the world.`};
     }
     if(action.type==='case'||action.type==='reply'){
