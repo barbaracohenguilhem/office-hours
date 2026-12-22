@@ -470,7 +470,9 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
     const center = Math.round(35 + random() * 30);
     const bandWidth = (demanding ? 18 : 22) - roundIndex * 2;
     const phase = random() * 180;
-    const speed = (0.041 + roundIndex * 0.006) * (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.6 : 1);
+    const reducedMotion = (typeof document !== 'undefined' && document.documentElement?.dataset.reducedMotion === 'true')
+      || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    const speed = (0.041 + roundIndex * 0.006) * (reducedMotion ? 0.6 : 1);
     let started = false;
     let locked = false;
     let startedAt = 0;

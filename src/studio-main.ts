@@ -16,6 +16,7 @@ import { mountFloorWorkbench } from './floor-workbench';
 import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioStoryBusy } from './studio-stories';
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
+import { loadPreferences, savePreferences, applyDisplayPreferences, type TextSize } from './preferences';
 import './studio-stories-ui.css';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
 
@@ -39,7 +40,35 @@ let guideDismissed=!!restored;
 let lastWorkerMarkup='';
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
-const sound=new StudioSound();
+let prefs=loadPreferences();
+applyDisplayPreferences(prefs);
+const sound=new StudioSound(prefs.sound);
+sound.setVolumes(prefs);
+function syncStudioSoundButton(){
+ const button=document.querySelector<HTMLButtonElement>('#studio-sound');
+ if(!button)return;
+ button.setAttribute('aria-pressed',String(prefs.sound));
+ button.setAttribute('aria-label',prefs.sound?'Turn studio sound off':'Turn studio sound on');
+}
+async function toggleStudioSound(){
+ const next=!prefs.sound;
+ prefs=savePreferences({...prefs,sound:next});
+ await sound.setEnabled(next);
+ sound.setVolumes(prefs);
+ syncStudioSoundButton();
+}
+function unlockStudioAudio(event:Event){
+ if(!prefs.sound||!sound.enabled)return;
+ if(event.target instanceof Element&&event.target.closest('#studio-sound'))return;
+ void sound.unlock().then(running=>{
+  if(running){
+   window.removeEventListener('pointerdown',unlockStudioAudio);
+   window.removeEventListener('keydown',unlockStudioAudio);
+  }
+ });
+}
+window.addEventListener('pointerdown',unlockStudioAudio,{passive:true});
+window.addEventListener('keydown',unlockStudioAudio,{passive:true});
 let focusedStoryId:string|null=null, seenStoryIds=new Set<string>();
 type Panel='projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
 const panelTitles:Record<Panel,string>={projects:'Work in progress',team:'Your people',market:'Win the next client',ledger:'Keep the doors open',help:SHARED_UI.help,build:'Make room for ambition',furniture:'This part of the studio'};
@@ -82,7 +111,8 @@ function renderShell(){
  const invitation=document.createElement('button');invitation.className='studio-story-invitation';invitation.id='studio-story-invitation';invitation.hidden=true;app.append(invitation);
  const mobile=document.createElement('nav');mobile.className='studio-mobile-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="game-action" id="studio-mobile-next"></button><button class="game-action is-secondary" id="studio-mobile-more">More</button>';app.append(mobile);$('#studio-mobile-next').onclick=()=>studioNextAction().run();$('#studio-mobile-more').onclick=showStudioMore;
  $('#studio-chronicle').onclick=showChronicle;$('#studio-story-invitation').onclick=()=>{const next=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');if(next)showStory(next.id);};
- $('#studio-sound').onclick=async()=>{await sound.toggle();const button=$('#studio-sound');button.setAttribute('aria-pressed',String(sound.enabled));button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');};
+ $('#studio-sound').onclick=async()=>{await toggleStudioSound();};
+ syncStudioSoundButton();
 }
 function syncView(){
  const snap=engine.getSnapshot(),s=snap.state;scene.sync(snap);
@@ -159,9 +189,40 @@ function showStudioCamera(){
 }
 function showStudioPause(){
  const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
- body.innerHTML='<div class="game-pause-actions"></div>';
- const actions:[string,()=>void][]=[[SHARED_UI.resume,()=>{paused=false;closeModal();}],[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(sound.enabled?'On':'Off'),async()=>{await sound.toggle();showStudioPause();}]];
- for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action'+(label===SHARED_UI.resume?'':' is-secondary');button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
+ body.innerHTML=`<div class="game-pause-actions"><button class="game-action" id="studio-pause-resume">${SHARED_UI.resume}</button></div><section class="game-prefs" aria-label="Audio and accessibility preferences"><span class="game-eyebrow">AUDIO &amp; ACCESSIBILITY</span><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-master-volume">Master volume</label><output for="pref-master-volume" id="pref-master-value">${prefs.masterVolume}%</output></div><input type="range" id="pref-master-volume" min="0" max="100" step="1" value="${prefs.masterVolume}"></div><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-music-volume">Music &amp; ambient</label><output for="pref-music-volume" id="pref-music-value">${prefs.musicVolume}%</output></div><input type="range" id="pref-music-volume" min="0" max="100" step="1" value="${prefs.musicVolume}"></div><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-sfx-volume">Sound effects</label><output for="pref-sfx-volume" id="pref-sfx-value">${prefs.sfxVolume}%</output></div><input type="range" id="pref-sfx-volume" min="0" max="100" step="1" value="${prefs.sfxVolume}"></div><div class="game-pref-toggles"><button type="button" class="game-pref-toggle" id="pref-reduced-motion" aria-pressed="${prefs.reducedMotion}"><span>Reduced motion</span><b>${prefs.reducedMotion?'ON':'OFF'}</b></button><div class="game-pref-row" role="group" aria-label="UI text size"><span>UI text size</span><div class="game-pref-segmented"><button type="button" data-text-size-option="normal" aria-pressed="${prefs.textSize==='normal'}" class="${prefs.textSize==='normal'?'is-active':''}">Normal</button><button type="button" data-text-size-option="large" aria-pressed="${prefs.textSize==='large'}" class="${prefs.textSize==='large'?'is-active':''}">Large</button></div></div></div></section><div class="game-pause-actions" id="studio-pause-more"></div>`;
+ $('#studio-pause-resume',body).onclick=()=>{paused=false;closeModal();};
+ const bindSlider=(id:string,outputId:string,key:'masterVolume'|'musicVolume'|'sfxVolume')=>{
+  const input=$<HTMLInputElement>(id,body),output=$(outputId,body);
+  input.oninput=()=>{
+   prefs=savePreferences({...prefs,[key]:Number(input.value)});
+   output.textContent=`${prefs[key]}%`;
+   sound.setVolumes(prefs);
+  };
+ };
+ bindSlider('#pref-master-volume','#pref-master-value','masterVolume');
+ bindSlider('#pref-music-volume','#pref-music-value','musicVolume');
+ bindSlider('#pref-sfx-volume','#pref-sfx-value','sfxVolume');
+ $('#pref-reduced-motion',body).onclick=()=>{
+  prefs=savePreferences({...prefs,reducedMotion:!prefs.reducedMotion});
+  applyDisplayPreferences(prefs);
+  const btn=$('#pref-reduced-motion',body);
+  btn.setAttribute('aria-pressed',String(prefs.reducedMotion));
+  $('b',btn).textContent=prefs.reducedMotion?'ON':'OFF';
+ };
+ body.querySelectorAll<HTMLButtonElement>('[data-text-size-option]').forEach(btn=>{
+  btn.onclick=()=>{
+   const next=btn.dataset.textSizeOption as TextSize;
+   prefs=savePreferences({...prefs,textSize:next});
+   applyDisplayPreferences(prefs);
+   body.querySelectorAll<HTMLButtonElement>('[data-text-size-option]').forEach(option=>{
+    const active=option.dataset.textSizeOption===prefs.textSize;
+    option.classList.toggle('is-active',active);
+    option.setAttribute('aria-pressed',String(active));
+   });
+  };
+ });
+ const actions:[string,()=>void][]=[[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(prefs.sound?'On':'Off'),async()=>{await toggleStudioSound();const soundBtn=$('#studio-pause-sound',body);if(soundBtn)soundBtn.textContent='Sound · '+(prefs.sound?'On':'Off');}]];
+ for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action is-secondary';if(label.startsWith('Sound ·'))button.id='studio-pause-sound';button.textContent=label;button.onclick=run;$('#studio-pause-more',body).append(button);}
 }
 
 function openModal(title:string,kicker:string,closable=true,wide=false){

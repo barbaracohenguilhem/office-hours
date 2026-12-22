@@ -1,7 +1,10 @@
+import type { AudioVolumes } from './preferences';
+
 /**
  * An original, deliberately quiet procedural soundscape for Independent.
- * Construction and update never unlock audio: call toggle directly from a user
- * gesture. The controller owns preferences and passes actual simulation activity.
+ * Construction and update never unlock audio: call toggle, setEnabled, or
+ * unlock directly from a user gesture. The controller owns preferences and
+ * passes actual simulation activity.
  */
 export interface StudioSoundState {
   minute: number;
@@ -35,6 +38,9 @@ export class StudioSound {
   private requested = false;
   private disposed = false;
   private transition = 0;
+  private masterVolume = 100;
+  private musicVolume = 100;
+  private sfxVolume = 100;
   private suspendTimer: ReturnType<typeof setTimeout> | null = null;
   private nextWork = 0;
   private nextNote = 0;
@@ -45,17 +51,55 @@ export class StudioSound {
     inConversation: false, paused: true,
   };
 
-  constructor() {
+  constructor(initialEnabled = false) {
+    this.requested = Boolean(initialEnabled);
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility);
   }
 
   get enabled(): boolean { return this.requested && !this.disposed; }
 
-  /** Must be called in the sound button's click/tap handler, not on page load. */
-  async toggle(): Promise<boolean> {
+  setVolumes(volumes: Partial<AudioVolumes>): void {
+    if (volumes.masterVolume !== undefined) {
+      this.masterVolume = clamp(finite(volumes.masterVolume, this.masterVolume), 0, 100);
+    }
+    if (volumes.musicVolume !== undefined) {
+      this.musicVolume = clamp(finite(volumes.musicVolume, this.musicVolume), 0, 100);
+    }
+    if (volumes.sfxVolume !== undefined) {
+      this.sfxVolume = clamp(finite(volumes.sfxVolume, this.sfxVolume), 0, 100);
+    }
+    this.mix();
+  }
+
+  /** Must be called in a user gesture handler to resume a persisted enabled state. */
+  async unlock(): Promise<boolean> {
+    if (this.disposed || !this.requested) return false;
+    if (this.context?.state === 'running') {
+      this.mix();
+      return true;
+    }
+    const version = ++this.transition;
+    try {
+      this.createContext();
+      const context = this.context;
+      if (!context) return false;
+      await context.resume();
+      if (version !== this.transition || this.disposed || !this.requested) return this.enabled;
+      if (context.state !== 'running') return false;
+      this.nextWork = context.currentTime + .7;
+      this.nextNote = context.currentTime + 4;
+      this.mix();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Must be called in a user gesture handler, not on page load. */
+  async setEnabled(value: boolean): Promise<boolean> {
     if (this.disposed) return false;
     const version = ++this.transition;
-    this.requested = !this.requested;
+    this.requested = Boolean(value);
     if (this.suspendTimer !== null) {
       clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
@@ -90,6 +134,11 @@ export class StudioSound {
       this.mix();
       return this.enabled;
     }
+  }
+
+  /** Must be called in the sound button's click/tap handler, not on page load. */
+  async toggle(): Promise<boolean> {
+    return this.setEnabled(!this.requested);
   }
 
   update(state: StudioSoundState): void {
@@ -227,11 +276,14 @@ export class StudioSound {
 
   private mix(): void {
     if (!this.context || !this.master || !this.activity || !this.room || !this.rain) return;
-    this.smooth(this.master.gain, this.requested && this.visible() && !this.disposed ? .23 : 0, .045);
+    const masterScale = this.masterVolume / 100;
+    const ambientScale = this.musicVolume / 100;
+    const sfxScale = this.sfxVolume / 100;
+    this.smooth(this.master.gain, this.requested && this.visible() && !this.disposed ? .23 * masterScale : 0, .045);
     const quiet = this.state.paused ? .16 : this.state.inConversation ? .65 : 1;
-    this.smooth(this.activity.gain, this.state.paused ? 0 : this.state.inConversation ? .55 : 1, .09);
-    this.smooth(this.room.gain, .014 * quiet, .7);
-    this.smooth(this.rain.gain, this.state.weather === 'rain' ? .07 * quiet : 0, 1.7);
+    this.smooth(this.activity.gain, (this.state.paused ? 0 : this.state.inConversation ? .55 : 1) * sfxScale, .09);
+    this.smooth(this.room.gain, .014 * quiet * ambientScale, .7);
+    this.smooth(this.rain.gain, this.state.weather === 'rain' ? .07 * quiet * ambientScale : 0, 1.7);
   }
 
   private smooth(parameter: AudioParam, target: number, fade: number): void {
@@ -280,14 +332,15 @@ export class StudioSound {
   private tone(frequency: number, duration: number, amplitude: number, delay = 0, cue = false): void {
     const context = this.context;
     const destination = cue ? this.master : this.activity;
-    if (!context || !destination || !this.audible() || this.voices.size >= 20) return;
+    const scaledAmplitude = cue ? amplitude * (this.sfxVolume / 100) : amplitude;
+    if (!context || !destination || !this.audible() || scaledAmplitude <= 0 || this.voices.size >= 20) return;
     const source = context.createOscillator();
     source.type = 'sine';
     source.frequency.value = frequency;
     const gain = context.createGain();
     const start = context.currentTime + delay;
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(amplitude, start + Math.min(.09, duration * .2));
+    gain.gain.linearRampToValueAtTime(scaledAmplitude, start + Math.min(.09, duration * .2));
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
     source.connect(gain); gain.connect(destination);
     const voice = { source, nodes: [source, gain] };
