@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SoftwareRenderer } from './software-renderer';
+import type { SoftwareRenderer } from './software-renderer';
 import { createFloorProps, type FloorVisualState } from './floor-props';
 import type { FloorEngine } from './floor-engine';
 import { createNeighborhood } from './neighborhood';
@@ -58,6 +58,7 @@ const PALETTE = {
  * screenMovement() to convert keyboard/joystick screen directions into those axes. */
 export class OfficeWorld {
   public renderer: THREE.WebGLRenderer | SoftwareRenderer;
+  private readonly usingSoftwareRenderer: boolean;
   private scene = new THREE.Scene();
   private overheadCamera = new THREE.OrthographicCamera(-18, 18, 13, -13, 0.1, 150);
   private softwareFollowCamera = new THREE.OrthographicCamera(-8, 8, 5.4, -5.4, .1, 150);
@@ -77,13 +78,18 @@ export class OfficeWorld {
   private homeBaseObstacles: Rect[] = [];
   private homeStations: Station[] = [];
   private roomStyle: RoomStyle = { layout: 'classic', palette: 'sage', desk: 'minimal' };
-  private roomSignature = '';
+  private homeRoomSignature = '';
+  private deskStyleSignature = '';
   private deskDecor = new THREE.Group();
   private storedDecor: string[] = [];
   private bedDecor = new THREE.Group();
   private kitchenDecor = new THREE.Group();
   private office = new THREE.Group();
   private home = new THREE.Group();
+  private homeBuilt = false;
+  private operationsBuilt = false;
+  private terraceBuilt = false;
+  private neighborhoodBuilt = false;
   private player: Character;
   private npcs: NPC[] = [];
   private overheardScene: OverheardScene | null = null;
@@ -96,6 +102,7 @@ export class OfficeWorld {
   private decor = new THREE.Group();
   private homeDecor = new THREE.Group();
   private decorSignature = '';
+  private homeDecorSignature = '';
   private sun: THREE.DirectionalLight;
   private ambient: THREE.HemisphereLight;
   private obstacles: Rect[] = [];
@@ -103,20 +110,25 @@ export class OfficeWorld {
   private homeObstacles: Rect[] = [];
   private isHome = false;
   private isNeighborhood=false;
-  private neighborhoodData=createNeighborhood();
+  private neighborhoodData: ReturnType<typeof createNeighborhood> | null = null;
   private eveningActors=new Map<string,Character>();
   private cityResidents:Character[]=[];
   private eveningCastSignature='';
+  private cachedEveningCast: { person: string | null; venue: 'cafe' | 'park' | 'bookshop' | null } | null = null;
   private mementoGroup=new THREE.Group();
   private mementoSignature='';
+  private cachedMementos: string[] = [];
   private personalHome=new THREE.Group();
   private shelfObjects=new Map<Person,THREE.Group>();
   private shelfStations:Station[]=[];
+  private cachedKeepsakes: Person[] = [];
   private visit:{person:Person;station:'coffee'|'lounge';talking:boolean}|null=null;
   private rememberedCamera:{mode:CameraMode;yaw:number;zoom:number}|null=null;
   private personalHomeSignature='';
+  private cachedPersonalHome: { pet: boolean; bond: number; completed: string[] } | null = null;
   private homeTools=new Map<HomePose,THREE.Group>();
   private growing=new THREE.Group();private growth=-2;
+  private cachedGardenGrowth: number | null = null;
   private cat:THREE.Group|null=null;
   private catTail:THREE.Mesh|null=null;
   private catBond=0;
@@ -149,16 +161,32 @@ export class OfficeWorld {
   private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
   private pointerLeave = () => { this.hoverStation = ''; };
 
-  constructor(private canvas: HTMLCanvasElement) {
+  static async create(canvas: HTMLCanvasElement): Promise<OfficeWorld> {
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
     // emit an initialization error, and keep the original canvas and its input events.
     const attributes: WebGLContextAttributes = { antialias: true, alpha: false, powerPreference: 'high-performance' };
     let gl: WebGL2RenderingContext | null = null;
     try { gl = canvas.getContext('webgl2', attributes); } catch { /* Software rendering remains available. */ }
+    let renderer: THREE.WebGLRenderer | SoftwareRenderer;
+    let usingSoftware = false;
     if (gl) {
-      try { this.renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false, powerPreference: 'high-performance' }); }
-      catch { this.renderer = new SoftwareRenderer(canvas); }
-    } else this.renderer = new SoftwareRenderer(canvas);
+      try { renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false, powerPreference: 'high-performance' }); }
+      catch {
+        const { SoftwareRenderer } = await import('./software-renderer');
+        renderer = new SoftwareRenderer(canvas);
+        usingSoftware = true;
+      }
+    } else {
+      const { SoftwareRenderer } = await import('./software-renderer');
+      renderer = new SoftwareRenderer(canvas);
+      usingSoftware = true;
+    }
+    return new OfficeWorld(canvas, renderer, usingSoftware);
+  }
+
+  private constructor(private canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer | SoftwareRenderer, usingSoftwareRenderer: boolean) {
+    this.renderer = renderer;
+    this.usingSoftwareRenderer = usingSoftwareRenderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -182,16 +210,9 @@ export class OfficeWorld {
     this.scene.add(this.sun);
     const fill = new THREE.DirectionalLight('#dce9ef', 1.1); fill.position.set(-12, 9, 13); this.scene.add(fill);
     this.scene.add(this.office, this.home, this.operations, this.terrace);
-    this.buildOffice(); this.buildHome(); this.buildDepartments(); this.home.visible = false; this.operations.visible = false; this.terrace.visible = false;
-    this.scene.add(this.neighborhoodData.group);this.neighborhoodData.group.visible=false;
-    this.bake(this.neighborhoodData.group);
-    for(const station of this.neighborhoodData.stations)this.makeStation(station,this.neighborhoodData.group);
-    this.label(this.neighborhoodData.group,'AFTERGLOW',-6.1,3.65,-6.55,3.6,.42,'#f7dfad','#395256');
-    this.label(this.neighborhoodData.group,'SECOND CHAPTER',4.65,3.3,-7.3,3.4,.34,'#f7dfad','#395256');
-    const colors=['#cf7860','#608daa','#c6a44d','#9275a6'];
-    for(const [i,id] of ['maya','theo','jules','leon'].entries()){const c=this.character(colors[i],['#d5a17b','#dca984','#966d50','#c49a79'][i],['#503c31','#3c3735','#4f3a29','#322b29'][i],i+1,true);c.root.visible=false;this.neighborhoodData.group.add(c.root);this.eveningActors.set(id,c);}
-    const resident=this.character('#a1a98e','#b78965','#433b36',6,true);resident.root.position.set(0,.04,2);this.neighborhoodData.group.add(resident.root);this.cityResidents.push(resident);
-    this.home.add(this.mementoGroup);
+    this.buildOffice();
+    this.home.visible = false; this.operations.visible = false; this.terrace.visible = false;
+    this.home.add(this.mementoGroup, this.personalHome);
     this.office.add(this.decor, this.deskDecor); this.home.add(this.homeDecor, this.bedDecor, this.kitchenDecor);
     this.player = this.character('#e6764e', '#dba47f', '#493b32', 0);
     this.player.root.position.set(-3.4, 0.04, 3.5);
@@ -208,7 +229,7 @@ export class OfficeWorld {
     this.obstacles = this.officeObstacles; this.rebuildGrid();
     canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
     canvas.addEventListener('pointerleave', this.pointerLeave);
-    this.resize(); this.setTime(540); this.applyHomeLayout(); this.setRoomStyle(this.roomStyle);
+    this.resize(); this.setTime(540); this.setRoomStyle(this.roomStyle);
   }
 
   private material(color: string, roughness = 0.8, metalness = 0) {
@@ -565,6 +586,7 @@ export class OfficeWorld {
   }
 
   private buildHome() {
+    const prevObstacles = this.obstacles;
     const h = this.home; this.obstacles = this.homeObstacles;
     this.box(h, 0, -.31, 0, 15, .6, 12.2, '#a89a85');
     this.box(h, 0, .01, 0, 14.8, .05, 12, PALETTE.oakLight);
@@ -649,6 +671,29 @@ export class OfficeWorld {
     this.homeBaseObstacles = this.obstacles.map(o => ({ ...o }));
     for(const part of this.homeParts.values())this.bake(part.group);
     this.bake(h);
+    this.obstacles = prevObstacles;
+  }
+
+  private ensureHomeBuilt() {
+    if (this.homeBuilt) return;
+    this.homeBuilt = true;
+    this.buildHome();
+    this.applyHomeRoomStyle();
+    this.applyHomeDecor(this.storedDecor);
+    if (this.cachedKeepsakes.length) this.setKeepsakes(this.cachedKeepsakes);
+    if (this.cachedGardenGrowth !== null) {
+      const stage = this.cachedGardenGrowth;
+      this.growth = -2;
+      this.setGardenGrowth(stage);
+    }
+    if (this.cachedMementos.length) {
+      this.mementoSignature = '';
+      this.setMementos(this.cachedMementos);
+    }
+    if (this.cachedPersonalHome) {
+      this.personalHomeSignature = '';
+      this.setPersonalHome(this.cachedPersonalHome.pet, this.cachedPersonalHome.bond, this.cachedPersonalHome.completed);
+    }
   }
 
 
@@ -724,37 +769,50 @@ export class OfficeWorld {
       palette: ['sage','clay','ink'].includes(style.palette ?? '') ? style.palette! : this.roomStyle.palette,
       desk: ['minimal','creative','focused'].includes(style.desk ?? '') ? style.desk! : this.roomStyle.desk,
     };
-    const signature = `${next.layout}/${next.palette}/${next.desk}`; if (signature === this.roomSignature) return;
+    const homeSig = `${next.layout}/${next.palette}`;
+    const homeChanged = homeSig !== this.homeRoomSignature;
+    const deskChanged = next.desk !== this.deskStyleSignature;
+    if (!homeChanged && !deskChanged) return;
     if (this.playerActivity === 'rest' || this.playerActivity === 'typing') this.setPlayerActivity('idle');
-    this.roomStyle = next; this.roomSignature = signature; this.applyHomeLayout();
+    this.roomStyle = next;
+    if (this.homeBuilt && homeChanged) this.applyHomeRoomStyle();
+    if (deskChanged) {
+      this.deskStyleSignature = next.desk;
+      this.deskDecor.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.deskDecor.clear();
+      if (next.desk === 'creative') {
+        this.box(this.deskDecor, -4.92, 1.126, -.03, 2.12, .018, 1.05, '#d7b16b', false);
+        for (let i = 0; i < 4; i++) this.box(this.deskDecor, -5.63 + i * .15, 1.16, -.41, .115, .02, .17, ['#e59177','#8aada3','#e6c66f','#b5a4bb'][i], false);
+        this.cyl(this.deskDecor, -3.63, 1.29, -.65, .11, .09, .28, '#bd795b');
+        for (let i = 0; i < 3; i++) this.rod(this.deskDecor, new THREE.Vector3(-3.67 + i * .04,1.35,-.65),new THREE.Vector3(-3.7 + i * .075,1.65,-.65),.014,['#dc7856','#628c88','#d0af55'][i]);
+        this.box(this.deskDecor, -5.95, 1.2, .01, .35, .09, .4, '#6e8f89');
+      } else if (next.desk === 'focused') {
+        this.box(this.deskDecor, -4.92, 1.126, -.03, 2.12, .018, 1.05, '#405b6d', false);
+        const screen = new THREE.Group(); screen.position.set(-5.74,1.13,-.64); screen.scale.setScalar(.55); screen.rotation.y = .26; this.deskDecor.add(screen); this.monitor(screen,0,0,0,true);
+        this.box(this.deskDecor, -3.66, 1.17, -.12, .25, .07, .32, '#ece8d8');
+        this.box(this.deskDecor, -3.66, 1.21, -.12, .18, .008, .21, '#8eaa9e', false);
+      } else {
+        this.box(this.deskDecor,-5.6,1.15,-.13,.32,.04,.43,'#ece8d8');
+        this.box(this.deskDecor,-5.6,1.176,-.13,.26,.008,.035,'#9eaf9c',false);
+      }
+    }
+  }
+  private applyHomeRoomStyle() {
+    const signature = `${this.roomStyle.layout}/${this.roomStyle.palette}`;
+    if (signature === this.homeRoomSignature) return;
+    this.homeRoomSignature = signature;
+    this.applyHomeLayout();
     const schemes = {
       sage: { dark: '#32594e', soft: '#8aa699', stripe: '#6c9182', sofa: '#aa805e', wall: '#e6d8c3', side: '#dbd1bd' },
       clay: { dark: '#865447', soft: '#cd9d83', stripe: '#b0806c', sofa: '#b77559', wall: '#edd9c7', side: '#dfc4b3' },
       ink: { dark: '#364e65', soft: '#8aabb8', stripe: '#617f96', sofa: '#536d87', wall: '#e0e3dc', side: '#cbd6d4' },
     };
-    const scheme = schemes[next.palette];
+    const scheme = schemes[this.roomStyle.palette];
     const mapping: Record<string,string> = { '32594e': scheme.dark, '8aa699': scheme.soft, '6c9182': scheme.stripe, 'aa805e': scheme.sofa, 'e6d8c3': scheme.wall, 'dbd1bd': scheme.side, '537767': scheme.dark };
     this.home.traverse(object => {
       if (!(object instanceof THREE.Mesh) || !(object.material instanceof THREE.MeshStandardMaterial) || object.material.map) return;
       const original = object.userData.roomBaseColor ?? object.material.color.getHexString(); object.userData.roomBaseColor = original;
       if (mapping[original]) object.material = this.material(mapping[original]);
     });
-    this.deskDecor.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); this.deskDecor.clear();
-    if (next.desk === 'creative') {
-      this.box(this.deskDecor, -4.92, 1.126, -.03, 2.12, .018, 1.05, '#d7b16b', false);
-      for (let i = 0; i < 4; i++) this.box(this.deskDecor, -5.63 + i * .15, 1.16, -.41, .115, .02, .17, ['#e59177','#8aada3','#e6c66f','#b5a4bb'][i], false);
-      this.cyl(this.deskDecor, -3.63, 1.29, -.65, .11, .09, .28, '#bd795b');
-      for (let i = 0; i < 3; i++) this.rod(this.deskDecor, new THREE.Vector3(-3.67 + i * .04,1.35,-.65),new THREE.Vector3(-3.7 + i * .075,1.65,-.65),.014,['#dc7856','#628c88','#d0af55'][i]);
-      this.box(this.deskDecor, -5.95, 1.2, .01, .35, .09, .4, '#6e8f89');
-    } else if (next.desk === 'focused') {
-      this.box(this.deskDecor, -4.92, 1.126, -.03, 2.12, .018, 1.05, '#405b6d', false);
-      const screen = new THREE.Group(); screen.position.set(-5.74,1.13,-.64); screen.scale.setScalar(.55); screen.rotation.y = .26; this.deskDecor.add(screen); this.monitor(screen,0,0,0,true);
-      this.box(this.deskDecor, -3.66, 1.17, -.12, .25, .07, .32, '#ece8d8');
-      this.box(this.deskDecor, -3.66, 1.21, -.12, .18, .008, .21, '#8eaa9e', false);
-    } else {
-      this.box(this.deskDecor,-5.6,1.15,-.13,.32,.04,.43,'#ece8d8');
-      this.box(this.deskDecor,-5.6,1.176,-.13,.26,.008,.035,'#9eaf9c',false);
-    }
   }
   public getRoomStyle(): RoomStyle { return { ...this.roomStyle }; }
 
@@ -766,7 +824,8 @@ export class OfficeWorld {
     this.box(parent,1.62,1.25,5.58,.13,.32,.05,PALETTE.gold);
     this.sphere(parent,1.62,1.27,5.615,.027,PALETTE.cream);
   }
-  private buildDepartments() {
+  private buildOperations() {
+    const prevObstacles = this.obstacles;
     const o = this.operations; this.obstacles = this.operationsObstacles;
     this.box(o,0,-.3,0,18,.6,12,'#a8aaa0'); this.box(o,0,.012,0,17.8,.035,11.9,'#c7ceca');
     for (let x = -8; x <= 8; x+=1) for (let z = -5; z <= 5; z+=1) this.box(o,x,.035,z,.975,.018,.975,(x+z)%2 ? '#c9cfca':'#bbc6c2',false);
@@ -791,6 +850,15 @@ export class OfficeWorld {
     this.plant(o,7.85,-4.9,.05,1.1,'#d0b189');this.block(7.85,-4.9,.8,.8);this.plant(o,-7.85,4.75,.05,1.05,'#c58b68');this.block(-7.85,4.75,.8,.8);
     this.clock(o,.1,2.75,-5.82);this.departmentEntrance(o);this.bake(o);for(const station of DEPARTMENT_STATIONS.operations)this.makeStation(station,o);
     const worker=this.character('#7a9698','#bb8b68','#3d3832',6);worker.root.position.set(-4.2,.04,.28);worker.root.rotation.y=Math.PI;worker.seated=true;o.add(worker.root);this.departmentWorkers.push(worker);
+    this.obstacles = prevObstacles;
+  }
+  private ensureOperationsBuilt() {
+    if (this.operationsBuilt) return;
+    this.operationsBuilt = true;
+    this.buildOperations();
+  }
+  private buildTerrace() {
+    const prevObstacles = this.obstacles;
     const t=this.terrace;this.obstacles=this.terraceObstacles;
     this.box(t,0,-.3,0,18,.6,12,'#8f9e99');this.box(t,0,.015,0,17.85,.03,11.9,'#cbd1c7');
     for(let x=-8;x<=8;x+=2)for(let z=-5;z<=5;z+=2)this.box(t,x,.036,z,1.965,.012,1.965,((x+z)%4)?'#b7c1b8':'#c7cdbf',false);
@@ -814,30 +882,68 @@ export class OfficeWorld {
     this.plant(t,7.7,-4.6,.05,1.5,'#c0a384');this.block(7.7,-4.6,.95,.95);
     this.plant(t,7.7,4.63,.05,1.2,'#c0a384');this.block(7.7,4.63,.9,.9);
     this.departmentEntrance(t);this.bake(t);for(const station of DEPARTMENT_STATIONS.terrace)this.makeStation(station,t);
+    this.obstacles = prevObstacles;
+  }
+  private ensureTerraceBuilt() {
+    if (this.terraceBuilt) return;
+    this.terraceBuilt = true;
+    this.buildTerrace();
+  }
+  private ensureNeighborhoodBuilt() {
+    if (this.neighborhoodBuilt) return;
+    this.neighborhoodBuilt = true;
+    const data = createNeighborhood();
+    this.neighborhoodData = data;
+    this.scene.add(data.group);
+    data.group.visible = this.isNeighborhood;
+    this.bake(data.group);
+    for (const station of data.stations) this.makeStation(station, data.group);
+    this.label(data.group, 'AFTERGLOW', -6.1, 3.65, -6.55, 3.6, .42, '#f7dfad', '#395256');
+    this.label(data.group, 'SECOND CHAPTER', 4.65, 3.3, -7.3, 3.4, .34, '#f7dfad', '#395256');
+    const colors = ['#cf7860', '#608daa', '#c6a44d', '#9275a6'];
+    for (const [i, id] of ['maya', 'theo', 'jules', 'leon'].entries()) {
+      const c = this.character(colors[i], ['#d5a17b', '#dca984', '#966d50', '#c49a79'][i], ['#503c31', '#3c3735', '#4f3a29', '#322b29'][i], i + 1, true);
+      c.root.visible = false;
+      data.group.add(c.root);
+      this.eveningActors.set(id, c);
+    }
+    const resident = this.character('#a1a98e', '#b78965', '#433b36', 6, true);
+    resident.root.position.set(0, .04, 2);
+    data.group.add(resident.root);
+    this.cityResidents.push(resident);
+    if (this.cachedEveningCast) {
+      this.eveningCastSignature = '';
+      this.setEveningCast(this.cachedEveningCast.person, this.cachedEveningCast.venue);
+    }
   }
   private setRoomVisibility() {
-    this.home.visible=this.isHome&&!this.isNeighborhood;this.neighborhoodData.group.visible=this.isNeighborhood;this.office.visible=!this.isHome&&this.department==='studio';this.operations.visible=!this.isHome&&this.department==='operations';this.terrace.visible=!this.isHome&&this.department==='terrace';
-    this.obstacles=this.isNeighborhood?this.neighborhoodData.obstacles:this.isHome?this.homeObstacles:this.department==='operations'?this.operationsObstacles:this.department==='terrace'?this.terraceObstacles:this.officeObstacles;
+    this.home.visible=this.isHome&&!this.isNeighborhood;if(this.neighborhoodData)this.neighborhoodData.group.visible=this.isNeighborhood;this.office.visible=!this.isHome&&this.department==='studio';this.operations.visible=!this.isHome&&this.department==='operations';this.terrace.visible=!this.isHome&&this.department==='terrace';
+    this.obstacles=this.isNeighborhood?(this.neighborhoodData?.obstacles??[]):this.isHome?this.homeObstacles:this.department==='operations'?this.operationsObstacles:this.department==='terrace'?this.terraceObstacles:this.officeObstacles;
     const bg=this.isNeighborhood?'#293d4d':!this.isHome&&this.department==='terrace'?'#cedfdb':'#e7e6da';this.scene.background=new THREE.Color(bg);if(this.scene.fog instanceof THREE.Fog)this.scene.fog.color.set(bg);
   }
   public setDepartment(department: Department) {
     if(!['studio','operations','terrace'].includes(department))return;
     if(!this.isHome&&this.department===department)return;
+    if(department==='operations')this.ensureOperationsBuilt();
+    else if(department==='terrace')this.ensureTerraceBuilt();
     this.setPlayerActivity('idle');this.isHome=false;this.isNeighborhood=false;this.department=department;this.setRoomVisibility();this.stop();this.rebuildGrid();
     this.player.root.position.set(department==='studio'?0:0,.04,department==='studio'?6.35:4.5);this.player.root.rotation.y=Math.PI;
     this.cameraTarget.copy(this.player.root.position);this.resetCamera();this.setTime(this.time);if(department==='studio')this.refreshCoworkerRoutes();
   }
   public getDepartment(): Department { return this.department; }
-  public getHomeStations(): Station[] { const stations=this.homeStations.map(s=>({...s}));if(this.cat?.visible)stations.push({id:'home-cat',name:'Miso',x:-.7,z:2.16,color:'#c69c72',hint:'A little company · 20 min'});stations.push({id:'home-projects',name:'My own projects',x:-1.4,z:4.5,color:'#82986d',hint:'Make something that belongs to you'});return [...stations,...this.shelfStations,{id:'home-window',name:'The window garden',x:1.56,z:-4.18,color:'#82966c',hint:'Your plants and personal projects'}]; }
+  public getHomeStations(): Station[] { if(!this.homeBuilt)this.ensureHomeBuilt();const stations=this.homeStations.map(s=>({...s}));if(this.cat?.visible)stations.push({id:'home-cat',name:'Miso',x:-.7,z:2.16,color:'#c69c72',hint:'A little company · 20 min'});stations.push({id:'home-projects',name:'My own projects',x:-1.4,z:4.5,color:'#82986d',hint:'Make something that belongs to you'});return [...stations,...this.shelfStations,{id:'home-window',name:'The window garden',x:1.56,z:-4.18,color:'#82966c',hint:'Your plants and personal projects'}]; }
   public getDepartmentStations(department: Department): Station[] { return (department==='studio'?[...STATIONS,STUDIO_ELEVATOR]:DEPARTMENT_STATIONS[department]).map(s=>({...s})); }
-  public getActiveStations(): Station[] { return this.isNeighborhood?this.neighborhoodData.stations.map(s=>({...s})):this.isHome?this.getHomeStations():this.getDepartmentStations(this.department); }
+  public getActiveStations(): Station[] { return this.isNeighborhood?(this.neighborhoodData?.stations??[]).map(s=>({...s})):this.isHome?this.getHomeStations():this.getDepartmentStations(this.department); }
   public setEveningArea(area:'home'|'neighborhood'){
     if(!this.isHome)return;const city=area==='neighborhood';if(city===this.isNeighborhood)return;
+    if(city)this.ensureNeighborhoodBuilt();
     this.setPlayerActivity('idle');this.isNeighborhood=city;this.setRoomVisibility();this.stop();this.rebuildGrid();
     this.player.root.position.set(city?0:-.5,.04,city?6:4.3);this.player.root.rotation.y=Math.PI;
     this.cameraTarget.copy(this.player.root.position);this.resetCamera();this.setTime(this.time);
   }
   public setEveningCast(person:string|null,venue:'cafe'|'park'|'bookshop'|null){
+    this.cachedEveningCast={person,venue};
+    if(!this.neighborhoodBuilt||!this.neighborhoodData)return;
     const signature=`${person}/${venue}`;if(signature===this.eveningCastSignature)return;this.eveningCastSignature=signature;
     for(const [id,c] of this.eveningActors){c.root.visible=id===person&&!!venue;if(c.root.visible&&venue){const p=this.neighborhoodData.gatherings[venue];c.root.position.set(p.x+.72,.04,p.z);c.root.rotation.y=-Math.PI/2;}}
   }
@@ -851,7 +957,10 @@ export class OfficeWorld {
     const spoon=prop('stir',this.player.rightArm);this.rod(spoon,new THREE.Vector3(0,-.47,.06),new THREE.Vector3(0,-.76,.12),.019,'#a67a4c');this.sphere(spoon,0,-.78,.12,.045,'#b58a59',[1,.5,1]);
   }
   public setGardenGrowth(stage:number){
-    stage=Math.max(-1,Math.min(4,Math.floor(stage)));if(this.growth===stage)return;this.growth=stage;
+    stage=Math.max(-1,Math.min(4,Math.floor(stage)));
+    this.cachedGardenGrowth=stage;
+    if(!this.homeBuilt)return;
+    if(this.growth===stage)return;this.growth=stage;
     if(!this.growing.parent)this.personalHome.add(this.growing);
     this.growing.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});this.growing.clear();
     if(stage<0)return;
@@ -861,6 +970,8 @@ export class OfficeWorld {
   }
   public setPersonalHome(pet:boolean,bond:number,completed:string[]){
     this.catBond=bond;
+    this.cachedPersonalHome={pet,bond,completed:[...completed]};
+    if(!this.homeBuilt)return;
     const signature=`${pet}/${completed.join('|')}`;if(signature===this.personalHomeSignature)return;this.personalHomeSignature=signature;
     if(!this.personalHome.parent)this.home.add(this.personalHome);
     if(pet&&!this.cat){
@@ -885,6 +996,8 @@ export class OfficeWorld {
     }
   }
   public setMementos(items:string[]){
+    this.cachedMementos=[...items];
+    if(!this.homeBuilt)return;
     const signature=[...items].sort().join('|');if(signature===this.mementoSignature)return;this.mementoSignature=signature;
     const old=new Set<THREE.BufferGeometry>();this.mementoGroup.traverse(o=>{if(o instanceof THREE.Mesh)old.add(o.geometry);});this.mementoGroup.clear();old.forEach(g=>g.dispose());
     for(const [i,id] of items.slice(0,13).entries()){const col=i%7,row=Math.floor(i/7),x=-6.55+col*.88,y=2.55-row*.83;const color=id.startsWith('craft')?'#dd966d':id.startsWith('connection')?'#9aae8b':id.startsWith('independence')?'#89aebc':'#c9b05f';
@@ -893,6 +1006,8 @@ export class OfficeWorld {
     }
   }
   public setKeepsakes(who:Person[]){
+    this.cachedKeepsakes=[...who];
+    if(!this.homeBuilt)return;
     if(!this.shelfObjects.size&&!who.length)return;
     this.shelfStations=[];
     for(const [i,person] of CAST.entries()){
@@ -959,7 +1074,7 @@ export class OfficeWorld {
   public capturePhoto():Promise<Blob>{this.renderer.render(this.scene,this.camera);return new Promise((resolve,reject)=>this.canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Scene capture failed')),'image/png'));}
   public setCameraMode(mode: CameraMode) {
     if(mode!=='overhead'&&mode!=='follow')return;
-    this.cameraMode=mode;this.camera=mode==='follow'?(this.renderer instanceof SoftwareRenderer?this.softwareFollowCamera:this.followCamera):this.overheadCamera;
+    this.cameraMode=mode;this.camera=mode==='follow'?(this.usingSoftwareRenderer?this.softwareFollowCamera:this.followCamera):this.overheadCamera;
     if(mode==='follow')this.cameraTarget.copy(this.player.root.position).y=1.0;
     this.positionCamera(true);
   }
@@ -1060,7 +1175,7 @@ export class OfficeWorld {
   private bake(root: THREE.Group) {
     // Keep each convex primitive separate for the CPU painter; GPU rendering still
     // merges static geometry to minimise draw calls.
-    if (this.renderer instanceof SoftwareRenderer) return;
+    if (this.usingSoftwareRenderer) return;
     root.updateMatrixWorld(true);
     const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[]; cast: boolean; backdrop: boolean }>();
     const removals: THREE.Mesh[] = [];
@@ -1285,6 +1400,7 @@ export class OfficeWorld {
   }
   public setHome(home: boolean) {
     if (this.isHome === home&&!(this.isNeighborhood&&!home)) return;
+    if (home) this.ensureHomeBuilt();
     this.setPlayerActivity('idle'); this.isHome = home;this.isNeighborhood=false; if (!home) this.department = 'studio';
     this.setRoomVisibility();
     this.player.root.position.set(home ? -.5 : -3.4, .04, home ? 2.8 : 3.5); this.player.root.rotation.y = Math.PI;
@@ -1293,25 +1409,35 @@ export class OfficeWorld {
   }
   public setDecor(items: string[]) {
     const signature = [...new Set(items)].sort().join('|');
-    if (signature === this.decorSignature) return;
-    this.decorSignature = signature; this.storedDecor = [...items];
-    for (const group of [this.decor, this.homeDecor, this.bedDecor, this.kitchenDecor]) {
+    this.storedDecor = [...items];
+    if (signature !== this.decorSignature) {
+      this.decorSignature = signature;
+      this.decor.traverse(obj => { if (obj instanceof THREE.Mesh) obj.geometry.dispose(); });
+      this.decor.clear();
+      // Upgrade identifiers can be descriptive; unknown skill purchases need no visual change.
+      if (items.some(i => /plant|green/i.test(i))) this.plant(this.decor, -5.94, -.89, 1.15, .55, PALETTE.orange);
+      if (items.some(i => /lamp|light/i.test(i))) {
+        this.cyl(this.decor, -5.97, 1.17, -.07, .15, .15, .05, PALETTE.gold);
+        this.rod(this.decor, new THREE.Vector3(-5.97, 1.18, -.07), new THREE.Vector3(-5.97, 1.75, -.07), .026, PALETTE.gold);
+        this.cyl(this.decor, -5.97, 1.76, -.07, .1, .24, .19, PALETTE.forest);
+      }
+      if (items.some(i => /monitor|screen|keyboard|setup/i.test(i))) { const g = new THREE.Group(); g.position.set(-3.89, 1.13, -.75); g.scale.setScalar(.63); g.rotation.y = -.2; this.decor.add(g); this.monitor(g, 0, 0, 0, true); }
+      if (items.some(i => /chair|ergonomic/i.test(i))) this.box(this.decor, -4.8, 1.03, .99, .55, .4, .05, PALETTE.orange);
+      if (items.some(i => /art|poster|rug/i.test(i))) { this.rug(this.decor, -4.8, 1.45, 2.15, 1.52, '#d9ba77', '#b4a270'); }
+      if (items.includes('headphones')) {
+        const band = this.mesh(this.decor, new THREE.TorusGeometry(.16, .026, 6, 16, Math.PI), PALETTE.forest, -5.52, 1.25, -.19); band.rotation.z = .22;
+        for (const x of [-5.675, -5.365]) this.box(this.decor, x, 1.25, -.19, .08, .15, .13, PALETTE.orange);
+      }
+    }
+    if (this.homeBuilt) this.applyHomeDecor(items);
+  }
+  private applyHomeDecor(items: string[]) {
+    const signature = [...new Set(items)].sort().join('|');
+    if (signature === this.homeDecorSignature) return;
+    this.homeDecorSignature = signature;
+    for (const group of [this.homeDecor, this.bedDecor, this.kitchenDecor]) {
       group.traverse(obj => { if (obj instanceof THREE.Mesh) obj.geometry.dispose(); });
       group.clear();
-    }
-    // Upgrade identifiers can be descriptive; unknown skill purchases need no visual change.
-    if (items.some(i => /plant|green/i.test(i))) this.plant(this.decor, -5.94, -.89, 1.15, .55, PALETTE.orange);
-    if (items.some(i => /lamp|light/i.test(i))) {
-      this.cyl(this.decor, -5.97, 1.17, -.07, .15, .15, .05, PALETTE.gold);
-      this.rod(this.decor, new THREE.Vector3(-5.97, 1.18, -.07), new THREE.Vector3(-5.97, 1.75, -.07), .026, PALETTE.gold);
-      this.cyl(this.decor, -5.97, 1.76, -.07, .1, .24, .19, PALETTE.forest);
-    }
-    if (items.some(i => /monitor|screen|keyboard|setup/i.test(i))) { const g = new THREE.Group(); g.position.set(-3.89, 1.13, -.75); g.scale.setScalar(.63); g.rotation.y = -.2; this.decor.add(g); this.monitor(g, 0, 0, 0, true); }
-    if (items.some(i => /chair|ergonomic/i.test(i))) this.box(this.decor, -4.8, 1.03, .99, .55, .4, .05, PALETTE.orange);
-    if (items.some(i => /art|poster|rug/i.test(i))) { this.rug(this.decor, -4.8, 1.45, 2.15, 1.52, '#d9ba77', '#b4a270'); }
-    if (items.includes('headphones')) {
-      const band = this.mesh(this.decor, new THREE.TorusGeometry(.16, .026, 6, 16, Math.PI), PALETTE.forest, -5.52, 1.25, -.19); band.rotation.z = .22;
-      for (const x of [-5.675, -5.365]) this.box(this.decor, x, 1.25, -.19, .08, .15, .13, PALETTE.orange);
     }
     if (items.includes('bed')) {
       this.box(this.bedDecor, -4.65, 1.065, -.97, 3.065, .11, .7, '#cb915f');
@@ -1361,7 +1487,7 @@ export class OfficeWorld {
   }
   private positionCamera(immediate: boolean) {
     const aspect = this.width / this.height;
-    if(this.cameraMode==='follow'&&this.renderer instanceof SoftwareRenderer){
+    if(this.cameraMode==='follow'&&this.usingSoftwareRenderer){
       // Canvas2D uses a painter, so large near-clipped perspective surfaces can
       // obscure foreground objects. Its close view uses the stable cutaway
       // projection while retaining player tracking, orbit and zoom controls.
