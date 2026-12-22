@@ -28,7 +28,7 @@ let restored:unknown=null, storageOK=true;
 try{const raw=studioVault.read();if(raw)restored=JSON.parse(raw);}catch{storageOK=false;}
 let engine=new StudioEngine(restored);
 let scene:StudioScene;
-let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true;
+let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true,studioCameraOpen=false;
 let saveCleanup:(()=>void)|null=null;
 let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
@@ -82,6 +82,10 @@ function renderShell(){
  const atmosphere=document.createElement('div');atmosphere.className='studio-atmosphere';atmosphere.id='studio-atmosphere';app.append(atmosphere);
  const invitation=document.createElement('button');invitation.className='studio-story-invitation';invitation.id='studio-story-invitation';invitation.hidden=true;app.append(invitation);
  const mobile=document.createElement('nav');mobile.className='studio-mobile-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="game-action" id="studio-mobile-next"></button><button class="game-action is-secondary" id="studio-mobile-more">More</button>';app.append(mobile);$('#studio-mobile-next').onclick=()=>studioNextAction().run();$('#studio-mobile-more').onclick=showStudioMore;
+ const cameraBar=document.createElement('div');cameraBar.className='studio-camera-bar';cameraBar.id='studio-camera-bar';cameraBar.setAttribute('role','region');cameraBar.setAttribute('aria-label','Camera controls');cameraBar.hidden=true;
+ cameraBar.innerHTML='<button type="button" id="studio-cam-rotate" aria-label="Rotate studio camera">Rotate</button><button type="button" id="studio-cam-zoom-in" aria-label="Zoom studio in">Zoom +</button><button type="button" id="studio-cam-zoom-out" aria-label="Zoom studio out">Zoom −</button><button type="button" id="studio-cam-reset" aria-label="Reset studio view">Reset</button><button type="button" id="studio-cam-done">Done</button>';
+ app.append(cameraBar);
+ $('#studio-cam-rotate').onclick=()=>scene.rotate(Math.PI/4);$('#studio-cam-zoom-in').onclick=()=>scene.zoom(.12);$('#studio-cam-zoom-out').onclick=()=>scene.zoom(-.12);$('#studio-cam-reset').onclick=()=>scene.resetCamera();$('#studio-cam-done').onclick=()=>{setStudioCameraOpen(false);$('#studio-mobile-more').focus();};
  $('#studio-chronicle').onclick=showChronicle;$('#studio-story-invitation').onclick=()=>{const next=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');if(next)showStory(next.id);};
  $('#studio-sound').onclick=async()=>{await sound.toggle();const button=$('#studio-sound');button.setAttribute('aria-pressed',String(sound.enabled));button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');};
 }
@@ -104,6 +108,7 @@ function syncView(){
  $('#studio-guide').hidden=guideDismissed||!!activeBuild||modalOpen||!started;
  $('#studio-save-label').textContent=lastSaved({...studioVault.info(),ok:storageOK&&studioVault.info().ok});
  document.body.classList.toggle('studio-is-paused',paused);document.body.classList.toggle('studio-is-building',!!activeBuild);
+ if(studioCameraOpen&&(activeBuild||modalOpen||!started))setStudioCameraOpen(false);
  for(const log of [...s.logs].reverse()){if(!seenLogs.has(log.id)){seenLogs.add(log.id);if(started)notify(log.title,log.text,log.kind==='bad');}}
  const pulse=$('#studio-pulse'),session=s.life?.sessions[0],returning=s.briefs.find(b=>b.returning),flagship=s.briefs.find(b=>b.flagship);
  const request=s.careers?.find(c=>s.workers.some(w=>w.id===c.workerId)&&c.request&&['open','promised'].includes(c.request.status));
@@ -154,9 +159,15 @@ function showStudioMore(){
  const actions:[string,()=>void][]=[[SHARED_UI.projects,()=>showPanel('projects')],[SHARED_UI.people,()=>showPanel('team')],['Clients',()=>showPanel('market')],['Build',()=>showPanel('build')],['Finances',()=>showPanel('ledger')],[SHARED_UI.journal,showChronicle],['Camera tools',showStudioCamera],[SHARED_UI.saves,showStudioSaves],[SHARED_UI.modes,showStudioModes],[SHARED_UI.help,()=>showPanel('help')],[SHARED_UI.clockOut,confirmEndDay],['Pause & settings',showStudioPause]];
  for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action is-secondary';button.textContent=label;button.onclick=()=>{closeModal();run();};$('.game-pause-actions',body).append(button);}
 }
+function setStudioCameraOpen(open:boolean){
+ studioCameraOpen=open&&started&&!modalOpen&&!activeBuild;
+ document.body.classList.toggle('studio-camera-bar-open',studioCameraOpen);
+ const bar=document.getElementById('studio-camera-bar');
+ if(bar)bar.hidden=!studioCameraOpen;
+ if(studioCameraOpen)document.getElementById('studio-cam-rotate')?.focus();
+}
 function showStudioCamera(){
- const body=openModal('A different angle.','CAMERA');body.innerHTML='<div class="game-pause-actions"></div>';
- for(const [label,run] of [['Rotate left',()=>scene.rotate(Math.PI/4)],['Zoom in',()=>scene.zoom(.12)],['Zoom out',()=>scene.zoom(-.12)],['Reset view',()=>scene.resetCamera()]] as const){const b=document.createElement('button');b.className='game-action is-secondary';b.textContent=label;b.onclick=run;$('.game-pause-actions',body).append(b);}
+ setStudioCameraOpen(true);
 }
 function showStudioPause(){
  const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
@@ -166,6 +177,7 @@ function showStudioPause(){
 }
 
 function openModal(title:string,kicker:string,closable=true,wide=false){
+ setStudioCameraOpen(false);
  if(saveCleanup){saveCleanup();saveCleanup=null;}
  if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;modalClosable=closable;currentPanel=null;
  app.setAttribute('inert','');canvas.setAttribute('inert','');labels.setAttribute('inert','');
@@ -242,11 +254,11 @@ function openManual(projectId:string){
  workbenchCleanup=mountFloorWorkbench(body,{kind,seed:engine.state.seed+project.id.split('').reduce((sum,c)=>sum+c.charCodeAt(0),0)+engine.state.day*17,difficulty:project.requiredQuality>=80?'demanding':'standard',title:`Focus session · ${project.brief.title}`,onCancel:closeModal,onComplete:quality=>{if(completed)return;completed=true;closeModal();receive(engine.act({type:'manual',projectId,quality}));}});
 }
 function beginBuild(kind:StudioFurnitureKind){
- closeModal();const snap=engine.getSnapshot();activeBuild={kind,col:0,row:0,rotation:0};
+ setStudioCameraOpen(false);closeModal();const snap=engine.getSnapshot();activeBuild={kind,col:0,row:0,rotation:0};
  outer:for(let row=0;row<snap.rows;row++)for(let col=0;col<snap.cols;col++)if(engine.canPlace(kind,col,row,0).ok){activeBuild.col=col;activeBuild.row=row;break outer;}
  scene.setBuildMode(true);guideDismissed=true;syncView();updateGhost();$('#studio-build-confirm')?.focus();
 }
-function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
+function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;setStudioCameraOpen(false);closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
 function cancelBuild(){if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
 function updateGhost(){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(engine.getSnapshot().catalog.find(item=>item.kind===b.kind)?.price||0)}`:valid.reason;}
 function renderBuildDock(){
@@ -270,7 +282,7 @@ canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touc
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
- if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
+ if(e.key==='Escape'){if(studioCameraOpen){setStudioCameraOpen(false);return;}if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
  if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement||modalOpen)return;
  if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
  if(activeBuild){const dirs:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(dirs[e.key]){e.preventDefault();moveGhost(...dirs[e.key]);}if(e.key.toLowerCase()==='r'){e.preventDefault();activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}if(e.key==='Enter'){e.preventDefault();commitBuild();}return;}

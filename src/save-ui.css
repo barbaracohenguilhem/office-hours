@@ -9,6 +9,7 @@
 .save-manager label{display:block;font-size:14px;font-weight:600;margin:10px 0}
 .save-manager summary{padding:12px 0;min-height:44px;cursor:pointer;font-size:15px}
 .save-warning{padding:12px!important;background:#f9e4d8;color:#713f2d;font-size:14px!important;line-height:1.5;margin:10px 0!important;border-radius:6px}
+.save-export-status:not(.save-warning){padding:10px 12px!important;background:#e8efe0;border-left:3px solid #69845f;color:#244437;font-size:14px!important;line-height:1.5;margin:10px 0!important;border-radius:6px}
 .save-status{font-weight:600}.save-manager button:focus-visible,.save-manager a:focus-visible{outline:3px solid #df714a;outline-offset:3px}
 .evening-diary section{padding:15px 0}.evening-diary section+section{border-top:1px solid #d9dece}.evening-diary span{display:block;letter-spacing:.12em;color:#617264;font-size:11px;font-weight:600;margin-bottom:10px}.evening-diary p{font:22px/1.55 'Libre Caslon Display',Georgia,serif;color:#244437}.day-ledger{padding:15px 0;margin:8px 0 18px;color:#617264;font-size:14px;line-height:1.6}.day-ledger summary{cursor:pointer;min-height:44px;padding:10px 0}
 @media(max-width:700px){.studio-footer{flex-wrap:wrap;gap:8px}.studio-footer button{min-height:44px;font-size:13px}.save-manager button,.save-manager a{width:100%;font-size:16px}.save-manager p{font-size:15px}.evening-diary span{font-size:12px}}
