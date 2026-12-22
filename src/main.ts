@@ -47,6 +47,7 @@ import type { PoliticsEncounter } from './politics-contract';
 import { mountComputer, type ComputerApp } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
+import { findVisibleFallback } from './focus-manager';
 import { renderProgressBar, updateProgressBar, syncToggleState } from './a11y-ui';
 import { dispatchShortcut, isEditableTarget, renderKeyboardGuide } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
@@ -468,7 +469,7 @@ function closeModal(){
   if(currentActivity==='typing'){currentActivity=sim.state.officeLife?.carryingPacket?'carry':'idle';world.setPlayerActivity(currentActivity);}
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
   modalLayer.innerHTML='';modalOpen=false;app.removeAttribute('inert');canvas.removeAttribute('inert');
-  modalFocus.onClose();if(started)$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';updateHUD();
+  modalFocus.onClose();if(!document.activeElement||document.activeElement===document.body||document.activeElement===document.documentElement)findVisibleFallback(['#first-day-action','#mobile-next','#tasks-button','#pause-button'],app)?.focus();if(started)$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';updateHUD();
 }
 function showTasks(){
   if(sim.state.phase==='home'){showHome();return;}
