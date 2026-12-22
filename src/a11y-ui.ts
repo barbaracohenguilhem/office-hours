@@ -1,11 +1,15 @@
 const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[char]!));
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]!,
+  );
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, Number.isFinite(value) ? value : min));
@@ -32,10 +36,7 @@ export interface LiveRegion {
  * Creates a persistent live-region node mounted outside innerHTML-replaced panels
  * so screen readers (NVDA, JAWS, VoiceOver) reliably announce dynamic status updates.
  */
-export function createLiveRegion(
-  host: HTMLElement,
-  options: LiveRegionOptions = {},
-): LiveRegion {
+export function createLiveRegion(host: HTMLElement, options: LiveRegionOptions = {}): LiveRegion {
   const politeness = options.politeness ?? 'polite';
   const atomic = options.atomic ?? true;
   const visuallyHidden = options.visuallyHidden ?? true;

@@ -1,11 +1,11 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import {
   createModalFocusManager,
-  getFocusableElements,
   type DocumentLike,
   type FocusableElementLike,
   type FocusScheduler,
+  getFocusableElements,
   type ModalContainerLike,
 } from '../src/modal-focus.ts';
 
@@ -90,7 +90,11 @@ class FakeNode implements FocusableElementLike {
       for (const sel of selectors) {
         if (sel === '[hidden]' && cur.hasAttribute('hidden')) return cur;
         if (sel === '[inert]' && cur.hasAttribute('inert')) return cur;
-        if (sel === 'fieldset[disabled]' && cur.tagName === 'FIELDSET' && cur.hasAttribute('disabled')) {
+        if (
+          sel === 'fieldset[disabled]' &&
+          cur.tagName === 'FIELDSET' &&
+          cur.hasAttribute('disabled')
+        ) {
           return cur;
         }
       }
@@ -101,12 +105,17 @@ class FakeNode implements FocusableElementLike {
 
   private matchesSimpleSelector(selector: string): boolean {
     const tag = this.tagName.toLowerCase();
-    if (selector === 'button:not([disabled])') return tag === 'button' && !this.hasAttribute('disabled');
+    if (selector === 'button:not([disabled])')
+      return tag === 'button' && !this.hasAttribute('disabled');
     if (selector === 'input:not([disabled]):not([type="hidden"])') {
-      return tag === 'input' && !this.hasAttribute('disabled') && this.getAttribute('type') !== 'hidden';
+      return (
+        tag === 'input' && !this.hasAttribute('disabled') && this.getAttribute('type') !== 'hidden'
+      );
     }
-    if (selector === 'select:not([disabled])') return tag === 'select' && !this.hasAttribute('disabled');
-    if (selector === 'textarea:not([disabled])') return tag === 'textarea' && !this.hasAttribute('disabled');
+    if (selector === 'select:not([disabled])')
+      return tag === 'select' && !this.hasAttribute('disabled');
+    if (selector === 'textarea:not([disabled])')
+      return tag === 'textarea' && !this.hasAttribute('disabled');
     if (selector === 'a[href]') return tag === 'a' && this.hasAttribute('href');
     if (selector === 'summary') return tag === 'summary';
     if (selector === '[tabindex]:not([tabindex="-1"])') {
@@ -192,8 +201,12 @@ describe('modal-focus manager', () => {
 
     // 1. Open Pause modal from HUD trigger
     manager.onOpen();
-    const pauseClose = modalContainer.appendChild(new FakeNode('button', doc, { id: 'modal-close' }));
-    const pauseSaves = modalContainer.appendChild(new FakeNode('button', doc, { id: 'pause-saves' }));
+    const pauseClose = modalContainer.appendChild(
+      new FakeNode('button', doc, { id: 'modal-close' }),
+    );
+    const pauseSaves = modalContainer.appendChild(
+      new FakeNode('button', doc, { id: 'pause-saves' }),
+    );
     scheduler.flush();
     assert.equal(doc.activeElement, pauseClose);
     assert.equal(manager.getPreviousFocus(), hudTrigger);
@@ -203,7 +216,9 @@ describe('modal-focus manager', () => {
     assert.equal(doc.activeElement, pauseSaves);
     manager.onOpen();
     modalContainer.removeChildren(); // outgoing modal DOM is removed
-    const savesClose = modalContainer.appendChild(new FakeNode('button', doc, { id: 'saves-close' }));
+    const savesClose = modalContainer.appendChild(
+      new FakeNode('button', doc, { id: 'saves-close' }),
+    );
     scheduler.flush();
 
     assert.equal(doc.activeElement, savesClose);
@@ -257,11 +272,19 @@ describe('modal-focus manager', () => {
     const modalContainer = new FakeNode('div', doc, { id: 'modal-layer' });
 
     const closeBtn = modalContainer.appendChild(new FakeNode('button', doc, { id: 'close' }));
-    const exportBtn = modalContainer.appendChild(new FakeNode('button', doc, { id: 'save-export' }));
-    const downloadLink = modalContainer.appendChild(
-      new FakeNode('a', doc, { id: 'save-download', hidden: true, attributes: { href: 'blob:save' } }),
+    const exportBtn = modalContainer.appendChild(
+      new FakeNode('button', doc, { id: 'save-export' }),
     );
-    const details = modalContainer.appendChild(new FakeNode('details', doc, { id: 'json-details', open: false }));
+    const downloadLink = modalContainer.appendChild(
+      new FakeNode('a', doc, {
+        id: 'save-download',
+        hidden: true,
+        attributes: { href: 'blob:save' },
+      }),
+    );
+    const details = modalContainer.appendChild(
+      new FakeNode('details', doc, { id: 'json-details', open: false }),
+    );
     const summary = details.appendChild(new FakeNode('summary', doc, { id: 'json-summary' }));
     const textarea = details.appendChild(new FakeNode('textarea', doc, { id: 'save-transfer' }));
 
@@ -271,9 +294,15 @@ describe('modal-focus manager', () => {
     modalContainer.appendChild(
       new FakeNode('input', doc, { id: 'hidden-input', attributes: { type: 'hidden' } }),
     );
-    modalContainer.appendChild(new FakeNode('input', doc, { id: 'disabled-input', disabled: true }));
-    modalContainer.appendChild(new FakeNode('select', doc, { id: 'disabled-select', disabled: true }));
-    const enabledSelect = modalContainer.appendChild(new FakeNode('select', doc, { id: 'enabled-select' }));
+    modalContainer.appendChild(
+      new FakeNode('input', doc, { id: 'disabled-input', disabled: true }),
+    );
+    modalContainer.appendChild(
+      new FakeNode('select', doc, { id: 'disabled-select', disabled: true }),
+    );
+    const enabledSelect = modalContainer.appendChild(
+      new FakeNode('select', doc, { id: 'enabled-select' }),
+    );
     modalContainer.appendChild(
       new FakeNode('div', doc, { id: 'unfocusable-div', attributes: { tabindex: '-1' } }),
     );
@@ -290,7 +319,9 @@ describe('modal-focus manager', () => {
 
     // Closed <details> and hidden download link: summary IS focusable, textarea and hidden link are NOT
     assert.deepEqual(
-      getFocusableElements(modalContainer as unknown as ModalContainerLike).map((el) => (el as FakeNode).id),
+      getFocusableElements(modalContainer as unknown as ModalContainerLike).map(
+        (el) => (el as FakeNode).id,
+      ),
       ['close', 'save-export', 'json-summary', 'save-file', 'enabled-select', 'tabpanel'],
     );
 
@@ -298,7 +329,9 @@ describe('modal-focus manager', () => {
     details.open = true;
     downloadLink.hidden = false;
     assert.deepEqual(
-      getFocusableElements(modalContainer as unknown as ModalContainerLike).map((el) => (el as FakeNode).id),
+      getFocusableElements(modalContainer as unknown as ModalContainerLike).map(
+        (el) => (el as FakeNode).id,
+      ),
       [
         'close',
         'save-export',

@@ -1,20 +1,51 @@
 import * as THREE from 'three';
 
-type SoftwareMaterial = THREE.Material & { color?: THREE.Color; map?: THREE.Texture | null; emissive?: THREE.Color; emissiveIntensity?: number };
+type SoftwareMaterial = THREE.Material & {
+  color?: THREE.Color;
+  map?: THREE.Texture | null;
+  emissive?: THREE.Color;
+  emissiveIntensity?: number;
+};
 type CachedMesh = {
-  geometry: THREE.BufferGeometry; geometryVersion: number; matrix: number[];
-  world: Float32Array; projected: Float32Array; indices: ArrayLike<number>;
-  normals: Float32Array; uvs?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  geometry: THREE.BufferGeometry;
+  geometryVersion: number;
+  matrix: number[];
+  world: Float32Array;
+  projected: Float32Array;
+  indices: ArrayLike<number>;
+  normals: Float32Array;
+  uvs?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
   bounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 };
 type MeshRecord = {
-  start: number; end: number; depth: number; bounds: CachedMesh['bounds']; support: boolean;
-  ordinary: boolean; left: number; right: number; top: number; bottom: number;
+  start: number;
+  end: number;
+  depth: number;
+  bounds: CachedMesh['bounds'];
+  support: boolean;
+  ordinary: boolean;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 };
 type Triangle = {
-  ax: number; ay: number; bx: number; by: number; cx: number; cy: number; depth: number;
-  fill: string; opacity: number; image: CanvasImageSource | null;
-  au: number; av: number; bu: number; bv: number; cu: number; cv: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  cx: number;
+  cy: number;
+  depth: number;
+  fill: string;
+  opacity: number;
+  image: CanvasImageSource | null;
+  au: number;
+  av: number;
+  bu: number;
+  bv: number;
+  cu: number;
+  cv: number;
 };
 
 /** Minimal CPU triangle rasterizer for environments that cannot create WebGL.
@@ -44,8 +75,8 @@ export class SoftwareRenderer {
   private visible: Triangle[] = [];
   private meshRecords: MeshRecord[] = [];
   private poolIndex = 0;
-  private lightDirection = new THREE.Vector3(.1, .86, -.5);
-  private secondaryLight = new THREE.Vector3(-.5, .6, .6).normalize();
+  private lightDirection = new THREE.Vector3(0.1, 0.86, -0.5);
+  private secondaryLight = new THREE.Vector3(-0.5, 0.6, 0.6).normalize();
 
   constructor(canvas: HTMLCanvasElement) {
     this.domElement = canvas;
@@ -54,50 +85,104 @@ export class SoftwareRenderer {
     this.context = context;
     canvas.dataset.renderer = 'software';
   }
-  setPixelRatio(value: number) { this.ratio = Math.max(.75, Math.min(value, 1.15)); }
-  getPixelRatio() { return this.ratio; }
+  setPixelRatio(value: number) {
+    this.ratio = Math.max(0.75, Math.min(value, 1.15));
+  }
+  getPixelRatio() {
+    return this.ratio;
+  }
   setSize(width: number, height: number, updateStyle = true) {
-    this.width = Math.max(1, Math.round(width)); this.height = Math.max(1, Math.round(height));
-    const w = Math.round(this.width * this.ratio), h = Math.round(this.height * this.ratio);
+    this.width = Math.max(1, Math.round(width));
+    this.height = Math.max(1, Math.round(height));
+    const w = Math.round(this.width * this.ratio),
+      h = Math.round(this.height * this.ratio);
     if (this.domElement.width !== w) this.domElement.width = w;
     if (this.domElement.height !== h) this.domElement.height = h;
-    if (updateStyle) { this.domElement.style.width = `${this.width}px`; this.domElement.style.height = `${this.height}px`; }
+    if (updateStyle) {
+      this.domElement.style.width = `${this.width}px`;
+      this.domElement.style.height = `${this.height}px`;
+    }
     this.forceFrame = true;
   }
-  getSize(target: THREE.Vector2) { return target.set(this.width, this.height); }
-  getContext() { return this.context; }
+  getSize(target: THREE.Vector2) {
+    return target.set(this.width, this.height);
+  }
+  getContext() {
+    return this.context;
+  }
 
   private meshCache(mesh: THREE.Mesh): CachedMesh | null {
-    const geometry = mesh.geometry, position = geometry.getAttribute('position');
+    const geometry = mesh.geometry,
+      position = geometry.getAttribute('position');
     if (!position) return null;
     let cached = this.cache.get(mesh);
     const version = (position as THREE.BufferAttribute).version ?? 0;
     const matrix = mesh.matrixWorld.elements;
-    const changed = !cached || cached.geometry !== geometry || cached.geometryVersion !== version || matrix.some((n, i) => Math.abs(n - cached!.matrix[i]) > 1e-7);
+    const changed =
+      !cached ||
+      cached.geometry !== geometry ||
+      cached.geometryVersion !== version ||
+      matrix.some((n, i) => Math.abs(n - cached!.matrix[i]) > 1e-7);
     if (!changed) return cached!;
     const length = position.count;
     const index = geometry.getIndex();
     const indices: ArrayLike<number> = index ? index.array : Array.from({ length }, (_, i) => i);
-    const world = new Float32Array(length * 3), normals = new Float32Array(Math.floor(indices.length / 3) * 3);
-    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    const world = new Float32Array(length * 3),
+      normals = new Float32Array(Math.floor(indices.length / 3) * 3);
+    const bounds = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minY: Infinity,
+      maxY: -Infinity,
+      minZ: Infinity,
+      maxZ: -Infinity,
+    };
     for (let i = 0; i < length; i++) {
-      const x = position.getX(i), y = position.getY(i), z = position.getZ(i), o = i * 3;
+      const x = position.getX(i),
+        y = position.getY(i),
+        z = position.getZ(i),
+        o = i * 3;
       world[o] = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
       world[o + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
       world[o + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
-      bounds.minX = Math.min(bounds.minX, world[o]); bounds.maxX = Math.max(bounds.maxX, world[o]);
-      bounds.minY = Math.min(bounds.minY, world[o + 1]); bounds.maxY = Math.max(bounds.maxY, world[o + 1]);
-      bounds.minZ = Math.min(bounds.minZ, world[o + 2]); bounds.maxZ = Math.max(bounds.maxZ, world[o + 2]);
+      bounds.minX = Math.min(bounds.minX, world[o]);
+      bounds.maxX = Math.max(bounds.maxX, world[o]);
+      bounds.minY = Math.min(bounds.minY, world[o + 1]);
+      bounds.maxY = Math.max(bounds.maxY, world[o + 1]);
+      bounds.minZ = Math.min(bounds.minZ, world[o + 2]);
+      bounds.maxZ = Math.max(bounds.maxZ, world[o + 2]);
     }
     for (let i = 0; i < indices.length; i += 3) {
-      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
-      const ux = world[b] - world[a], uy = world[b + 1] - world[a + 1], uz = world[b + 2] - world[a + 2];
-      const vx = world[c] - world[a], vy = world[c + 1] - world[a + 1], vz = world[c + 2] - world[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, scale = 1 / (Math.hypot(nx, ny, nz) || 1);
-      normals[i] = nx * scale; normals[i + 1] = ny * scale; normals[i + 2] = nz * scale;
+      const a = indices[i] * 3,
+        b = indices[i + 1] * 3,
+        c = indices[i + 2] * 3;
+      const ux = world[b] - world[a],
+        uy = world[b + 1] - world[a + 1],
+        uz = world[b + 2] - world[a + 2];
+      const vx = world[c] - world[a],
+        vy = world[c + 1] - world[a + 1],
+        vz = world[c + 2] - world[a + 2];
+      const nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx,
+        scale = 1 / (Math.hypot(nx, ny, nz) || 1);
+      normals[i] = nx * scale;
+      normals[i + 1] = ny * scale;
+      normals[i + 2] = nz * scale;
     }
-    cached = { geometry, geometryVersion: version, matrix: matrix.slice(), world, normals, indices, bounds, projected: new Float32Array(length * 3), uvs: geometry.getAttribute('uv') };
-    this.cache.set(mesh, cached); return cached;
+    cached = {
+      geometry,
+      geometryVersion: version,
+      matrix: matrix.slice(),
+      world,
+      normals,
+      indices,
+      bounds,
+      projected: new Float32Array(length * 3),
+      uvs: geometry.getAttribute('uv'),
+    };
+    this.cache.set(mesh, cached);
+    return cached;
   }
   private materialPalette(material: SoftwareMaterial) {
     const c = material.color ?? new THREE.Color('#ffffff');
@@ -117,72 +202,181 @@ export class SoftwareRenderer {
     return palette;
   }
   private addMesh(mesh: THREE.Mesh) {
-    const cached = this.meshCache(mesh); if (!cached) return;
-    const { world, projected, indices, normals } = cached, m = this.matrix.elements;
-    let backdrop = false, ancestor: THREE.Object3D | null = mesh;
-    while (ancestor) { backdrop ||= !!ancestor.userData.softwareBackdrop; ancestor = ancestor.parent; }
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minDepth = Infinity, maxDepth = -Infinity;
-    for (let i = 0; i < world.length; i += 3) {
-      const x = world[i], y = world[i + 1], z = world[i + 2];
-      const invW = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
-      const px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) * invW * .5 + .5) * this.width;
-      const py = (-(m[1] * x + m[5] * y + m[9] * z + m[13]) * invW * .5 + .5) * this.height;
-      projected[i] = px; projected[i + 1] = py; projected[i + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * invW;
-      minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); maxY = Math.max(maxY, py);
-      minDepth = Math.min(minDepth, projected[i + 2]); maxDepth = Math.max(maxDepth, projected[i + 2]);
+    const cached = this.meshCache(mesh);
+    if (!cached) return;
+    const { world, projected, indices, normals } = cached,
+      m = this.matrix.elements;
+    let backdrop = false,
+      ancestor: THREE.Object3D | null = mesh;
+    while (ancestor) {
+      backdrop ||= !!ancestor.userData.softwareBackdrop;
+      ancestor = ancestor.parent;
     }
-    if (maxX < 0 || minX > this.width || maxY < 0 || minY > this.height || (maxX - minX) * (maxY - minY) < .4) return;
-    const bounds = cached.bounds, centreDepth = (minDepth + maxDepth) / 2;
-    const ground = bounds.maxY <= .22;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      minDepth = Infinity,
+      maxDepth = -Infinity;
+    for (let i = 0; i < world.length; i += 3) {
+      const x = world[i],
+        y = world[i + 1],
+        z = world[i + 2];
+      const invW = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+      const px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) * invW * 0.5 + 0.5) * this.width;
+      const py = (-(m[1] * x + m[5] * y + m[9] * z + m[13]) * invW * 0.5 + 0.5) * this.height;
+      projected[i] = px;
+      projected[i + 1] = py;
+      projected[i + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * invW;
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      minY = Math.min(minY, py);
+      maxY = Math.max(maxY, py);
+      minDepth = Math.min(minDepth, projected[i + 2]);
+      maxDepth = Math.max(maxDepth, projected[i + 2]);
+    }
+    if (
+      maxX < 0 ||
+      minX > this.width ||
+      maxY < 0 ||
+      minY > this.height ||
+      (maxX - minX) * (maxY - minY) < 0.4
+    )
+      return;
+    const bounds = cached.bounds,
+      centreDepth = (minDepth + maxDepth) / 2;
+    const ground = bounds.maxY <= 0.22;
     // Architectural panels were constructed back to front (wall, sky, city, trim,
     // signs). Their creation order is a more reliable painter order than the centre
     // of a wall-sized triangle, especially for the window collage.
-    const objectDepth = backdrop ? 20 - mesh.id * .0000001 : ground ? 10 - bounds.maxY * 3 + centreDepth * .0001 : centreDepth;
+    const objectDepth = backdrop
+      ? 20 - mesh.id * 0.0000001
+      : ground
+        ? 10 - bounds.maxY * 3 + centreDepth * 0.0001
+        : centreDepth;
     const record: MeshRecord = {
-      start: this.poolIndex, end: this.poolIndex, depth: objectDepth, bounds,
+      start: this.poolIndex,
+      end: this.poolIndex,
+      depth: objectDepth,
+      bounds,
       ordinary: !backdrop && !ground,
-      support: !backdrop && !ground && mesh.geometry.type === 'BoxGeometry' && bounds.maxY - bounds.minY < .42 && bounds.maxX - bounds.minX > .65 && bounds.maxZ - bounds.minZ > .65,
-      left: minX, right: maxX, top: minY, bottom: maxY,
+      support:
+        !backdrop &&
+        !ground &&
+        mesh.geometry.type === 'BoxGeometry' &&
+        bounds.maxY - bounds.minY < 0.42 &&
+        bounds.maxX - bounds.minX > 0.65 &&
+        bounds.maxZ - bounds.minZ > 0.65,
+      left: minX,
+      right: maxX,
+      top: minY,
+      bottom: maxY,
     };
-    const materials: SoftwareMaterial[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const groups = mesh.geometry.groups, ranges = materials.length > 1 && groups.length ? groups : [{ start: 0, count: indices.length, materialIndex: 0 }];
+    const materials: SoftwareMaterial[] = Array.isArray(mesh.material)
+      ? mesh.material
+      : [mesh.material];
+    const groups = mesh.geometry.groups,
+      ranges =
+        materials.length > 1 && groups.length
+          ? groups
+          : [{ start: 0, count: indices.length, materialIndex: 0 }];
     for (const range of ranges) {
       const material = materials[range.materialIndex ?? 0];
-      if (!material || material.visible === false || material.opacity <= .002) continue;
-      const palette = this.materialPalette(material), basic = material.type === 'MeshBasicMaterial';
+      if (!material || material.visible === false || material.opacity <= 0.002) continue;
+      const palette = this.materialPalette(material),
+        basic = material.type === 'MeshBasicMaterial';
       const image = material.map?.image as CanvasImageSource | undefined;
       const imageWidth = image ? Number((image as HTMLCanvasElement).width) : 0;
       const imageHeight = image ? Number((image as HTMLCanvasElement).height) : 0;
       const texture = image && imageWidth && imageHeight && cached.uvs ? image : null;
       const end = Math.min(indices.length, range.start + range.count);
       for (let i = range.start; i < end; i += 3) {
-        const ai = indices[i], bi = indices[i + 1], ci = indices[i + 2], a = ai * 3, b = bi * 3, c = ci * 3;
-        const ax = projected[a], ay = projected[a + 1], bx = projected[b], by = projected[b + 1], cx = projected[c], cy = projected[c + 1];
+        const ai = indices[i],
+          bi = indices[i + 1],
+          ci = indices[i + 2],
+          a = ai * 3,
+          b = bi * 3,
+          c = ci * 3;
+        const ax = projected[a],
+          ay = projected[a + 1],
+          bx = projected[b],
+          by = projected[b + 1],
+          cx = projected[c],
+          cy = projected[c + 1];
         const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-        if (Math.abs(area) < .12) continue;
-        if (material.side === THREE.FrontSide && area >= 0 || material.side === THREE.BackSide && area <= 0) continue;
-        if (Math.max(ax, bx, cx) < 0 || Math.min(ax, bx, cx) > this.width || Math.max(ay, by, cy) < 0 || Math.min(ay, by, cy) > this.height) continue;
+        if (Math.abs(area) < 0.12) continue;
+        if (
+          (material.side === THREE.FrontSide && area >= 0) ||
+          (material.side === THREE.BackSide && area <= 0)
+        )
+          continue;
+        if (
+          Math.max(ax, bx, cx) < 0 ||
+          Math.min(ax, bx, cx) > this.width ||
+          Math.max(ay, by, cy) < 0 ||
+          Math.min(ay, by, cy) > this.height
+        )
+          continue;
         const depth = (projected[a + 2] + projected[b + 2] + projected[c + 2]) / 3;
         if (depth < -1 || depth > 1) continue;
         let light = 1;
         if (!basic) {
-          const sign = area < 0 ? 1 : -1, nx = normals[i] * sign, ny = normals[i + 1] * sign, nz = normals[i + 2] * sign;
-          const sun = Math.max(0, nx * this.lightDirection.x + ny * this.lightDirection.y + nz * this.lightDirection.z);
-          const fill = Math.max(0, nx * this.secondaryLight.x + ny * this.secondaryLight.y + nz * this.secondaryLight.z);
-          light = .68 + sun * .33 + fill * .09;
+          const sign = area < 0 ? 1 : -1,
+            nx = normals[i] * sign,
+            ny = normals[i + 1] * sign,
+            nz = normals[i + 2] * sign;
+          const sun = Math.max(
+            0,
+            nx * this.lightDirection.x + ny * this.lightDirection.y + nz * this.lightDirection.z,
+          );
+          const fill = Math.max(
+            0,
+            nx * this.secondaryLight.x + ny * this.secondaryLight.y + nz * this.secondaryLight.z,
+          );
+          light = 0.68 + sun * 0.33 + fill * 0.09;
         }
         let triangle = this.trianglePool[this.poolIndex++];
-        if (!triangle) { triangle = { ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, depth: 0, fill: '', opacity: 1, image: null, au: 0, av: 0, bu: 0, bv: 0, cu: 0, cv: 0 }; this.trianglePool.push(triangle); }
-        triangle.ax = ax; triangle.ay = ay; triangle.bx = bx; triangle.by = by; triangle.cx = cx; triangle.cy = cy;
+        if (!triangle) {
+          triangle = {
+            ax: 0,
+            ay: 0,
+            bx: 0,
+            by: 0,
+            cx: 0,
+            cy: 0,
+            depth: 0,
+            fill: '',
+            opacity: 1,
+            image: null,
+            au: 0,
+            av: 0,
+            bu: 0,
+            bv: 0,
+            cu: 0,
+            cv: 0,
+          };
+          this.trianglePool.push(triangle);
+        }
+        triangle.ax = ax;
+        triangle.ay = ay;
+        triangle.bx = bx;
+        triangle.by = by;
+        triangle.cx = cx;
+        triangle.cy = cy;
         // The triangles of one primitive remain together, preventing a far half of
         // a tabletop/sofa/duvet from painting through an adjacent prop.
-        triangle.depth = objectDepth + depth * .000000001 - mesh.renderOrder * .00001;
-        triangle.fill = palette[Math.min(33, Math.max(0, Math.round(light * 24)))]; triangle.opacity = material.opacity; triangle.image = texture;
+        triangle.depth = objectDepth + depth * 0.000000001 - mesh.renderOrder * 0.00001;
+        triangle.fill = palette[Math.min(33, Math.max(0, Math.round(light * 24)))];
+        triangle.opacity = material.opacity;
+        triangle.image = texture;
         if (texture) {
           const uv = cached.uvs!;
-          triangle.au = uv.getX(ai) * imageWidth; triangle.av = (1 - uv.getY(ai)) * imageHeight;
-          triangle.bu = uv.getX(bi) * imageWidth; triangle.bv = (1 - uv.getY(bi)) * imageHeight;
-          triangle.cu = uv.getX(ci) * imageWidth; triangle.cv = (1 - uv.getY(ci)) * imageHeight;
+          triangle.au = uv.getX(ai) * imageWidth;
+          triangle.av = (1 - uv.getY(ai)) * imageHeight;
+          triangle.bu = uv.getX(bi) * imageWidth;
+          triangle.bv = (1 - uv.getY(bi)) * imageHeight;
+          triangle.cu = uv.getX(ci) * imageWidth;
+          triangle.cv = (1 - uv.getY(ci)) * imageHeight;
         }
         this.visible.push(triangle);
       }
@@ -191,70 +385,161 @@ export class SoftwareRenderer {
     if (record.end > record.start) this.meshRecords.push(record);
   }
   private orderSupportedObjects() {
-    const supports = this.meshRecords.filter(record => record.support).sort((a, b) => a.bounds.maxY - b.bounds.maxY);
-    for (const support of supports) for (const object of this.meshRecords) {
-      if (object === support || !object.ordinary) continue;
-      const a = support.bounds, b = object.bounds;
-      // A paper, mug, monitor stand or cushion touching a support's top must paint
-      // after that surface, including objects at its far edge. This is a dependency
-      // between complete convex objects, not an artificial per-triangle height sort.
-      if (b.minY < a.maxY - .065 || b.minY > a.maxY + .6 || b.maxY <= a.maxY + .008) continue;
-      if (Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) < .025 || Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) < .025) continue;
-      if (object.right < support.left || object.left > support.right || object.bottom < support.top || object.top > support.bottom) continue;
-      if (object.depth >= support.depth) {
-        const depth = support.depth - .0000002, change = depth - object.depth; object.depth = depth;
-        for (let i = object.start; i < object.end; i++) this.trianglePool[i].depth += change;
+    const supports = this.meshRecords
+      .filter((record) => record.support)
+      .sort((a, b) => a.bounds.maxY - b.bounds.maxY);
+    for (const support of supports)
+      for (const object of this.meshRecords) {
+        if (object === support || !object.ordinary) continue;
+        const a = support.bounds,
+          b = object.bounds;
+        // A paper, mug, monitor stand or cushion touching a support's top must paint
+        // after that surface, including objects at its far edge. This is a dependency
+        // between complete convex objects, not an artificial per-triangle height sort.
+        if (b.minY < a.maxY - 0.065 || b.minY > a.maxY + 0.6 || b.maxY <= a.maxY + 0.008) continue;
+        if (
+          Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) < 0.025 ||
+          Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) < 0.025
+        )
+          continue;
+        if (
+          object.right < support.left ||
+          object.left > support.right ||
+          object.bottom < support.top ||
+          object.top > support.bottom
+        )
+          continue;
+        if (object.depth >= support.depth) {
+          const depth = support.depth - 0.0000002,
+            change = depth - object.depth;
+          object.depth = depth;
+          for (let i = object.start; i < object.end; i++) this.trianglePool[i].depth += change;
+        }
       }
-    }
   }
   private paintTexture(t: Triangle) {
-    const { au: u1, av: v1, bu: u2, bv: v2, cu: u3, cv: v3, ax: x1, ay: y1, bx: x2, by: y2, cx: x3, cy: y3 } = t;
-    const determinant = u1 * (v2 - v3) + u2 * (v3 - v1) + u3 * (v1 - v2); if (Math.abs(determinant) < 1e-8) return;
+    const {
+      au: u1,
+      av: v1,
+      bu: u2,
+      bv: v2,
+      cu: u3,
+      cv: v3,
+      ax: x1,
+      ay: y1,
+      bx: x2,
+      by: y2,
+      cx: x3,
+      cy: y3,
+    } = t;
+    const determinant = u1 * (v2 - v3) + u2 * (v3 - v1) + u3 * (v1 - v2);
+    if (Math.abs(determinant) < 1e-8) return;
     const a = (x1 * (v2 - v3) + x2 * (v3 - v1) + x3 * (v1 - v2)) / determinant;
     const b = (y1 * (v2 - v3) + y2 * (v3 - v1) + y3 * (v1 - v2)) / determinant;
     const c = (x1 * (u3 - u2) + x2 * (u1 - u3) + x3 * (u2 - u1)) / determinant;
     const d = (y1 * (u3 - u2) + y2 * (u1 - u3) + y3 * (u2 - u1)) / determinant;
-    const e = (x1 * (u2 * v3 - u3 * v2) + x2 * (u3 * v1 - u1 * v3) + x3 * (u1 * v2 - u2 * v1)) / determinant;
-    const f = (y1 * (u2 * v3 - u3 * v2) + y2 * (u3 * v1 - u1 * v3) + y3 * (u1 * v2 - u2 * v1)) / determinant;
+    const e =
+      (x1 * (u2 * v3 - u3 * v2) + x2 * (u3 * v1 - u1 * v3) + x3 * (u1 * v2 - u2 * v1)) /
+      determinant;
+    const f =
+      (y1 * (u2 * v3 - u3 * v2) + y2 * (u3 * v1 - u1 * v3) + y3 * (u1 * v2 - u2 * v1)) /
+      determinant;
     const ctx = this.context;
-    ctx.save(); ctx.globalAlpha = t.opacity; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.clip();
-    ctx.transform(a, b, c, d, e, f); ctx.drawImage(t.image!, 0, 0); ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = t.opacity;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.closePath();
+    ctx.clip();
+    ctx.transform(a, b, c, d, e, f);
+    ctx.drawImage(t.image!, 0, 0);
+    ctx.restore();
   }
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const now = performance.now();
     if (!this.forceFrame && now - this.lastFrame < this.frameBudget) return;
-    this.forceFrame = false; this.lastFrame = now;
-    scene.updateMatrixWorld(); camera.updateMatrixWorld();
+    this.forceFrame = false;
+    this.lastFrame = now;
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.visible.length = 0; this.meshRecords.length = 0; this.poolIndex = 0;
+    this.visible.length = 0;
+    this.meshRecords.length = 0;
+    this.poolIndex = 0;
     let directionalFound = false;
-    scene.traverseVisible(obj => {
+    scene.traverseVisible((obj) => {
       if (!directionalFound && obj instanceof THREE.DirectionalLight) {
-        this.lightDirection.copy(obj.position).sub(obj.target.position).normalize(); directionalFound = true;
+        this.lightDirection.copy(obj.position).sub(obj.target.position).normalize();
+        directionalFound = true;
       }
       if (obj instanceof THREE.Mesh) this.addMesh(obj);
     });
-    this.orderSupportedObjects(); this.visible.sort((a, b) => b.depth - a.depth);
-    const ctx = this.context; ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0); ctx.globalAlpha = 1;
-    ctx.fillStyle = scene.background instanceof THREE.Color ? scene.background.getStyle(THREE.SRGBColorSpace) : '#e7e6da';
+    this.orderSupportedObjects();
+    this.visible.sort((a, b) => b.depth - a.depth);
+    const ctx = this.context;
+    ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle =
+      scene.background instanceof THREE.Color
+        ? scene.background.getStyle(THREE.SRGBColorSpace)
+        : '#e7e6da';
     ctx.fillRect(0, 0, this.width, this.height);
-    let fill = '', alpha = -1, open = false, calls = 0;
-    const flush = () => { if (open) { ctx.fill(); open = false; calls++; } };
+    let fill = '',
+      alpha = -1,
+      open = false,
+      calls = 0;
+    const flush = () => {
+      if (open) {
+        ctx.fill();
+        open = false;
+        calls++;
+      }
+    };
     for (const t of this.visible) {
-      if (t.image) { flush(); this.paintTexture(t); fill = ''; alpha = -1; calls++; continue; }
-      if (fill !== t.fill || alpha !== t.opacity || t.opacity < .99) { flush(); fill = t.fill; alpha = t.opacity; ctx.fillStyle = fill; ctx.globalAlpha = alpha; ctx.beginPath(); open = true; }
+      if (t.image) {
+        flush();
+        this.paintTexture(t);
+        fill = '';
+        alpha = -1;
+        calls++;
+        continue;
+      }
+      if (fill !== t.fill || alpha !== t.opacity || t.opacity < 0.99) {
+        flush();
+        fill = t.fill;
+        alpha = t.opacity;
+        ctx.fillStyle = fill;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        open = true;
+      }
       // A fraction of a pixel of expansion prevents antialias seams in adjoining opaque triangles.
-      const mx = (t.ax + t.bx + t.cx) / 3, my = (t.ay + t.by + t.cy) / 3;
-      const expand = t.opacity >= .99 ? .18 : 0;
-      const da = Math.max(1, Math.hypot(t.ax - mx, t.ay - my)), db = Math.max(1, Math.hypot(t.bx - mx, t.by - my)), dc = Math.max(1, Math.hypot(t.cx - mx, t.cy - my));
-      ctx.moveTo(t.ax + (t.ax - mx) / da * expand, t.ay + (t.ay - my) / da * expand);
-      ctx.lineTo(t.bx + (t.bx - mx) / db * expand, t.by + (t.by - my) / db * expand);
-      ctx.lineTo(t.cx + (t.cx - mx) / dc * expand, t.cy + (t.cy - my) / dc * expand); ctx.closePath();
+      const mx = (t.ax + t.bx + t.cx) / 3,
+        my = (t.ay + t.by + t.cy) / 3;
+      const expand = t.opacity >= 0.99 ? 0.18 : 0;
+      const da = Math.max(1, Math.hypot(t.ax - mx, t.ay - my)),
+        db = Math.max(1, Math.hypot(t.bx - mx, t.by - my)),
+        dc = Math.max(1, Math.hypot(t.cx - mx, t.cy - my));
+      ctx.moveTo(t.ax + ((t.ax - mx) / da) * expand, t.ay + ((t.ay - my) / da) * expand);
+      ctx.lineTo(t.bx + ((t.bx - mx) / db) * expand, t.by + ((t.by - my) / db) * expand);
+      ctx.lineTo(t.cx + ((t.cx - mx) / dc) * expand, t.cy + ((t.cy - my) / dc) * expand);
+      ctx.closePath();
     }
-    flush(); ctx.globalAlpha = 1;
-    this.info.render.calls = calls; this.info.render.triangles = this.visible.length; this.info.render.frame++;
+    flush();
+    ctx.globalAlpha = 1;
+    this.info.render.calls = calls;
+    this.info.render.triangles = this.visible.length;
+    this.info.render.frame++;
     // Keep interaction responsive on slower CPUs; simulation and camera continue at their regular rate.
     this.frameBudget = Math.max(1000 / 18, Math.min(120, (performance.now() - now) * 1.05));
   }
-  dispose() { this.cache = new WeakMap(); this.palette.clear(); this.trianglePool.length = 0; this.visible.length = 0; this.meshRecords.length = 0; }
+  dispose() {
+    this.cache = new WeakMap();
+    this.palette.clear();
+    this.trianglePool.length = 0;
+    this.visible.length = 0;
+    this.meshRecords.length = 0;
+  }
 }

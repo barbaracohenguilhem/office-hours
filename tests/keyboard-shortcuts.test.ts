@@ -1,15 +1,15 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import {
-  KEYBOARD_SHORTCUTS,
   dispatchShortcut,
   getShortcutsForMode,
   isEditableTarget,
   isInteractiveActivationTarget,
+  KEYBOARD_SHORTCUTS,
   renderKeyboardGuide,
-  shouldIgnoreShortcutEvent,
   type ShortcutEventLike,
   type ShortcutHandlers,
+  shouldIgnoreShortcutEvent,
 } from '../src/keyboard-shortcuts.ts';
 
 class FakeTarget {
@@ -20,7 +20,11 @@ class FakeTarget {
 
   constructor(
     tagName: string,
-    options: { isContentEditable?: boolean; attributes?: Record<string, string>; parent?: FakeTarget } = {},
+    options: {
+      isContentEditable?: boolean;
+      attributes?: Record<string, string>;
+      parent?: FakeTarget;
+    } = {},
   ) {
     this.tagName = tagName.toUpperCase();
     this.isContentEditable = options.isContentEditable ?? false;
@@ -154,7 +158,9 @@ describe('keyboard-shortcuts registry and dispatcher', () => {
     const input = new FakeTarget('input') as unknown as EventTarget;
     const select = new FakeTarget('select') as unknown as EventTarget;
     const textarea = new FakeTarget('textarea') as unknown as EventTarget;
-    const editableDiv = new FakeTarget('div', { isContentEditable: true }) as unknown as EventTarget;
+    const editableDiv = new FakeTarget('div', {
+      isContentEditable: true,
+    }) as unknown as EventTarget;
     const nestedInEditable = new FakeTarget('span', {
       parent: new FakeTarget('div', { attributes: { contenteditable: 'true' } }),
     }) as unknown as EventTarget;
@@ -184,13 +190,22 @@ describe('keyboard-shortcuts registry and dispatcher', () => {
     }) as unknown as EventTarget;
     const anchor = new FakeTarget('a') as unknown as EventTarget;
     const summary = new FakeTarget('summary') as unknown as EventTarget;
-    const roleButton = new FakeTarget('div', { attributes: { role: 'button' } }) as unknown as EventTarget;
+    const roleButton = new FakeTarget('div', {
+      attributes: { role: 'button' },
+    }) as unknown as EventTarget;
     const nestedInRoleButton = new FakeTarget('span', {
       parent: new FakeTarget('div', { attributes: { role: 'button' } }),
     }) as unknown as EventTarget;
     const body = new FakeTarget('body') as unknown as EventTarget;
 
-    for (const target of [button, spanInsideButton, anchor, summary, roleButton, nestedInRoleButton]) {
+    for (const target of [
+      button,
+      spanInsideButton,
+      anchor,
+      summary,
+      roleButton,
+      nestedInRoleButton,
+    ]) {
       assert.equal(isInteractiveActivationTarget(target), true);
       assert.equal(shouldIgnoreShortcutEvent(makeEvent(' ', { target })), true);
       assert.equal(shouldIgnoreShortcutEvent(makeEvent('Enter', { target })), true);
@@ -217,7 +232,10 @@ describe('keyboard-shortcuts registry and dispatcher', () => {
     assert.equal(enterOnSummary.defaultPrevented, false);
 
     // Non-Space/Enter shortcuts still work when a HUD button is focused
-    assert.equal(dispatchShortcut('office', makeEvent('p', { target: button }), handlers), 'projects');
+    assert.equal(
+      dispatchShortcut('office', makeEvent('p', { target: button }), handlers),
+      'projects',
+    );
 
     // Space on non-interactive gameplay surface pauses and prevents default scroll
     const spaceOnBody = makeEvent(' ', { target: body });

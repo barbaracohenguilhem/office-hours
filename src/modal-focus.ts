@@ -79,10 +79,15 @@ function defaultScheduler(): FocusScheduler {
 }
 
 function isFocusableCandidate(node: unknown): node is FocusableElementLike {
-  return Boolean(node && typeof node === 'object' && typeof (node as FocusableElementLike).focus === 'function');
+  return Boolean(
+    node && typeof node === 'object' && typeof (node as FocusableElementLike).focus === 'function',
+  );
 }
 
-function isInsideClosedDetails(element: FocusableElementLike, container: ModalContainerLike): boolean {
+function isInsideClosedDetails(
+  element: FocusableElementLike,
+  container: ModalContainerLike,
+): boolean {
   let current: FocusableElementLike | null | undefined = element;
   while (current && current !== (container as unknown)) {
     const parent: FocusableElementLike | null | undefined = current.parentElement;
@@ -132,13 +137,21 @@ export function isElementVisibleAndEnabled(
   // Check ancestor hidden/inert attributes even on lightweight test nodes without closest().
   let ancestor = element.parentElement;
   while (ancestor && ancestor !== (container as unknown)) {
-    if (ancestor.hidden === true || ancestor.hasAttribute?.('hidden') || ancestor.hasAttribute?.('inert')) {
+    if (
+      ancestor.hidden === true ||
+      ancestor.hasAttribute?.('hidden') ||
+      ancestor.hasAttribute?.('inert')
+    ) {
       return false;
     }
     ancestor = ancestor.parentElement;
   }
 
-  if (typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && element instanceof Element) {
+  if (
+    typeof getComputedStyle === 'function' &&
+    typeof Element !== 'undefined' &&
+    element instanceof Element
+  ) {
     const style = getComputedStyle(element);
     if (style.display === 'none' || style.visibility === 'hidden') return false;
     if (style.position !== 'fixed' && 'offsetParent' in element && element.offsetParent === null) {
@@ -213,7 +226,12 @@ export function createModalFocusManager(
         }
 
         const explicit = openOptions.initialFocus;
-        if (explicit && explicit.isConnected !== false && container.contains(explicit) && isElementVisibleAndEnabled(explicit, container)) {
+        if (
+          explicit &&
+          explicit.isConnected !== false &&
+          container.contains(explicit) &&
+          isElementVisibleAndEnabled(explicit, container)
+        ) {
           explicit.focus();
           return;
         }

@@ -1,7 +1,13 @@
 import { featureKnown } from './discovery.ts';
 import { FLOOR_DEFINITIONS, type FloorEngine } from './floor-engine.ts';
-import { floorReservedNpc, floorWorkPenalty, type FloorPerson } from './floor-state.ts';
-import type { CoworkerView, Department, OfficeBridge, OfficeCase, OfficeSnapshot } from './office-contract.ts';
+import { type FloorPerson, floorReservedNpc, floorWorkPenalty } from './floor-state.ts';
+import type {
+  CoworkerView,
+  Department,
+  OfficeBridge,
+  OfficeCase,
+  OfficeSnapshot,
+} from './office-contract.ts';
 import type { PressureBridge, PressureProjectView, PressureSnapshot } from './pressure-contract.ts';
 import { pressureWorkPenalty } from './pressure-state.ts';
 import type { GameState, WorkAction } from './simulation.ts';
@@ -77,7 +83,12 @@ export interface FloorIncidentItem {
   repairMinutes: number;
   serviceHealth: number;
   helpUsed: boolean;
-  assistant: { npcId: FloorPerson; name: string; remaining: number; mode: 'carry' | 'extend' } | null;
+  assistant: {
+    npcId: FloorPerson;
+    name: string;
+    remaining: number;
+    mode: 'carry' | 'extend';
+  } | null;
   modes: readonly ('carry' | 'extend')[];
   helpers: FloorHelperOption[];
 }
@@ -183,8 +194,19 @@ function minutesAt(stamp: string): number {
 function calendarReservedMinutes(office: OfficeSnapshot, nowMinute: number): number {
   if (office.phase !== 'office') return 0;
   const intervals = office.calendar
-    .filter(e => !['Team routine', 'Delegated', 'Delivered', 'resolved', 'missed', 'Focus', 'Shift'].includes(e.kind))
-    .map(e => [Math.max(nowMinute, minutesAt(e.start)), Math.min(1020, minutesAt(e.end))])
+    .filter(
+      (e) =>
+        ![
+          'Team routine',
+          'Delegated',
+          'Delivered',
+          'resolved',
+          'missed',
+          'Focus',
+          'Shift',
+        ].includes(e.kind),
+    )
+    .map((e) => [Math.max(nowMinute, minutesAt(e.start)), Math.min(1020, minutesAt(e.end))])
     .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start)
     .sort((a, b) => a[0] - b[0]);
   let reserved = 0;
@@ -218,13 +240,13 @@ export class WorkdayBridge {
 
     const delegationCap = state.politics?.director === 'player' ? 5 : state.xp >= 980 ? 4 : 2;
     const delegationsUsed = office.management.delegated.length;
-    const coworkerMap = new Map(office.coworkers.map(c => [c.id, c]));
+    const coworkerMap = new Map(office.coworkers.map((c) => [c.id, c]));
 
     // Active floor incident (gated behind equipment discovery)
     let floorIncident: FloorIncidentItem | null = null;
     if (equipmentKnown && floor.active) {
       const active = floor.active;
-      const def = FLOOR_DEFINITIONS.find(d => d.id === active.scenario);
+      const def = FLOOR_DEFINITIONS.find((d) => d.id === active.scenario);
       const repairMinutes = active.step === 0 ? 15 : active.step === 1 ? 11 : 7;
       floorIncident = {
         id: active.id,
@@ -249,7 +271,7 @@ export class WorkdayBridge {
             }
           : null,
         modes: active.step === 2 ? (['extend'] as const) : (['carry', 'extend'] as const),
-        helpers: floor.helpers.map(h => ({
+        helpers: floor.helpers.map((h) => ({
           npcId: h.npcId,
           name: h.name,
           trust: h.trust,
@@ -265,50 +287,60 @@ export class WorkdayBridge {
     }
 
     // Active client commissions (gated behind contracts discovery)
-    const activeCommissions = contractsKnown && pressure.active
-      ? pressure.projects.filter(p => p.status === 'active')
-      : [];
+    const activeCommissions =
+      contractsKnown && pressure.active
+        ? pressure.projects.filter((p) => p.status === 'active')
+        : [];
 
     // Daily tasks with inline delegation options matching OfficeLife.delegate rules
-    const dailyTasks: DailyTaskItem[] = state.tasks.map(task => {
-      const delegatedRecord = office.management.delegated.find(d => d.taskId === task.id);
+    const dailyTasks: DailyTaskItem[] = state.tasks.map((task) => {
+      const delegatedRecord = office.management.delegated.find((d) => d.taskId === task.id);
       const isWorkingDelegated = delegatedRecord?.status === 'working';
       const minutes = this.sources.getActionCost(task.action);
       const isWorkAction = WORK_ACTIONS.has(task.action);
-      const canWork = office.phase === 'office' && !task.done && !isWorkingDelegated && isWorkAction;
+      const canWork =
+        office.phase === 'office' && !task.done && !isWorkingDelegated && isWorkAction;
 
       let delegationLockedReason = '';
       if (office.phase !== 'office') delegationLockedReason = 'Available next shift.';
-      else if (!office.management.unlocked) delegationLockedReason = 'Unlocks at Team lead (610 XP).';
-      else if (delegationsUsed >= delegationCap) delegationLockedReason = `${delegationCap} handovers are already assigned today.`;
+      else if (!office.management.unlocked)
+        delegationLockedReason = 'Unlocks at Team lead (610 XP).';
+      else if (delegationsUsed >= delegationCap)
+        delegationLockedReason = `${delegationCap} handovers are already assigned today.`;
       else if (office.management.budget < 12) delegationLockedReason = 'Requires $12 team budget.';
 
-      const delegationOptions: DailyDelegateOption[] = office.coworkers.map(c => {
+      const delegationOptions: DailyDelegateOption[] = office.coworkers.map((c) => {
         const fit = FIT[c.id]?.includes(task.action as WorkAction) ?? false;
         const duration = Math.ceil(minutes * (fit ? 1.1 : 1.65) + 12 + c.workload * 0.2);
-        const quality = Math.round(
-          clamp(
-            0.57 +
-              (fit ? 0.19 : 0) +
-              c.trust * 0.0015 -
-              c.workload * 0.0015 -
-              c.rivalry * 0.001 +
-              (office.management.morale - 50) * 0.001 +
-              (office.management.policy === 'craft' ? 0.05 : 0),
-            0.35,
-            0.98,
-          ) * 100,
-        ) / 100;
+        const quality =
+          Math.round(
+            clamp(
+              0.57 +
+                (fit ? 0.19 : 0) +
+                c.trust * 0.0015 -
+                c.workload * 0.0015 -
+                c.rivalry * 0.001 +
+                (office.management.morale - 50) * 0.001 +
+                (office.management.policy === 'craft' ? 0.05 : 0),
+              0.35,
+              0.98,
+            ) * 100,
+          ) / 100;
 
         let reason = delegationLockedReason;
         if (!reason) {
           if (floorReservedNpc(state.floor, c.id)) reason = 'Helping on the floor.';
-          else if (state.pressure?.jobs.some(j => j.npcId === c.id && j.status === 'working')) reason = 'On a client project.';
-          else if (office.management.delegated.some(d => d.npcId === c.id && d.status === 'working')) reason = 'Handling another task.';
+          else if (state.pressure?.jobs.some((j) => j.npcId === c.id && j.status === 'working'))
+            reason = 'On a client project.';
+          else if (
+            office.management.delegated.some((d) => d.npcId === c.id && d.status === 'working')
+          )
+            reason = 'Handling another task.';
           else if (c.workload > 82) reason = 'At capacity (>82% workload).';
           else if (c.trust < 20) reason = 'Needs 20 trust first.';
           else if (c.rivalry > 75) reason = 'Repair rivalry first.';
-          else if (state.minute + duration + 6 > 1020) reason = `Needs ${duration + 6} min before 17:00.`;
+          else if (state.minute + duration + 6 > 1020)
+            reason = `Needs ${duration + 6} min before 17:00.`;
         }
 
         return {
@@ -347,15 +379,16 @@ export class WorkdayBridge {
       };
     });
 
-    const openCases = office.cases.filter(c => c.status === 'open');
-    const resolvedCases = office.cases.filter(c => c.status !== 'open');
+    const openCases = office.cases.filter((c) => c.status === 'open');
+    const resolvedCases = office.cases.filter((c) => c.status !== 'open');
 
     // Combined shift capacity forecast
-    const rawAvailableMinutes = office.phase === 'office' ? Math.max(0, Math.floor(1020 - state.minute)) : 0;
+    const rawAvailableMinutes =
+      office.phase === 'office' ? Math.max(0, Math.floor(1020 - state.minute)) : 0;
     const reservedMinutes = calendarReservedMinutes(office, state.minute);
     const availableMinutes = Math.max(0, rawAvailableMinutes - reservedMinutes);
     const dailyTaskMinutes = dailyTasks
-      .filter(t => !t.done && !t.delegated)
+      .filter((t) => !t.done && !t.delegated)
       .reduce((sum, t) => sum + t.minutes, 0);
     const commissionMinutes = activeCommissions.reduce(
       (sum, p) => sum + Math.ceil(p.estimatedMinutes / Math.max(1, p.deadlineDay - state.day + 1)),
@@ -364,19 +397,34 @@ export class WorkdayBridge {
     const floorRepairMinutes = floorIncident ? floorIncident.repairMinutes : 0;
     const committedMinutes = dailyTaskMinutes + commissionMinutes + floorRepairMinutes;
     const bufferMinutes = availableMinutes - committedMinutes;
-    const utilizationPct = availableMinutes > 0
-      ? Math.min(100, Math.round((committedMinutes / availableMinutes) * 100))
-      : committedMinutes > 0 ? 100 : 0;
+    const utilizationPct =
+      availableMinutes > 0
+        ? Math.min(100, Math.round((committedMinutes / availableMinutes) * 100))
+        : committedMinutes > 0
+          ? 100
+          : 0;
 
     // Combined work quality impact breakdown
     const fatiguePenalty = pressureWorkPenalty(state.pressure);
     const floorPenalty = equipmentKnown ? floorWorkPenalty(state.floor) : 0;
     const needsReasons: string[] = [];
     let needsPenalty = 0;
-    if (state.energy < 25) { needsPenalty += 0.12; needsReasons.push('Low energy (−12%)'); }
-    if (state.hunger < 25) { needsPenalty += 0.10; needsReasons.push('Hungry (−10%)'); }
-    if (state.stress > 75) { needsPenalty += 0.12; needsReasons.push('High stress (−12%)'); }
-    if (state.social < 20) { needsPenalty += 0.06; needsReasons.push('Low social (−6%)'); }
+    if (state.energy < 25) {
+      needsPenalty += 0.12;
+      needsReasons.push('Low energy (−12%)');
+    }
+    if (state.hunger < 25) {
+      needsPenalty += 0.1;
+      needsReasons.push('Hungry (−10%)');
+    }
+    if (state.stress > 75) {
+      needsPenalty += 0.12;
+      needsReasons.push('High stress (−12%)');
+    }
+    if (state.social < 20) {
+      needsPenalty += 0.06;
+      needsReasons.push('Low social (−6%)');
+    }
     needsPenalty = Math.round(needsPenalty * 1000) / 1000;
 
     const focusRemaining = state.officeLife?.focusRemaining ?? 0;
@@ -412,22 +460,24 @@ export class WorkdayBridge {
       });
     }
     if (contractsKnown) {
-      for (const job of pressure.jobs.filter(j => j.status === 'working')) {
-        const proj = pressure.projects.find(p => p.id === job.projectId);
-        const stage = proj?.stages.find(s => s.id === job.stageId);
+      for (const job of pressure.jobs.filter((j) => j.status === 'working')) {
+        const proj = pressure.projects.find((p) => p.id === job.projectId);
+        const stage = proj?.stages.find((s) => s.id === job.stageId);
         activeAssignments.push({
           id: `pressure-${job.id}`,
           npcId: job.npcId,
           npcName: job.npcName,
           kind: 'commission',
-          title: stage ? `${stage.title} · ${proj?.title ?? ''}` : (proj?.title ?? 'Commission stage'),
+          title: stage
+            ? `${stage.title} · ${proj?.title ?? ''}`
+            : (proj?.title ?? 'Commission stage'),
           statusLabel: 'Working',
           dueLabel: `Due ${job.due}`,
           quality: job.quality,
         });
       }
     }
-    for (const del of office.management.delegated.filter(d => d.status === 'working')) {
+    for (const del of office.management.delegated.filter((d) => d.status === 'working')) {
       activeAssignments.push({
         id: `daily-${del.taskId}`,
         npcId: del.npcId,
@@ -440,12 +490,9 @@ export class WorkdayBridge {
       });
     }
 
-    const openDailyCount = dailyTasks.filter(t => !t.done && !t.delegated).length;
+    const openDailyCount = dailyTasks.filter((t) => !t.done && !t.delegated).length;
     const openQueueCount =
-      (floorIncident ? 1 : 0) +
-      activeCommissions.length +
-      openDailyCount +
-      openCases.length;
+      (floorIncident ? 1 : 0) + activeCommissions.length + openDailyCount + openCases.length;
 
     const negotiateReason =
       office.phase !== 'office'
@@ -464,7 +511,9 @@ export class WorkdayBridge {
 
     const locationLabel =
       office.phase === 'office'
-        ? ({ studio: 'MERIDIAN STUDIO', operations: 'OPERATIONS', terrace: 'ROOF GARDEN' }[office.department] || 'MERIDIAN STUDIO')
+        ? { studio: 'MERIDIAN STUDIO', operations: 'OPERATIONS', terrace: 'ROOF GARDEN' }[
+            office.department
+          ] || 'MERIDIAN STUDIO'
         : 'OFF THE CLOCK';
 
     return {

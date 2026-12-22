@@ -1,12 +1,12 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import {
   createLiveRegion,
   renderProgressBar,
-  updateProgressBar,
-  srOnly,
   renderStatusIndicator,
+  srOnly,
   syncToggleState,
+  updateProgressBar,
 } from '../src/a11y-ui.ts';
 
 class FakeElement {

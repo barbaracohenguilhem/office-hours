@@ -1,9 +1,9 @@
-import type { OfficeSnapshot } from './office-contract.ts';
-import type { PressureSnapshot } from './pressure-contract.ts';
-import type { PoliticsSnapshot } from './politics-contract.ts';
-import type { FloorEngine } from './floor-engine.ts';
 import type { AfterHours } from './after-hours.ts';
 import { VENUE_NAMES } from './after-hours.ts';
+import type { FloorEngine } from './floor-engine.ts';
+import type { OfficeSnapshot } from './office-contract.ts';
+import type { PoliticsSnapshot } from './politics-contract.ts';
+import type { PressureSnapshot } from './pressure-contract.ts';
 
 export type FloorSnapshot = ReturnType<FloorEngine['getSnapshot']>;
 export type AfterHoursSnapshot = ReturnType<AfterHours['getSnapshot']>;
@@ -177,7 +177,8 @@ export function aggregateSchedule(input: ScheduleInput): AggregatedSchedule {
       const encounter = politics.activeEncounter;
       let matchedEncounter = false;
       for (const win of OVERHEARD_WINDOWS) {
-        const isLiveHere = !!encounter && encounter.start >= win.start && encounter.start <= win.end;
+        const isLiveHere =
+          !!encounter && encounter.start >= win.start && encounter.start <= win.end;
         if (isLiveHere && encounter) {
           matchedEncounter = true;
           entries.push({
@@ -204,7 +205,8 @@ export function aggregateSchedule(input: ScheduleInput): AggregatedSchedule {
             end: formatClockMinutes(win.end),
             sortMinute: win.start,
             kind: 'Overheard window',
-            detail: 'Keep an ear out in the studio during this window. Walk close and listen to record clues.',
+            detail:
+              'Keep an ear out in the studio during this window. Walk close and listen to record clues.',
             source: 'politics',
             blocking: false,
             actionTarget: 'politics',
@@ -305,7 +307,7 @@ export function aggregateSchedule(input: ScheduleInput): AggregatedSchedule {
     byDay[day].sort((a, b) => a.sortMinute - b.sortMinute || a.title.localeCompare(b.title));
   }
 
-  const upcomingExternalCount = entries.filter(e => e.source !== 'office').length;
+  const upcomingExternalCount = entries.filter((e) => e.source !== 'office').length;
   return { currentDay, days, entries, byDay, upcomingExternalCount };
 }
 
@@ -320,8 +322,11 @@ export function computeReservedShiftMinutes(
   shiftEndMinute = 17 * 60,
 ): number {
   const intervals = entries
-    .filter(e => e.day === currentDay && e.blocking)
-    .map(e => [Math.max(nowMinute, parseClockMinutes(e.start)), Math.min(shiftEndMinute, parseClockMinutes(e.end))])
+    .filter((e) => e.day === currentDay && e.blocking)
+    .map((e) => [
+      Math.max(nowMinute, parseClockMinutes(e.start)),
+      Math.min(shiftEndMinute, parseClockMinutes(e.end)),
+    ])
     .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start)
     .sort((a, b) => a[0] - b[0]);
 

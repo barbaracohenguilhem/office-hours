@@ -18,7 +18,7 @@ interface Voice {
   nodes: AudioNode[];
 }
 
-const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
+const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 export class StudioSound {
@@ -41,15 +41,22 @@ export class StudioSound {
   private nextCue = 0;
   private noteIndex = 0;
   private state: StudioSoundState = {
-    minute: 540, day: 1, weather: 'clear', working: 0,
-    inConversation: false, paused: true,
+    minute: 540,
+    day: 1,
+    weather: 'clear',
+    working: 0,
+    inConversation: false,
+    paused: true,
   };
 
   constructor() {
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility);
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', this.onVisibility);
   }
 
-  get enabled(): boolean { return this.requested && !this.disposed; }
+  get enabled(): boolean {
+    return this.requested && !this.disposed;
+  }
 
   /** Must be called in the sound button's click/tap handler, not on page load. */
   async toggle(): Promise<boolean> {
@@ -81,7 +88,7 @@ export class StudioSound {
       await resume;
       if (version !== this.transition || this.disposed) return this.enabled;
       if (context.state !== 'running') throw new Error('Audio could not start');
-      this.nextWork = context.currentTime + .7;
+      this.nextWork = context.currentTime + 0.7;
       this.nextNote = context.currentTime + 4;
       this.mix();
       return true;
@@ -99,7 +106,8 @@ export class StudioSound {
       day: Math.max(1, Math.floor(finite(state.day, 1))),
       weather: state.weather === 'rain' ? 'rain' : 'clear',
       working: clamp(Math.floor(finite(state.working, 0)), 0, 16),
-      inConversation: Boolean(state.inConversation), paused: Boolean(state.paused),
+      inConversation: Boolean(state.inConversation),
+      paused: Boolean(state.paused),
     };
     this.mix();
     const context = this.context;
@@ -107,8 +115,8 @@ export class StudioSound {
     const now = context.currentTime;
     if (this.state.working > 0 && now >= this.nextWork) {
       // No catch-up bursts after a hidden tab, pause, or a large simulation jump.
-      this.nextWork = now + 1.35 + Math.random() * 1.6 - Math.min(5, this.state.working) * .12;
-      if (!this.state.inConversation || Math.random() < .22) this.workSound();
+      this.nextWork = now + 1.35 + Math.random() * 1.6 - Math.min(5, this.state.working) * 0.12;
+      if (!this.state.inConversation || Math.random() < 0.22) this.workSound();
     }
     if (now >= this.nextNote) {
       this.nextNote = now + 13 + Math.random() * 8;
@@ -119,18 +127,18 @@ export class StudioSound {
   cue(kind: Cue): void {
     const context = this.context;
     if (!context || !this.audible() || context.currentTime < this.nextCue) return;
-    this.nextCue = context.currentTime + (kind === 'choice' ? .15 : .75);
+    this.nextCue = context.currentTime + (kind === 'choice' ? 0.15 : 0.75);
     // Cues can acknowledge a choice while the simulation is paused. They bypass
     // only the activity gate, never the explicit mute or hidden-tab gate.
-    if (kind === 'choice') this.tone(440, .2, .018, 0, true);
+    if (kind === 'choice') this.tone(440, 0.2, 0.018, 0, true);
     else if (kind === 'success') {
-      this.tone(329.63, 1.2, .031, 0, true);
-      this.tone(493.88, 1.6, .024, .13, true);
-      this.tone(659.25, 1.9, .018, .28, true);
+      this.tone(329.63, 1.2, 0.031, 0, true);
+      this.tone(493.88, 1.6, 0.024, 0.13, true);
+      this.tone(659.25, 1.9, 0.018, 0.28, true);
     } else {
-      this.tone(196, 2.8, .026, 0, true);
-      this.tone(293.66, 2.7, .019, .17, true);
-      this.tone(440, 2.5, .016, .36, true);
+      this.tone(196, 2.8, 0.026, 0, true);
+      this.tone(293.66, 2.7, 0.019, 0.17, true);
+      this.tone(440, 2.5, 0.016, 0.36, true);
     }
   }
 
@@ -141,10 +149,15 @@ export class StudioSound {
     ++this.transition;
     if (this.suspendTimer !== null) clearTimeout(this.suspendTimer);
     this.suspendTimer = null;
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', this.onVisibility);
     for (const voice of [...this.voices, ...this.ambient]) {
       voice.source.onended = null;
-      try { voice.source.stop(); } catch { /* Already stopped. */ }
+      try {
+        voice.source.stop();
+      } catch {
+        /* Already stopped. */
+      }
       this.release(voice);
     }
     this.ambient = [];
@@ -163,12 +176,14 @@ export class StudioSound {
   private onVisibility = (): void => {
     this.mix();
     if (this.context) {
-      this.nextWork = this.context.currentTime + .7;
+      this.nextWork = this.context.currentTime + 0.7;
       this.nextNote = this.context.currentTime + 5;
     }
   };
 
-  private visible(): boolean { return typeof document === 'undefined' || !document.hidden; }
+  private visible(): boolean {
+    return typeof document === 'undefined' || !document.hidden;
+  }
   private audible(): boolean {
     return this.requested && !this.disposed && this.visible() && this.context?.state === 'running';
   }
@@ -176,7 +191,9 @@ export class StudioSound {
   private createContext(): void {
     if (this.context) return;
     if (typeof window === 'undefined') return;
-    const AudioCtor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtor) return;
     const context = new AudioCtor();
     this.context = context;
@@ -193,14 +210,18 @@ export class StudioSound {
     this.rain.gain.value = 0;
     this.rain.connect(this.master);
     this.noise = this.makeNoise(4);
-    this.clickNoise = this.makeNoise(.18);
+    this.clickNoise = this.makeNoise(0.18);
     this.ambient.push(this.noiseLoop(this.room, 90, 720));
     this.ambient.push(this.noiseLoop(this.rain, 700, 5400));
   }
 
   private makeNoise(seconds: number): AudioBuffer {
     const context = this.context!;
-    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * seconds), context.sampleRate);
+    const buffer = context.createBuffer(
+      1,
+      Math.ceil(context.sampleRate * seconds),
+      context.sampleRate,
+    );
     const samples = buffer.getChannelData(0);
     // Generated once per context; a gentle edge crossfade hides the loop seam.
     const edge = Math.min(128, Math.floor(samples.length / 8));
@@ -217,25 +238,40 @@ export class StudioSound {
     source.buffer = this.noise;
     source.loop = true;
     const highpass = context.createBiquadFilter();
-    highpass.type = 'highpass'; highpass.frequency.value = low; highpass.Q.value = .4;
+    highpass.type = 'highpass';
+    highpass.frequency.value = low;
+    highpass.Q.value = 0.4;
     const lowpass = context.createBiquadFilter();
-    lowpass.type = 'lowpass'; lowpass.frequency.value = high; lowpass.Q.value = .45;
-    source.connect(highpass); highpass.connect(lowpass); lowpass.connect(destination);
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = high;
+    lowpass.Q.value = 0.45;
+    source.connect(highpass);
+    highpass.connect(lowpass);
+    lowpass.connect(destination);
     source.start(0, Math.random() * 3);
     return { source, nodes: [source, highpass, lowpass] };
   }
 
   private mix(): void {
     if (!this.context || !this.master || !this.activity || !this.room || !this.rain) return;
-    this.smooth(this.master.gain, this.requested && this.visible() && !this.disposed ? .23 : 0, .045);
-    const quiet = this.state.paused ? .16 : this.state.inConversation ? .65 : 1;
-    this.smooth(this.activity.gain, this.state.paused ? 0 : this.state.inConversation ? .55 : 1, .09);
-    this.smooth(this.room.gain, .014 * quiet, .7);
-    this.smooth(this.rain.gain, this.state.weather === 'rain' ? .07 * quiet : 0, 1.7);
+    this.smooth(
+      this.master.gain,
+      this.requested && this.visible() && !this.disposed ? 0.23 : 0,
+      0.045,
+    );
+    const quiet = this.state.paused ? 0.16 : this.state.inConversation ? 0.65 : 1;
+    this.smooth(
+      this.activity.gain,
+      this.state.paused ? 0 : this.state.inConversation ? 0.55 : 1,
+      0.09,
+    );
+    this.smooth(this.room.gain, 0.014 * quiet, 0.7);
+    this.smooth(this.rain.gain, this.state.weather === 'rain' ? 0.07 * quiet : 0, 1.7);
   }
 
   private smooth(parameter: AudioParam, target: number, fade: number): void {
-    if (!this.context || this.context.state === 'closed' || this.targets.get(parameter) === target) return;
+    if (!this.context || this.context.state === 'closed' || this.targets.get(parameter) === target)
+      return;
     this.targets.set(parameter, target);
     const now = this.context.currentTime;
     parameter.cancelScheduledValues(now);
@@ -245,39 +281,52 @@ export class StudioSound {
   private workSound(): void {
     const context = this.context;
     if (!context || !this.activity || !this.clickNoise || this.voices.size >= 20) return;
-    const paper = Math.random() < .13;
+    const paper = Math.random() < 0.13;
     const source = context.createBufferSource();
     source.buffer = this.clickNoise;
-    source.playbackRate.value = paper ? .78 : 1.3 + Math.random() * .5;
+    source.playbackRate.value = paper ? 0.78 : 1.3 + Math.random() * 0.5;
     const filter = context.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = paper ? 2400 : 900 + Math.random() * 800;
-    filter.Q.value = paper ? .45 : 1.8;
+    filter.Q.value = paper ? 0.45 : 1.8;
     const gain = context.createGain();
     const now = context.currentTime;
-    const duration = paper ? .16 : .035;
+    const duration = paper ? 0.16 : 0.035;
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(paper ? .027 : .065, now + .004);
-    gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
-    source.connect(filter); filter.connect(gain); gain.connect(this.activity);
+    gain.gain.linearRampToValueAtTime(paper ? 0.027 : 0.065, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.activity);
     const voice = { source, nodes: [source, filter, gain] };
     this.voices.add(voice);
     source.onended = () => this.release(voice);
     source.start(now);
-    source.stop(now + duration + .01);
+    source.stop(now + duration + 0.01);
   }
 
   private musicNote(): void {
     // Open, unresolved voicings: one breath every 13–21 seconds, not a beat loop.
-    const chords = [[164.81, 246.94, 369.99], [146.83, 220, 329.63], [174.61, 261.63, 392], [130.81, 196, 293.66]];
+    const chords = [
+      [164.81, 246.94, 369.99],
+      [146.83, 220, 329.63],
+      [174.61, 261.63, 392],
+      [130.81, 196, 293.66],
+    ];
     const section = Math.floor(this.state.minute / 180);
     const chord = chords[(this.state.day + section) % chords.length];
     const index = this.noteIndex++ % chord.length;
-    this.tone(chord[index], 3.6, .023);
-    if (index === 0) this.tone(chord[2] * 2, 2.8, .009, .18);
+    this.tone(chord[index], 3.6, 0.023);
+    if (index === 0) this.tone(chord[2] * 2, 2.8, 0.009, 0.18);
   }
 
-  private tone(frequency: number, duration: number, amplitude: number, delay = 0, cue = false): void {
+  private tone(
+    frequency: number,
+    duration: number,
+    amplitude: number,
+    delay = 0,
+    cue = false,
+  ): void {
     const context = this.context;
     const destination = cue ? this.master : this.activity;
     if (!context || !destination || !this.audible() || this.voices.size >= 20) return;
@@ -287,20 +336,25 @@ export class StudioSound {
     const gain = context.createGain();
     const start = context.currentTime + delay;
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(amplitude, start + Math.min(.09, duration * .2));
-    gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
-    source.connect(gain); gain.connect(destination);
+    gain.gain.linearRampToValueAtTime(amplitude, start + Math.min(0.09, duration * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    source.connect(gain);
+    gain.connect(destination);
     const voice = { source, nodes: [source, gain] };
     this.voices.add(voice);
     source.onended = () => this.release(voice);
     source.start(start);
-    source.stop(start + duration + .02);
+    source.stop(start + duration + 0.02);
   }
 
   private release(voice: Voice): void {
     this.voices.delete(voice);
     for (const node of voice.nodes) {
-      try { node.disconnect(); } catch { /* Disposal and onended can overlap. */ }
+      try {
+        node.disconnect();
+      } catch {
+        /* Disposal and onended can overlap. */
+      }
     }
   }
 }

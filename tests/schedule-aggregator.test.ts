@@ -1,20 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Simulation } from '../src/simulation.ts';
-import { OfficeLife } from '../src/office-life.ts';
-import { OfficePressure } from '../src/office-pressure.ts';
-import { OfficePolitics } from '../src/office-politics.ts';
-import { FloorEngine } from '../src/floor-engine.ts';
 import { AfterHours } from '../src/after-hours.ts';
-import { aggregateSchedule, computeReservedShiftMinutes, parseClockMinutes } from '../src/schedule-aggregator.ts';
 import { restoreDiary } from '../src/evening-diary.ts';
+import { FloorEngine } from '../src/floor-engine.ts';
+import { OfficeLife } from '../src/office-life.ts';
+import { OfficePolitics } from '../src/office-politics.ts';
+import { OfficePressure } from '../src/office-pressure.ts';
+import {
+  aggregateSchedule,
+  computeReservedShiftMinutes,
+  parseClockMinutes,
+} from '../src/schedule-aggregator.ts';
+import { Simulation } from '../src/simulation.ts';
 
 function buildUnlockedWorld(day = 3, minute = 600) {
   const sim = new Simulation();
   sim.state.day = day;
   sim.state.minute = minute;
   sim.state.phase = 'office';
-  sim.state.discovery = { unlocked: ['equipment', 'ambitions', 'contracts', 'elections'], deferred: {} };
+  sim.state.discovery = {
+    unlocked: ['equipment', 'ambitions', 'contracts', 'elections'],
+    deferred: {},
+  };
   const life = new OfficeLife(sim);
   const pressure = new OfficePressure(sim);
   const politics = new OfficePolitics(sim);
@@ -43,7 +50,7 @@ test('aggregateSchedule merges all five subsystems with multi-day deadlines, tim
   const eveningSnap = evenings.getSnapshot();
 
   assert.equal(pressureSnap.active, true);
-  assert.ok(pressureSnap.projects.some(p => p.status === 'active'));
+  assert.ok(pressureSnap.projects.some((p) => p.status === 'active'));
   assert.ok(eveningSnap.appointment !== null);
 
   const schedule = aggregateSchedule({
@@ -57,12 +64,12 @@ test('aggregateSchedule merges all five subsystems with multi-day deadlines, tim
 
   // Core office events present on today
   const todayEntries = schedule.byDay[sim.state.day];
-  assert.ok(todayEntries.some(e => e.source === 'office' && e.kind === 'Team routine'));
-  assert.ok(todayEntries.some(e => e.source === 'office' && e.kind === 'Personal'));
+  assert.ok(todayEntries.some((e) => e.source === 'office' && e.kind === 'Team routine'));
+  assert.ok(todayEntries.some((e) => e.source === 'office' && e.kind === 'Personal'));
 
   // Client commission deadline on future day includes capacityLabel and projects jump target
-  const activeProject = pressureSnap.projects.find(p => p.status === 'active')!;
-  const projectEntry = schedule.entries.find(e => e.id === `project-${activeProject.id}`);
+  const activeProject = pressureSnap.projects.find((p) => p.status === 'active')!;
+  const projectEntry = schedule.entries.find((e) => e.id === `project-${activeProject.id}`);
   assert.ok(projectEntry);
   assert.equal(projectEntry.day, activeProject.deadlineDay);
   assert.equal(projectEntry.blocking, false);
@@ -71,7 +78,9 @@ test('aggregateSchedule merges all five subsystems with multi-day deadlines, tim
   assert.ok(schedule.days.includes(activeProject.deadlineDay));
 
   // Director selection deadline on endDay at 15:00 + overheard windows today
-  const verdictEntry = schedule.entries.find(e => e.id === `politics-deadline-${politicsSnap.cycle}`);
+  const verdictEntry = schedule.entries.find(
+    (e) => e.id === `politics-deadline-${politicsSnap.cycle}`,
+  );
   assert.ok(verdictEntry);
   assert.equal(verdictEntry.day, politicsSnap.endDay);
   assert.equal(verdictEntry.start, '15:00');
@@ -79,18 +88,20 @@ test('aggregateSchedule merges all five subsystems with multi-day deadlines, tim
   assert.equal(verdictEntry.actionTarget, 'politics');
   assert.ok(schedule.days.includes(politicsSnap.endDay));
 
-  const overheardEntries = todayEntries.filter(e => e.source === 'politics' && e.kind === 'Overheard window');
+  const overheardEntries = todayEntries.filter(
+    (e) => e.source === 'politics' && e.kind === 'Overheard window',
+  );
   assert.ok(overheardEntries.length >= 1);
-  assert.ok(overheardEntries.every(e => e.blocking === false && e.actionTarget === 'politics'));
+  assert.ok(overheardEntries.every((e) => e.blocking === false && e.actionTarget === 'politics'));
 
   // Floor incident or nextIncidentIn timer
-  const floorEntries = todayEntries.filter(e => e.source === 'floor');
+  const floorEntries = todayEntries.filter((e) => e.source === 'floor');
   assert.equal(floorEntries.length, 1);
   assert.equal(floorEntries[0].blocking, false);
   assert.equal(floorEntries[0].actionTarget, 'floor');
 
   // Evening appointment 18:30-22:00 with no-show penalty note
-  const eveningEntry = todayEntries.find(e => e.source === 'evening');
+  const eveningEntry = todayEntries.find((e) => e.source === 'evening');
   assert.ok(eveningEntry);
   assert.equal(eveningEntry.start, '18:30');
   assert.equal(eveningEntry.end, '22:00');
@@ -114,7 +125,7 @@ test('aggregateSchedule respects feature discovery gates and hides locked subsys
 
   assert.deepEqual(gated.days, [3]);
   assert.equal(gated.upcomingExternalCount, 0);
-  assert.ok(gated.entries.every(e => e.source === 'office'));
+  assert.ok(gated.entries.every((e) => e.source === 'office'));
 });
 
 test('aggregateSchedule includes active floor incident countdown when an incident is live', () => {
@@ -133,7 +144,7 @@ test('aggregateSchedule includes active floor incident countdown when an inciden
     gates: { equipment: true },
   });
 
-  const activeEntry = schedule.byDay[sim.state.day].find(e => e.source === 'floor');
+  const activeEntry = schedule.byDay[sim.state.day].find((e) => e.source === 'floor');
   assert.ok(activeEntry);
   assert.equal(activeEntry.kind, 'Floor incident');
   assert.equal(activeEntry.title, snap.active.title);
@@ -170,8 +181,22 @@ test('computeReservedShiftMinutes is invariant to adding client, politics, floor
 
   // Also verify exact match against legacy Meridian Sheets formula
   const legacyIntervals = officeSnap.calendar
-    .filter(e => !['Team routine', 'Delegated', 'Delivered', 'resolved', 'missed', 'Focus', 'Shift'].includes(e.kind))
-    .map(e => [Math.max(now, parseClockMinutes(e.start)), Math.min(1020, parseClockMinutes(e.end))])
+    .filter(
+      (e) =>
+        ![
+          'Team routine',
+          'Delegated',
+          'Delivered',
+          'resolved',
+          'missed',
+          'Focus',
+          'Shift',
+        ].includes(e.kind),
+    )
+    .map((e) => [
+      Math.max(now, parseClockMinutes(e.start)),
+      Math.min(1020, parseClockMinutes(e.end)),
+    ])
     .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start)
     .sort((a, b) => a[0] - b[0]);
   let legacyReserved = 0;

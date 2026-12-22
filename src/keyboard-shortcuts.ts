@@ -69,29 +69,136 @@ export interface GuideOnlyHint {
  */
 export const KEYBOARD_SHORTCUTS: readonly ShortcutBinding[] = [
   // Shared across both modes
-  { id: 'projects', key: 'p', keyLabel: 'P', label: 'Projects', modes: ['office', 'studio'], scope: 'gameplay' },
-  { id: 'journal', key: 'j', keyLabel: 'J', label: 'Journal', modes: ['office', 'studio'], scope: 'gameplay' },
-  { id: 'rotate-left', key: 'q', keyLabel: 'Q', label: 'Rotate left', modes: ['office', 'studio'], scope: 'gameplay' },
-  { id: 'rotate-right', key: 'r', keyLabel: 'R', label: 'Rotate right', modes: ['office', 'studio'], scope: 'gameplay' },
-  { id: 'pause', key: ' ', keyLabel: 'Space', label: 'Pause', modes: ['office', 'studio'], scope: 'gameplay', preventDefault: true },
-  { id: 'escape', key: 'escape', keyLabel: 'Esc', label: 'Close or pause', modes: ['office', 'studio'], scope: 'gameplay', guideOnly: true },
+  {
+    id: 'projects',
+    key: 'p',
+    keyLabel: 'P',
+    label: 'Projects',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'journal',
+    key: 'j',
+    keyLabel: 'J',
+    label: 'Journal',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'rotate-left',
+    key: 'q',
+    keyLabel: 'Q',
+    label: 'Rotate left',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'rotate-right',
+    key: 'r',
+    keyLabel: 'R',
+    label: 'Rotate right',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'pause',
+    key: ' ',
+    keyLabel: 'Space',
+    label: 'Pause',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+    preventDefault: true,
+  },
+  {
+    id: 'escape',
+    key: 'escape',
+    keyLabel: 'Esc',
+    label: 'Close or pause',
+    modes: ['office', 'studio'],
+    scope: 'gameplay',
+    guideOnly: true,
+  },
 
   // Office life specific
-  { id: 'interact', key: 'e', keyLabel: 'E', label: 'Interact', modes: ['office'], scope: 'gameplay' },
-  { id: 'listen', key: 'f', keyLabel: 'F', label: 'Listen nearby', modes: ['office'], scope: 'gameplay' },
+  {
+    id: 'interact',
+    key: 'e',
+    keyLabel: 'E',
+    label: 'Interact',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'listen',
+    key: 'f',
+    keyLabel: 'F',
+    label: 'Listen nearby',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
   { id: 'tasks', key: 't', keyLabel: 'T', label: 'Tasks', modes: ['office'], scope: 'gameplay' },
-  { id: 'computer', key: 'k', keyLabel: 'K', label: 'Computer', modes: ['office'], scope: 'gameplay' },
+  {
+    id: 'computer',
+    key: 'k',
+    keyLabel: 'K',
+    label: 'Computer',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
   { id: 'places', key: 'm', keyLabel: 'M', label: 'Places', modes: ['office'], scope: 'gameplay' },
-  { id: 'floor-board', key: 'o', keyLabel: 'O', label: 'Floor board', modes: ['office'], scope: 'gameplay' },
-  { id: 'personal-life', key: 'l', keyLabel: 'L', label: 'Your life', modes: ['office'], scope: 'gameplay' },
-  { id: 'photo-mode', key: 'h', keyLabel: 'H', label: 'Photo mode', modes: ['office'], scope: 'gameplay' },
-  { id: 'director-selection', key: 'v', keyLabel: 'V', label: 'Director selection', modes: ['office'], scope: 'gameplay' },
-  { id: 'camera', key: 'c', keyLabel: 'C', label: 'Camera mode', modes: ['office'], scope: 'gameplay' },
+  {
+    id: 'floor-board',
+    key: 'o',
+    keyLabel: 'O',
+    label: 'Floor board',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'personal-life',
+    key: 'l',
+    keyLabel: 'L',
+    label: 'Your life',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'photo-mode',
+    key: 'h',
+    keyLabel: 'H',
+    label: 'Photo mode',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'director-selection',
+    key: 'v',
+    keyLabel: 'V',
+    label: 'Director selection',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
+  {
+    id: 'camera',
+    key: 'c',
+    keyLabel: 'C',
+    label: 'Camera mode',
+    modes: ['office'],
+    scope: 'gameplay',
+  },
 
   // Independent specific
   { id: 'build', key: 'b', keyLabel: 'B', label: 'Build', modes: ['studio'], scope: 'gameplay' },
   { id: 'people', key: 'g', keyLabel: 'G', label: 'People', modes: ['studio'], scope: 'gameplay' },
-  { id: 'clients', key: 'n', keyLabel: 'N', label: 'Clients', modes: ['studio'], scope: 'gameplay' },
+  {
+    id: 'clients',
+    key: 'n',
+    keyLabel: 'N',
+    label: 'Clients',
+    modes: ['studio'],
+    scope: 'gameplay',
+  },
 
   // Independent build-mode specific
   {
@@ -182,26 +289,29 @@ export interface ShortcutEventLike {
   preventDefault(): void;
 }
 
-export type ShortcutHandlers = Partial<Record<ShortcutActionId, (event: ShortcutEventLike) => void>>;
+export type ShortcutHandlers = Partial<
+  Record<ShortcutActionId, (event: ShortcutEventLike) => void>
+>;
 
 export interface DispatchShortcutOptions {
   scope?: ShortcutScope;
 }
 
 const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[char]!));
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]!,
+  );
 
 /** Returns all shortcut bindings for a mode, optionally filtered by scope. */
-export function getShortcutsForMode(
-  mode: ShortcutMode,
-  scope?: ShortcutScope,
-): ShortcutBinding[] {
+export function getShortcutsForMode(mode: ShortcutMode, scope?: ShortcutScope): ShortcutBinding[] {
   return KEYBOARD_SHORTCUTS.filter(
     (binding) => binding.modes.includes(mode) && (scope === undefined || binding.scope === scope),
   );
@@ -215,7 +325,8 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
   if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true;
   if (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) return true;
-  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement)
+    return true;
 
   const candidate = target as {
     tagName?: unknown;
@@ -233,7 +344,11 @@ export function isEditableTarget(target: EventTarget | null): boolean {
     if (attr === '' || attr === 'true' || attr === 'plaintext-only') return true;
   }
   if (typeof candidate.closest === 'function') {
-    if (candidate.closest('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) {
+    if (
+      candidate.closest(
+        '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]',
+      )
+    ) {
       return true;
     }
   }

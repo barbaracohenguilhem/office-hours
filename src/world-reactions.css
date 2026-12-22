@@ -1,11 +1,74 @@
-.remembered-greeting{padding:15px 17px;margin:0 0 18px;background:#e8edde;border-left:3px solid #83976e;border-radius:5px}
-.remembered-greeting p{font-size:14px;line-height:1.6;margin:0 0 8px}
-.remembered-greeting small{display:block;font-size:12px;line-height:1.5;color:#52684e}
-.remembered-greeting details{font-size:12px;margin-top:10px;line-height:1.5}
-.remembered-greeting summary{cursor:pointer;min-height:32px;padding:6px 0;font-weight:600}
-#world-reaction{position:absolute;transform:translate(-50%,-100%);width:278px;max-width:calc(100vw - 32px);padding:13px 15px;text-align:left;background:#fbf8f0f2;border:1px solid #d9dece;border-left:3px solid #83976e;border-radius:8px;box-shadow:0 5px 22px #18372a1a;z-index:3}
-#world-reaction strong{display:block;font-size:12px;margin-bottom:6px;color:#244b3b}
-#world-reaction span{display:block;font-size:13px;line-height:1.5}
-#world-reaction small{display:block;font-size:11px;line-height:1.4;margin-top:8px;color:#52684e}
-#world-reaction:focus-visible{outline:3px solid #df714a;outline-offset:3px}
-@media(max-width:700px){#world-reaction span{font-size:12px}#world-reaction{width:260px;padding:11px 13px}}
+.remembered-greeting {
+  padding: 15px 17px;
+  margin: 0 0 18px;
+  background: #e8edde;
+  border-left: 3px solid #83976e;
+  border-radius: 5px;
+}
+.remembered-greeting p {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 8px;
+}
+.remembered-greeting small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #52684e;
+}
+.remembered-greeting details {
+  font-size: 12px;
+  margin-top: 10px;
+  line-height: 1.5;
+}
+.remembered-greeting summary {
+  cursor: pointer;
+  min-height: 32px;
+  padding: 6px 0;
+  font-weight: 600;
+}
+#world-reaction {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: 278px;
+  max-width: calc(100vw - 32px);
+  padding: 13px 15px;
+  text-align: left;
+  background: #fbf8f0f2;
+  border: 1px solid #d9dece;
+  border-left: 3px solid #83976e;
+  border-radius: 8px;
+  box-shadow: 0 5px 22px #18372a1a;
+  z-index: 3;
+}
+#world-reaction strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 6px;
+  color: #244b3b;
+}
+#world-reaction span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#world-reaction small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  margin-top: 8px;
+  color: #52684e;
+}
+#world-reaction:focus-visible {
+  outline: 3px solid #df714a;
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  #world-reaction span {
+    font-size: 12px;
+  }
+  #world-reaction {
+    width: 260px;
+    padding: 11px 13px;
+  }
+}

@@ -10,9 +10,9 @@ import type {
 } from './pressure-contract';
 import type { ActionResult, GameState } from './simulation';
 import {
-  WorkdayBridge,
   type DailyTaskItem,
   type FloorIncidentItem,
+  WorkdayBridge,
   type WorkdaySnapshot,
   type WorkdayTab,
 } from './workday-bridge';
@@ -40,14 +40,28 @@ export interface WorkdayDeskOptions {
 }
 
 const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
 
-const pct = (value: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
-const cash = (value: number): string => `${value < 0 ? '−' : ''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;
-const scopeLabel = (scope: ProjectScope): string => ({ lean: 'Lean scope', full: 'Full scope', bold: 'Bold scope' })[scope];
+const pct = (value: number): number =>
+  Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
+const cash = (value: number): string =>
+  `${value < 0 ? '−' : ''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;
+const scopeLabel = (scope: ProjectScope): string =>
+  ({ lean: 'Lean scope', full: 'Full scope', bold: 'Bold scope' })[scope];
 const stageStatusLabel = (status: PressureProjectView['stages'][number]['status']): string =>
-  ({ locked: 'Waiting', ready: 'Ready', rework: 'Needs rework', complete: 'Complete', delegated: 'In progress', waived: 'Out of scope' })[status];
-const titleCase = (value: string): string => value.replace(/(^|[ _-])\w/g, s => s.toUpperCase()).replace(/[_-]/g, ' ');
+  ({
+    locked: 'Waiting',
+    ready: 'Ready',
+    rework: 'Needs rework',
+    complete: 'Complete',
+    delegated: 'In progress',
+    waived: 'Out of scope',
+  })[status];
+const titleCase = (value: string): string =>
+  value.replace(/(^|[ _-])\w/g, (s) => s.toUpperCase()).replace(/[_-]/g, ' ');
 
 const ICONS: Record<string, string> = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -120,7 +134,7 @@ export function mountWorkdayDesk(
     const goAction = bind(() => options.onGoFloor());
 
     const helperCards = inc.helpers
-      .map(h => {
+      .map((h) => {
         const budgetAction = bind(() =>
           runAction(
             deps.floor.act({
@@ -207,14 +221,14 @@ export function mountWorkdayDesk(
   }
 
   function renderCommissionCard(snap: WorkdaySnapshot, project: PressureProjectView): string {
-    const coworkerMap = new Map(snap.coworkers.map(c => [c.id, c]));
+    const coworkerMap = new Map(snap.coworkers.map((c) => [c.id, c]));
     const chosenId = selectedStages.get(project.id);
     const stage =
-      project.stages.find(s => s.id === chosenId) ||
-      project.stages.find(s => s.status === 'rework') ||
-      project.stages.find(s => s.status === 'ready') ||
-      project.stages.find(s => s.status === 'delegated') ||
-      project.stages.find(s => s.status === 'locked') ||
+      project.stages.find((s) => s.id === chosenId) ||
+      project.stages.find((s) => s.status === 'rework') ||
+      project.stages.find((s) => s.status === 'ready') ||
+      project.stages.find((s) => s.status === 'delegated') ||
+      project.stages.find((s) => s.status === 'locked') ||
       project.stages[0];
     if (stage) selectedStages.set(project.id, stage.id);
 
@@ -225,7 +239,9 @@ export function mountWorkdayDesk(
     const isWorkOpen = expandedDrawer === workDrawerId;
     const isDelegateOpen = expandedDrawer === delegateDrawerId;
     const activeJob = stage
-      ? snap.pressure.jobs.find(j => j.projectId === project.id && j.stageId === stage.id && j.status === 'working')
+      ? snap.pressure.jobs.find(
+          (j) => j.projectId === project.id && j.stageId === stage.id && j.status === 'working',
+        )
       : undefined;
 
     const workToggleAction = bind(() => {
@@ -237,9 +253,12 @@ export function mountWorkdayDesk(
       render(`proj-del-toggle-${project.id}`);
     });
 
-    const deliverChoice = project.choices.find(c => c.id === 'deliver');
+    const deliverChoice = project.choices.find((c) => c.id === 'deliver');
     const deliverAction = bind(() =>
-      runAction(deps.pressure.act({ type: 'deliver', projectId: project.id }), `proj-deliver-${project.id}`),
+      runAction(
+        deps.pressure.act({ type: 'deliver', projectId: project.id }),
+        `proj-deliver-${project.id}`,
+      ),
     );
 
     const stagePills = project.stages
@@ -265,7 +284,7 @@ export function mountWorkdayDesk(
             </div>
             <div class="wd-approaches">
               ${stage.approaches
-                .map(a => {
+                .map((a) => {
                   const act = bind(() => options.onWorkProject(project.id, stage.id, a.id));
                   return `<div class="wd-approach">
                     <div>
@@ -292,7 +311,7 @@ export function mountWorkdayDesk(
             </div>
             <div class="wd-drawer-grid">
               ${stage.delegation
-                .map(person => {
+                .map((person) => {
                   const cw = coworkerMap.get(person.npcId);
                   const act = bind(() =>
                     runAction(
@@ -335,11 +354,15 @@ export function mountWorkdayDesk(
             <p>${esc(project.setback.detail)}</p>
             <div class="wd-choice-list">
               ${project.setback.choices
-                .map(c => {
+                .map((c) => {
                   const choiceId = c.id as 'verify' | 'specialist' | 'cut';
                   const act = bind(() =>
                     runAction(
-                      deps.pressure.act({ type: 'resolve', projectId: project.id, choice: choiceId }),
+                      deps.pressure.act({
+                        type: 'resolve',
+                        projectId: project.id,
+                        choice: choiceId,
+                      }),
                       `proj-setback-${project.id}-${choiceId}`,
                     ),
                   );
@@ -355,10 +378,15 @@ export function mountWorkdayDesk(
         : '';
 
     const adjustmentButtons = (['review', 'extend', 'escalate'] as const)
-      .map(id => {
-        const ch = project.choices.find(c => c.id === id);
+      .map((id) => {
+        const ch = project.choices.find((c) => c.id === id);
         if (!ch) return '';
-        const act = bind(() => runAction(deps.pressure.act({ type: id, projectId: project.id }), `proj-${id}-${project.id}`));
+        const act = bind(() =>
+          runAction(
+            deps.pressure.act({ type: id, projectId: project.id }),
+            `proj-${id}-${project.id}`,
+          ),
+        );
         return `<button type="button" class="wd-choice-btn" data-wd-action="${act}" ${focusAttr(`proj-${id}-${project.id}`)}${ch.disabled ? ' disabled' : ''}>
           <strong>${esc(ch.label)}</strong>
           <small>${esc(ch.detail)}</small>
@@ -368,10 +396,13 @@ export function mountWorkdayDesk(
       .join('');
 
     const scopeButtons = project.scopeChoices
-      .map(ch => {
+      .map((ch) => {
         const scope = ch.id as ProjectScope;
         const act = bind(() =>
-          runAction(deps.pressure.act({ type: 'scope', projectId: project.id, scope }), `proj-scope-${project.id}-${scope}`),
+          runAction(
+            deps.pressure.act({ type: 'scope', projectId: project.id, scope }),
+            `proj-scope-${project.id}-${scope}`,
+          ),
         );
         return `<button type="button" class="wd-choice-btn" data-wd-action="${act}" ${focusAttr(`proj-scope-${project.id}-${scope}`)}${ch.disabled ? ' disabled' : ''}>
           <strong>${esc(ch.label)}</strong>
@@ -440,7 +471,7 @@ export function mountWorkdayDesk(
             ${task.delegationLockedReason ? `<p class="wd-reason">${esc(task.delegationLockedReason)}</p>` : ''}
             <div class="wd-drawer-grid">
               ${task.delegationOptions
-                .map(opt => {
+                .map((opt) => {
                   const act = bind(() =>
                     runAction(
                       deps.office.act({ type: 'delegate', taskId: task.id, npcId: opt.npcId }),
@@ -530,9 +561,12 @@ export function mountWorkdayDesk(
                 }
                 <div class="wd-choice-list">
                   ${item.choices
-                    .map(ch => {
+                    .map((ch) => {
                       const act = bind(() =>
-                        runAction(deps.office.act({ type: 'case', id: item.id, choice: ch.id }), `case-choice-${item.id}-${ch.id}`),
+                        runAction(
+                          deps.office.act({ type: 'case', id: item.id, choice: ch.id }),
+                          `case-choice-${item.id}-${ch.id}`,
+                        ),
                       );
                       return `<button type="button" class="wd-choice-btn" data-wd-action="${act}" ${focusAttr(`case-choice-${item.id}-${ch.id}`)}${ch.disabled ? ' disabled' : ''}>
                         <strong>${esc(ch.label)}</strong>
@@ -551,11 +585,12 @@ export function mountWorkdayDesk(
 
   function renderQualityList(snap: WorkdaySnapshot): string {
     const q = snap.quality;
-    const focusText = q.focusBonus > 0
-      ? `+8% (${q.focusRemaining} left)`
-      : q.focusScheduled
-        ? 'Used today'
-        : '+8% (ready)';
+    const focusText =
+      q.focusBonus > 0
+        ? `+8% (${q.focusRemaining} left)`
+        : q.focusScheduled
+          ? 'Used today'
+          : '+8% (ready)';
     return `<ul class="wd-kv-list wd-tabular">
       <li>
         <span>Fatigue penalty</span>
@@ -597,9 +632,12 @@ export function mountWorkdayDesk(
     if (compact) {
       return `<div class="wd-segmented" role="group" aria-label="Office pace">
         ${snap.pressure.difficulties
-          .map(mode => {
+          .map((mode) => {
             const act = bind(() =>
-              runAction(deps.pressure.act({ type: 'difficulty', difficulty: mode.id }), `rail-pace-${mode.id}`),
+              runAction(
+                deps.pressure.act({ type: 'difficulty', difficulty: mode.id }),
+                `rail-pace-${mode.id}`,
+              ),
             );
             const isSelected = selectedPace === mode.id;
             return `<button type="button" class="${isSelected ? 'is-selected' : ''}" aria-pressed="${isSelected}" data-wd-action="${act}" ${focusAttr(`rail-pace-${mode.id}`)}>${esc(mode.label)}</button>`;
@@ -609,9 +647,12 @@ export function mountWorkdayDesk(
     }
     return `<div class="wd-pace-cards" role="group" aria-label="Office pace">
       ${snap.pressure.difficulties
-        .map(mode => {
+        .map((mode) => {
           const act = bind(() =>
-            runAction(deps.pressure.act({ type: 'difficulty', difficulty: mode.id }), `cap-pace-${mode.id}`),
+            runAction(
+              deps.pressure.act({ type: 'difficulty', difficulty: mode.id }),
+              `cap-pace-${mode.id}`,
+            ),
           );
           const isSelected = selectedPace === mode.id;
           const stateLabel =
@@ -670,14 +711,14 @@ export function mountWorkdayDesk(
 
   function renderQueueTab(snap: WorkdaySnapshot): string {
     const urgentCount = (snap.floorIncident ? 1 : 0) + snap.activeCommissions.length;
-    const openDaily = snap.dailyTasks.filter(t => !t.done && !t.delegated);
-    const otherDaily = snap.dailyTasks.filter(t => t.done || t.delegated);
+    const openDaily = snap.dailyTasks.filter((t) => !t.done && !t.delegated);
+    const otherDaily = snap.dailyTasks.filter((t) => t.done || t.delegated);
     const dailyAndCasesCount = openDaily.length + snap.openCases.length;
 
     const stretchOffer =
       snap.contractsKnown &&
       snap.pressure.active &&
-      !snap.pressure.projects.some(p => p.stretch) &&
+      !snap.pressure.projects.some((p) => p.stretch) &&
       snap.pressure.stretchOffer.title;
     const acceptStretchAction = bind(() =>
       runAction(deps.pressure.act({ type: 'acceptStretch' }), 'accept-stretch'),
@@ -693,7 +734,7 @@ export function mountWorkdayDesk(
                   <span class="wd-section-count wd-tabular">${urgentCount} ${urgentCount === 1 ? 'item' : 'items'}</span>
                 </div>
                 ${snap.floorIncident ? renderFloorCard(snap.floorIncident) : ''}
-                ${snap.activeCommissions.map(p => renderCommissionCard(snap, p)).join('')}
+                ${snap.activeCommissions.map((p) => renderCommissionCard(snap, p)).join('')}
                 ${
                   stretchOffer
                     ? `<details class="wd-card" data-wd-details="stretch-offer"${openDetails.get('stretch-offer') ? ' open' : ''}>
@@ -718,9 +759,9 @@ export function mountWorkdayDesk(
           ${
             snap.dailyTasks.length || snap.openCases.length
               ? `<div class="wd-compact-list">
-                  ${openDaily.map(t => renderDailyTaskRow(snap, t)).join('')}
-                  ${snap.openCases.map(c => renderCaseRow(snap, c)).join('')}
-                  ${otherDaily.map(t => renderDailyTaskRow(snap, t)).join('')}
+                  ${openDaily.map((t) => renderDailyTaskRow(snap, t)).join('')}
+                  ${snap.openCases.map((c) => renderCaseRow(snap, c)).join('')}
+                  ${otherDaily.map((t) => renderDailyTaskRow(snap, t)).join('')}
                 </div>`
               : `<div class="wd-empty"><h3>Your queue is clear.</h3><p>Take a breather, talk with colleagues, or clock out when you are ready.</p></div>`
           }
@@ -815,7 +856,7 @@ export function mountWorkdayDesk(
             ? `<ul class="wd-kv-list wd-tabular">
                 ${snap.activeAssignments
                   .map(
-                    a => `<li>
+                    (a) => `<li>
                       <span><strong>${esc(a.npcName)}</strong> · ${esc(a.title)}</span>
                       <span>${esc(a.statusLabel)} · ${esc(a.dueLabel)}${a.quality !== undefined ? ` · ${pct(a.quality * 100)}%` : ''}</span>
                     </li>`,
@@ -830,11 +871,25 @@ export function mountWorkdayDesk(
 
   function renderTeamTab(snap: WorkdaySnapshot): string {
     const m = snap.office.management;
-    const negotiateAction = bind(() => runAction(deps.office.act({ type: 'negotiate' }), 'team-negotiate'));
+    const negotiateAction = bind(() =>
+      runAction(deps.office.act({ type: 'negotiate' }), 'team-negotiate'),
+    );
     const policies: { id: OfficePolicy; title: string; detail: string }[] = [
-      { id: 'balanced', title: 'Sustainable pace', detail: 'Protect wellbeing and steady delivery.' },
-      { id: 'craft', title: 'Careful craft', detail: 'Make quality the team’s priority (+4% quality, +10% time).' },
-      { id: 'growth', title: 'Ambitious growth', detail: 'Pursue stronger commercial results and faster team budget.' },
+      {
+        id: 'balanced',
+        title: 'Sustainable pace',
+        detail: 'Protect wellbeing and steady delivery.',
+      },
+      {
+        id: 'craft',
+        title: 'Careful craft',
+        detail: 'Make quality the team’s priority (+4% quality, +10% time).',
+      },
+      {
+        id: 'growth',
+        title: 'Ambitious growth',
+        detail: 'Pursue stronger commercial results and faster team budget.',
+      },
     ];
 
     return `<div class="wd-page">
@@ -859,11 +914,11 @@ export function mountWorkdayDesk(
       <section class="wd-section">
         <div class="wd-section-head">
           <h2>Colleagues &amp; workload</h2>
-          <span class="wd-section-count wd-tabular">${snap.coworkers.filter(c => c.available).length}/${snap.coworkers.length} available</span>
+          <span class="wd-section-count wd-tabular">${snap.coworkers.filter((c) => c.available).length}/${snap.coworkers.length} available</span>
         </div>
         <div class="wd-team-grid">
           ${snap.coworkers
-            .map(c => {
+            .map((c) => {
               const chatAction = bind(() => options.onOpenChat(c.id));
               return `<article class="wd-person-card">
                 <div class="wd-person-head">
@@ -908,8 +963,13 @@ export function mountWorkdayDesk(
             m.unlocked
               ? `<div class="wd-policy-list">
                   ${policies
-                    .map(p => {
-                      const act = bind(() => runAction(deps.office.act({ type: 'policy', policy: p.id }), `team-policy-${p.id}`));
+                    .map((p) => {
+                      const act = bind(() =>
+                        runAction(
+                          deps.office.act({ type: 'policy', policy: p.id }),
+                          `team-policy-${p.id}`,
+                        ),
+                      );
                       const selected = m.policy === p.id;
                       return `<button type="button" class="wd-policy-btn ${selected ? 'is-selected' : ''}" aria-pressed="${selected}" data-wd-action="${act}" ${focusAttr(`team-policy-${p.id}`)}${snap.phase !== 'office' || selected ? ' disabled' : ''}>
                         <span><strong>${esc(p.title)}</strong><small>${esc(p.detail)}</small></span>
@@ -942,9 +1002,12 @@ export function mountWorkdayDesk(
               </div>
               <div class="wd-upgrade-grid">
                 ${snap.floor.upgrades
-                  .map(u => {
+                  .map((u) => {
                     const act = bind(() =>
-                      runAction(deps.floor.act({ type: 'upgrade', id: u.id as FloorUpgrade }), `floor-upgrade-${u.id}`),
+                      runAction(
+                        deps.floor.act({ type: 'upgrade', id: u.id as FloorUpgrade }),
+                        `floor-upgrade-${u.id}`,
+                      ),
                     );
                     return `<article class="wd-upgrade-card">
                       <div>
@@ -974,7 +1037,9 @@ export function mountWorkdayDesk(
     }
     const previousFocus =
       focusKey ||
-      (root.contains(document.activeElement) ? (document.activeElement as HTMLElement)?.dataset.wdFocus : undefined);
+      (root.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement)?.dataset.wdFocus
+        : undefined);
 
     const snap = bridge.getSnapshot();
     actions = new Map();
@@ -1005,7 +1070,7 @@ export function mountWorkdayDesk(
       </header>
       <nav class="wd-tabs" role="tablist" aria-label="Workday Desk sections">
         ${tabs
-          .map(t => {
+          .map((t) => {
             const tabAct = bind(() => {
               activeTab = t.id;
               notice = '';
@@ -1039,10 +1104,13 @@ export function mountWorkdayDesk(
 
     if (previousFocus) {
       const target = [...root.querySelectorAll<HTMLElement>('[data-wd-focus]')].find(
-        el => el.dataset.wdFocus === previousFocus && !(el as HTMLButtonElement).disabled,
+        (el) => el.dataset.wdFocus === previousFocus && !(el as HTMLButtonElement).disabled,
       );
       if (target) target.focus({ preventScroll: true });
-      else if (notice) root.querySelector<HTMLElement>('[data-wd-focus="dismiss-notice"]')?.focus({ preventScroll: true });
+      else if (notice)
+        root
+          .querySelector<HTMLElement>('[data-wd-focus="dismiss-notice"]')
+          ?.focus({ preventScroll: true });
       else root.querySelector<HTMLElement>('.wd-tab.is-active')?.focus({ preventScroll: true });
     }
   }
@@ -1057,7 +1125,11 @@ export function mountWorkdayDesk(
   function handleKeydown(event: KeyboardEvent): void {
     if (disposed) return;
     const el = event.target as HTMLElement;
-    if (el.getAttribute('role') !== 'tab' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (
+      el.getAttribute('role') !== 'tab' ||
+      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     const order: WorkdayTab[] = ['queue', 'capacity', 'team'];
