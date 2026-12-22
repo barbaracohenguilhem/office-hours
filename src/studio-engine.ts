@@ -49,15 +49,21 @@ function fresh(name='Second Floor Studio'):StudioData {
   return {careers:[],life:newLife(),version:1,name:name.trim().slice(0,48)||'Second Floor Studio',seed:74019,day:1,minute:0,phase:'playing',cash:1400,reputation:38,delivered:0,missed:0,revenue:0,debt:0,debtUsed:false,expansion:0,policy:'balanced',workers:[founder],furniture:[{id:'desk-founder',kind:'desk',col:1,row:1,rotation:0},{id:'desk-spare',kind:'desk',col:3,row:1,rotation:0},{id:'coffee-start',kind:'coffee',col:5,row:0,rotation:0}],briefs:[],projects:[{id:'starter-project',brief,scope:'full',approach:'balanced',workDone:0,workTotal:45,qualitySum:0,qualityWeight:0,deadline:DAY*3,fee:650,requiredQuality:66,status:'active',rework:0,manualDay:0}],incident:null,logs:[{id:'welcome',day:1,title:'The keys are yours',text:'Your first client is already signed. Your founder works automatically; hire a specialist, assign a project, and leave room to reach every workstation.',kind:'info'}],reviews:[],serial:1,dayRevenue:0,rivalWins:0,wonCelebrated:false};
 }
 
+interface BuildCommand {kind:'place'|'move'|'sell';before?:StudioFurniture;after?:StudioFurniture;cashDelta:number;}
+
 /** Deterministic simulation. Minutes are elapsed office time; it never reads a wall clock. */
 export class StudioEngine implements StudioEngineAPI {
   state:StudioData;
+  private undoStack:BuildCommand[]=[];
+  private redoStack:BuildCommand[]=[];
   constructor(saved?:unknown,name?:string) {
     if(typeof saved==='string'){try{saved=JSON.parse(saved);}catch{saved=undefined;}}
     this.state=this.restore(saved,name);
     if(!Array.isArray(obj(saved).briefs)&&this.state.phase==='playing')this.refreshBriefs();
     this.assignDesks();syncCareers(this.state);this.state.stories=restoreStudioStories(obj(saved).stories,this.state);
   }
+  private clearBuildHistory(){this.undoStack.length=0;this.redoStack.length=0;}
+  private recordBuild(command:BuildCommand){this.undoStack.push(command);this.redoStack.length=0;}
   private has(kind:StudioFurnitureKind){return this.state.furniture.some(f=>f.kind===kind);}
   private count(kind:StudioFurnitureKind){return this.state.furniture.filter(f=>f.kind===kind).length;}
   private addLog(title:string,text:string,kind:'good'|'bad'|'info'='info',id?:string) {
@@ -75,7 +81,7 @@ export class StudioEngine implements StudioEngineAPI {
   getSnapshot():StudioSnapshot {
     const s=this.state;const [cols,rows]=GRID[s.expansion];const dailyBurn=this.burn();const activeProjects=s.projects.filter(live);
     const quality=activeProjects.length?Math.round(activeProjects.reduce((sum,p)=>sum+this.projectQuality(p),0)/activeProjects.length):0;
-    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
+    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL},canUndoBuild:this.undoStack.length>0,canRedoBuild:this.redoStack.length>0};
   }
   save():string{return JSON.stringify(this.state);}
   private burn(){return this.state.workers.reduce((sum,w)=>sum+w.salary,0)+this.rent()+(this.state.debt>0?Math.min(80,this.state.debt):0);}
@@ -185,6 +191,7 @@ export class StudioEngine implements StudioEngineAPI {
   private advanceTime(minutes:number,onFinish?:()=>void):void {
     const s=this.state;if(s.phase!=='playing'||!Number.isFinite(minutes)||minutes<=0)return;
     let remaining=Math.min(minutes,DAY-s.minute);
+    if(remaining>1e-8||DAY-s.minute<=1e-7)this.clearBuildHistory();
     while(remaining>1e-8&&s.phase==='playing'){
       const end=s.life.sessions.length?Math.min(...s.life.sessions.map(x=>x.ends-now(s))):Infinity;const dt=Math.min(1,remaining,Math.max(1e-8,end));this.work(dt);s.minute=Math.min(DAY,s.minute+dt);remaining-=dt;if(remaining<=1e-8&&onFinish){onFinish();onFinish=undefined;}this.completeSessions();
       this.expireProjects();
@@ -281,6 +288,83 @@ export class StudioEngine implements StudioEngineAPI {
     return this.result(true,option.label,option.detail);
   }
   act(action:StudioAction):StudioResult {
+    const isBuild=!!action&&typeof action==='object'&&['place','move','sell','undo-build','redo-build'].includes(action.type);
+    const beforeCash=this.state.cash,beforeWorkers=this.state.workers.length,beforeExpansion=this.state.expansion;
+    const result=this.executeAction(action);
+    if(!isBuild&&(result.ok||this.state.cash!==beforeCash||this.state.workers.length!==beforeWorkers||this.state.expansion!==beforeExpansion))this.clearBuildHistory();
+    return result;
+  }
+  private undoBuild():StudioResult {
+    const s=this.state,cmd=this.undoStack.at(-1);
+    if(!cmd)return this.result(false,'Nothing to undo','No recent build change is available to undo.');
+    if(cmd.kind==='place'&&cmd.after){
+      const f=s.furniture.find(x=>x.id===cmd.after!.id);
+      if(!f)return this.result(false,'Cannot undo placement','That furniture item is no longer on the floor.');
+      if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return this.result(false,'Every person needs a seat','Cannot undo this workstation while all desks are occupied.');
+      if(f.kind==='meeting'&&this.count('meeting')===1&&s.life.sessions.some(x=>x.kind==='mediation'||x.kind==='project-review'))return this.result(false,'The table is in use','Finish the scheduled session before removing the last meeting table.');
+      const refund=-cmd.cashDelta;
+      s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=refund;this.assignDesks();
+      this.undoStack.pop();this.redoStack.push(cmd);
+      return this.result(true,`Undid ${CATALOG[f.kind].name} placement`,`Refunded ${money(refund)}.`);
+    }
+    if(cmd.kind==='move'&&cmd.before){
+      const f=s.furniture.find(x=>x.id===cmd.before!.id);
+      if(!f)return this.result(false,'Cannot undo move','That furniture item is no longer on the floor.');
+      const check=this.canPlace(cmd.before.kind,cmd.before.col,cmd.before.row,cmd.before.rotation,f.id);
+      if(!check.ok)return this.result(false,'Cannot undo move',check.reason);
+      Object.assign(f,{col:cmd.before.col,row:cmd.before.row,rotation:cmd.before.rotation});
+      this.undoStack.pop();this.redoStack.push(cmd);
+      return this.result(true,`Undid ${CATALOG[f.kind].name} move`,'Restored its previous position.');
+    }
+    if(cmd.kind==='sell'&&cmd.before){
+      const item=cmd.before;
+      if(s.cash<cmd.cashDelta)return this.result(false,'Not enough cash',`Undoing this sale requires ${money(cmd.cashDelta)} to return the resale credit.`);
+      if(s.furniture.length>=60)return this.result(false,'The floor is full','Clear space before restoring sold furniture.');
+      if(s.furniture.some(x=>x.id===item.id))return this.result(false,'Already on the floor','That furniture item is already present.');
+      const check=this.canPlace(item.kind,item.col,item.row,item.rotation);
+      if(!check.ok)return this.result(false,'Cannot restore sold furniture',check.reason);
+      s.cash-=cmd.cashDelta;s.furniture.push({...item});this.assignDesks();
+      this.undoStack.pop();this.redoStack.push(cmd);
+      return this.result(true,`Restored ${CATALOG[item.kind].name}`,`Returned ${money(cmd.cashDelta)} resale credit.`);
+    }
+    return this.result(false,'Nothing to undo','No recent build change is available to undo.');
+  }
+  private redoBuild():StudioResult {
+    const s=this.state,cmd=this.redoStack.at(-1);
+    if(!cmd)return this.result(false,'Nothing to redo','No undone build change is available to redo.');
+    if(cmd.kind==='place'&&cmd.after){
+      const item=cmd.after,price=-cmd.cashDelta;
+      if(s.cash<price)return this.result(false,'Not enough cash',`${CATALOG[item.kind].name} costs ${money(price)}.`);
+      if(s.furniture.length>=60)return this.result(false,'The floor is full','Use or rearrange the furniture already here.');
+      if(s.furniture.some(x=>x.id===item.id))return this.result(false,'Already on the floor','That furniture item is already present.');
+      const check=this.canPlace(item.kind,item.col,item.row,item.rotation);
+      if(!check.ok)return this.result(false,'This layout does not work',check.reason);
+      s.cash-=price;s.furniture.push({...item});this.assignDesks();
+      this.redoStack.pop();this.undoStack.push(cmd);
+      return this.result(true,`Redid ${CATALOG[item.kind].name} placement`,`Charged ${money(price)}.`);
+    }
+    if(cmd.kind==='move'&&cmd.after){
+      const f=s.furniture.find(x=>x.id===cmd.after!.id);
+      if(!f)return this.result(false,'Cannot redo move','That furniture item is no longer on the floor.');
+      const check=this.canPlace(cmd.after.kind,cmd.after.col,cmd.after.row,cmd.after.rotation,f.id);
+      if(!check.ok)return this.result(false,'Keep the studio walkable',check.reason);
+      Object.assign(f,{col:cmd.after.col,row:cmd.after.row,rotation:cmd.after.rotation});
+      this.redoStack.pop();this.undoStack.push(cmd);
+      return this.result(true,`Redid ${CATALOG[f.kind].name} move`,'Moved back to the updated position.');
+    }
+    if(cmd.kind==='sell'&&cmd.before){
+      const f=s.furniture.find(x=>x.id===cmd.before!.id);
+      if(!f)return this.result(false,'Item not found','That furniture item is no longer on the floor.');
+      if(f.kind==='meeting'&&this.count('meeting')===1&&s.life.sessions.some(x=>x.kind==='mediation'||x.kind==='project-review'))return this.result(false,'The table is in use','Finish the scheduled conversation or client review before selling the last meeting table.');
+      if(f.kind==='meeting'&&this.count('meeting')===1&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return this.result(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
+      if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return this.result(false,'Every person needs a seat','Only spare workstations can be sold.');
+      s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=cmd.cashDelta;this.assignDesks();
+      this.redoStack.pop();this.undoStack.push(cmd);
+      return this.result(true,`Redid ${CATALOG[f.kind].name} sale`,`${money(cmd.cashDelta)} recovered.`);
+    }
+    return this.result(false,'Nothing to redo','No undone build change is available to redo.');
+  }
+  private executeAction(action:StudioAction):StudioResult {
     const s=this.state;
     if(!action||typeof action!=='object')return this.result(false,'Choose an action','No action was supplied.');
     if(s.phase==='closed')return this.result(false,'The studio has closed','This run is complete. Start a new studio to try a different strategy.');
@@ -316,19 +400,24 @@ export class StudioEngine implements StudioEngineAPI {
         const check=this.canPlace(action.kind,action.col,action.row,action.rotation);if(!check.ok)return this.result(false,'This layout does not work',check.reason);
         if(s.cash<item.price)return this.result(false,'Not enough cash',`${item.name} costs ${money(item.price)}.`);
         if(s.furniture.length>=60)return this.result(false,'The floor is full','Use or rearrange the furniture already here.');
-        s.cash-=item.price;s.furniture.push({id:`furniture-${s.serial++}`,kind:action.kind,col:action.col,row:action.row,rotation:action.rotation});this.assignDesks();return this.result(true,`${item.name} installed`,item.description);
+        const placed:StudioFurniture={id:`furniture-${s.serial++}`,kind:action.kind,col:action.col,row:action.row,rotation:action.rotation};
+        s.cash-=item.price;s.furniture.push(placed);this.assignDesks();this.recordBuild({kind:'place',after:{...placed},cashDelta:-item.price});return this.result(true,`${item.name} installed`,item.description);
       }
       case 'move':{
         const f=s.furniture.find(f=>f.id===action.id);if(!f)return this.result(false,'Item not found','Choose a piece of furniture in the studio.');const check=this.canPlace(f.kind,action.col,action.row,action.rotation,f.id);if(!check.ok)return this.result(false,'Keep the studio walkable',check.reason);
-        Object.assign(f,{col:action.col,row:action.row,rotation:action.rotation});return this.result(true,'A better place for it','The new layout keeps every item accessible.');
+        const before:StudioFurniture={...f};
+        Object.assign(f,{col:action.col,row:action.row,rotation:action.rotation});this.recordBuild({kind:'move',before,after:{...f},cashDelta:0});return this.result(true,'A better place for it','The new layout keeps every item accessible.');
       }
       case 'sell':{
         const f=s.furniture.find(f=>f.id===action.id);if(!f)return this.result(false,'Item not found','Choose a piece of furniture in the studio.');
         if(f.kind==='meeting'&&this.count('meeting')===1&&s.life.sessions.some(x=>(x.kind==='mediation'||x.kind==='project-review')))return this.result(false,'The table is in use','Finish the scheduled conversation or client review before selling the last meeting table.');
         if(f.kind==='meeting'&&this.count('meeting')===1&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return this.result(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
         if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return this.result(false,'Every person needs a seat','Only spare workstations can be sold.');
-        const amount=Math.round(CATALOG[f.kind].price*.6);s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=amount;this.assignDesks();return this.result(true,'Furniture sold',`${money(amount)} recovered: 60% of the purchase price.`);
+        const before:StudioFurniture={...f};
+        const amount=Math.round(CATALOG[f.kind].price*.6);s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=amount;this.assignDesks();this.recordBuild({kind:'sell',before,cashDelta:amount});return this.result(true,'Furniture sold',`${money(amount)} recovered: 60% of the purchase price.`);
       }
+      case 'undo-build':return this.undoBuild();
+      case 'redo-build':return this.redoBuild();
       case 'hire':{
         const c=CANDIDATES.find(c=>c.id===action.id);if(!c||s.workers.some(w=>w.id===action.id))return this.result(false,'Candidate unavailable','This person is already on your team or is not in the candidate pool.');
         const storyReason=studioStoryCandidateReason(s,action.id);if(storyReason)return this.result(false,'This engagement is still underway',storyReason);

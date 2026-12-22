@@ -24,6 +24,8 @@ export type StudioAction =
  | {type:'place';kind:StudioFurnitureKind;col:number;row:number;rotation:0|1}
  | {type:'move';id:string;col:number;row:number;rotation:0|1}
  | {type:'sell';id:string}
+ | {type:'undo-build'}
+ | {type:'redo-build'}
  | {type:'hire';id:string}
  | {type:'dismiss';id:string}
  | {type:'assign';workerId:string;projectId:string|null}
@@ -37,7 +39,7 @@ export type StudioAction =
  | {type:'incident';optionId:string}
  | {type:'expand'} | {type:'loan'} | {type:'repay'} | {type:'next-day'} | {type:'continue'};
 export interface StudioBidPreview {score:number;rivalScore:number;wins:boolean;fee:number;work:number;quality:number;deadlineDays:number;reason:string;}
-export interface StudioSnapshot {state:StudioData;catalog:StudioCatalogItem[];candidates:StudioWorker[];cols:number;rows:number;dailyBurn:number;runway:number;quality:number;capacity:number;activeProjects:StudioProject[];nextUnlock:string;goal:{revenue:number;reputation:number;delivered:number};}
+export interface StudioSnapshot {state:StudioData;catalog:StudioCatalogItem[];candidates:StudioWorker[];cols:number;rows:number;dailyBurn:number;runway:number;quality:number;capacity:number;activeProjects:StudioProject[];nextUnlock:string;goal:{revenue:number;reputation:number;delivered:number};canUndoBuild:boolean;canRedoBuild:boolean;}
 export interface StudioEngineAPI {state:StudioData;tick(minutes:number):void;act(action:StudioAction):StudioResult;getSnapshot():StudioSnapshot;previewBid(briefId:string,scope:StudioProject['scope'],approach:StudioProject['approach']):StudioBidPreview|null;canPlace(kind:StudioFurnitureKind,col:number,row:number,rotation:0|1,ignoreId?:string):{ok:boolean;reason:string};save():string;}
 
 // Persistent relationships and scheduled activities for Independent.
