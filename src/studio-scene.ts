@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SoftwareRenderer } from './software-renderer';
+import { createRendererWithFallback, isCanvasContextLost } from './renderer-init';
 import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract';
 import type { StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories';
@@ -95,10 +96,9 @@ export class StudioScene {
 
   constructor(private canvas:HTMLCanvasElement) {
     const attrs:WebGLContextAttributes={antialias:true,alpha:false,powerPreference:'high-performance'};
-    let gl:WebGL2RenderingContext|null=null;
-    try { gl=canvas.getContext('webgl2',attrs); } catch { /* Canvas rendering remains available. */ }
-    if(gl) this.renderer=new THREE.WebGLRenderer({canvas,context:gl,...attrs});
-    else this.renderer=new SoftwareRenderer(canvas);
+    const { renderer, canvas: activeCanvas } = createRendererWithFallback(canvas, attrs);
+    this.canvas = activeCanvas;
+    this.renderer = renderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
@@ -865,7 +865,7 @@ export class StudioScene {
     }
     if(this.selection.visible)this.selection.position.y=.05+(this.reducedMotion?0:Math.sin(time*3)*.015);
   }
-  render() {if(!this.disposed)this.renderer.render(this.scene,this.camera);}
+  render() {if(!this.disposed&&!isCanvasContextLost(this.canvas))this.renderer.render(this.scene,this.camera);}
   resize() {
     const rect=this.canvas.getBoundingClientRect();this.width=Math.max(1,rect.width);this.height=Math.max(1,rect.height);
     if(this.focusedStory&&this.cameraTarget)this.cameraTarget.zoom=this.width<this.height?2.7:2.1;

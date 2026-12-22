@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SoftwareRenderer } from './software-renderer';
+import { createRendererWithFallback, isCanvasContextLost } from './renderer-init';
 import { createFloorProps, type FloorVisualState } from './floor-props';
 import type { FloorEngine } from './floor-engine';
 import { createNeighborhood } from './neighborhood';
@@ -148,17 +149,15 @@ export class OfficeWorld {
   private height = 1;
   private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
   private pointerLeave = () => { this.hoverStation = ''; };
+  private contextLost = (event: Event) => { event.preventDefault(); this.canvas.dataset.context = 'lost'; };
+  private contextRestored = () => { delete this.canvas.dataset.context; this.resize(); };
 
   constructor(private canvas: HTMLCanvasElement) {
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
-    // emit an initialization error, and keep the original canvas and its input events.
-    const attributes: WebGLContextAttributes = { antialias: true, alpha: false, powerPreference: 'high-performance' };
-    let gl: WebGL2RenderingContext | null = null;
-    try { gl = canvas.getContext('webgl2', attributes); } catch { /* Software rendering remains available. */ }
-    if (gl) {
-      try { this.renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false, powerPreference: 'high-performance' }); }
-      catch { this.renderer = new SoftwareRenderer(canvas); }
-    } else this.renderer = new SoftwareRenderer(canvas);
+    // emit an initialization error, replacing the canvas if WebGL2 locked it before throwing.
+    const { renderer, canvas: activeCanvas } = createRendererWithFallback(canvas, { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.canvas = activeCanvas;
+    this.renderer = renderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -206,8 +205,10 @@ export class OfficeWorld {
     this.createHomeTools();
     this.makeTargetMarker();
     this.obstacles = this.officeObstacles; this.rebuildGrid();
-    canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
-    canvas.addEventListener('pointerleave', this.pointerLeave);
+    this.canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
+    this.canvas.addEventListener('pointerleave', this.pointerLeave);
+    this.canvas.addEventListener('webglcontextlost', this.contextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.contextRestored);
     this.resize(); this.setTime(540); this.applyHomeLayout(); this.setRoomStyle(this.roomStyle);
   }
 
@@ -1476,10 +1477,11 @@ export class OfficeWorld {
     const focus = this.cameraMode==='follow'?new THREE.Vector3(this.player.root.position.x,1.0,this.player.root.position.z):follow?new THREE.Vector3(this.player.root.position.x*.79,.65,this.player.root.position.z*.79):new THREE.Vector3(0,.65,0);
     this.cameraTarget.lerp(focus, 1 - Math.exp(-dt * 3)); this.positionCamera(false);
     this.floorVisual.active=!this.isHome&&this.department==='studio';this.floorProps.update(this.floorVisual,time);this.playerFolder.visible=this.playerActivity==='carry'&&!(this.floorVisual.carrying&&this.floorVisual.active);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.disposed && !isCanvasContextLost(this.canvas)) this.renderer.render(this.scene, this.camera);
   }
   public dispose() {
     this.disposed = true; this.canvas.removeEventListener('pointermove', this.pointerMove); this.canvas.removeEventListener('pointerleave', this.pointerLeave);
+    this.canvas.removeEventListener('webglcontextlost', this.contextLost); this.canvas.removeEventListener('webglcontextrestored', this.contextRestored);
     const geometry = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
     this.scene.traverse(obj => { if (obj instanceof THREE.Mesh) { geometry.add(obj.geometry); if (Array.isArray(obj.material)) obj.material.forEach(m => materials.add(m)); else materials.add(obj.material); } });
     geometry.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); this.textures.forEach(t => t.dispose()); this.renderer.dispose();
