@@ -1,5 +1,6 @@
 import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
+import {speedFromKey,isTextInputTarget,hasModifierKey,resolveShortcut} from './hotkeys';
 import {studioVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
@@ -27,7 +28,7 @@ let restored:unknown=null, storageOK=true;
 try{const raw=studioVault.read();if(raw)restored=JSON.parse(raw);}catch{storageOK=false;}
 let engine=new StudioEngine(restored);
 let scene:StudioScene;
-let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true;
+let started=!!restored,paused=false,speed=1,modalOpen=false,pauseModalOpen=false,modalClosable=true;
 let saveCleanup:(()=>void)|null=null;
 let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
@@ -158,7 +159,9 @@ function showStudioCamera(){
  for(const [label,run] of [['Rotate left',()=>scene.rotate(Math.PI/4)],['Zoom in',()=>scene.zoom(.12)],['Zoom out',()=>scene.zoom(-.12)],['Reset view',()=>scene.resetCamera()]] as const){const b=document.createElement('button');b.className='game-action is-secondary';b.textContent=label;b.onclick=run;$('.game-pause-actions',body).append(b);}
 }
 function showStudioPause(){
+ paused=true;
  const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
+ pauseModalOpen=true;
  body.innerHTML='<div class="game-pause-actions"></div>';
  const actions:[string,()=>void][]=[[SHARED_UI.resume,()=>{paused=false;closeModal();}],[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(sound.enabled?'On':'Off'),async()=>{await sound.toggle();showStudioPause();}]];
  for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action'+(label===SHARED_UI.resume?'':' is-secondary');button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
@@ -166,14 +169,14 @@ function showStudioPause(){
 
 function openModal(title:string,kicker:string,closable=true,wide=false){
  if(saveCleanup){saveCleanup();saveCleanup=null;}
- if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;modalClosable=closable;currentPanel=null;
+ if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;pauseModalOpen=false;modalClosable=closable;currentPanel=null;
  app.setAttribute('inert','');canvas.setAttribute('inert','');labels.setAttribute('inert','');
  modal.innerHTML=`<div class="studio-backdrop"><section class="studio-dialog ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="studio-dialog-title"><header><div><span class="studio-kicker">${esc(kicker)}</span><h1 id="studio-dialog-title">${esc(title)}</h1></div>${closable?`<button class="studio-close" aria-label="${SHARED_UI.close}">${icon('close')}</button>`:''}</header><div class="studio-dialog-content"></div><div class="studio-dialog-foot">${SHARED_UI.clock}</div></section></div>`;
  if(closable){$('.studio-close',modal).onclick=closeModal;$('.studio-backdrop',modal).onclick=e=>{if(e.target===e.currentTarget)closeModal();};}
  requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
 }
 function disposePanel(){panelCleanup?.();panelCleanup=null;workbenchCleanup?.();workbenchCleanup=null;document.body.classList.remove('studio-workbench-open','studio-story-open');if(focusedStoryId){focusedStoryId=null;scene.focusStory(null);}}
-function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
+function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;pauseModalOpen=false;paused=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
 function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
@@ -270,10 +273,25 @@ canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
  if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
- if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement||modalOpen)return;
+ if(isTextInputTarget(e.target)||hasModifierKey(e))return;
+ if(e.key===' '&&pauseModalOpen){e.preventDefault();if(!e.repeat){paused=false;closeModal();}return;}
+ if(modalOpen)return;
  if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
  if(activeBuild){const dirs:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(dirs[e.key]){e.preventDefault();moveGhost(...dirs[e.key]);}if(e.key.toLowerCase()==='r'){e.preventDefault();activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}if(e.key==='Enter'){e.preventDefault();commitBuild();}return;}
- if(!started||e.repeat)return;const key=e.key.toLowerCase();if(key===' '){e.preventDefault();togglePause();}if(key==='b')showPanel('build');if(key==='p')showPanel('projects');if(key==='t')showPanel('team');if(key==='m')showPanel('market');if(key==='q')scene.rotate(-Math.PI/4);if(key==='r')scene.rotate(Math.PI/4);
+ if(!started||e.repeat)return;
+ const key=e.key.toLowerCase();
+ const nextSpeed=speedFromKey(key);if(nextSpeed!==null){speed=nextSpeed;syncView();return;}
+ const shortcut=resolveShortcut('studio',key);if(!shortcut)return;
+ switch(shortcut.id){
+  case 'pause':e.preventDefault();togglePause();break;
+  case 'build':showPanel('build');break;
+  case 'projects':showPanel('projects');break;
+  case 'people':showPanel('team');break;
+  case 'clients':showPanel('market');break;
+  case 'journal':showChronicle();break;
+  case 'rotate-left':scene.rotate(-Math.PI/4);break;
+  case 'rotate-right':scene.rotate(Math.PI/4);break;
+ }
 });
 labels.addEventListener('click',e=>{const story=(e.target as Element).closest<HTMLButtonElement>('[data-story]');if(story){showStory(story.dataset.story!);return;}if((e.target as Element).closest('[data-production-board]')){showPanel('projects');return;}const button=(e.target as Element).closest<HTMLButtonElement>('[data-person]');if(button){const view=getStudioStoryViews(engine.state).find(item=>item.status==='decision'&&item.workerIds.includes(button.dataset.person!));if(view)showStory(view.id);else showPanel('team');}});
 window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started)save();});
@@ -294,7 +312,6 @@ function updateSound(){
  sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
 document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
-document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
  if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);

@@ -41,3 +41,7 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 @media(max-width:700px){body .studio-footer{display:flex;bottom:4px;left:12px;right:12px;justify-content:flex-start;padding:0}body .studio-footer button{display:none}body .studio-footer #studio-save-label{font-size:10px;line-height:1.4}body.studio-is-building .studio-footer{display:none}}
 
 body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-accent);outline-offset:3px}
+.keyboard-guide{display:flex;flex-wrap:wrap;gap:10px 13px;font-size:11px;line-height:1.4;color:var(--game-ink);padding:20px 0 0;border-top:1px solid var(--game-line);margin-top:23px}
+.keyboard-guide>span{display:flex;gap:6px;align-items:center}
+.keyboard-guide kbd{font:10px/1.2 inherit;display:inline-block;padding:4px 6px;background:#e9ece1;border:1px solid #ced6c6;border-radius:4px;box-shadow:0 1px 0 #bcc8b3;color:var(--game-green)}
+@media(max-width:700px){.keyboard-guide{font-size:10px;gap:8px 10px}.keyboard-guide kbd{font-size:9px}}

@@ -1,6 +1,7 @@
 import {GAME_MODES,SEPARATE_STORIES,sharedTerms,modeProgress,switchGameMode,type GameMode} from './game-modes';
 import {officeVault,studioVault} from './save-vault';
 import './game-chrome.css';
+export {renderShortcutGuide} from './hotkeys';
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function modeGuide(mode:GameMode):string{
  const info=GAME_MODES[mode];
