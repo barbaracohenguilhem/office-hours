@@ -1,6 +1,6 @@
 import {SHARED_UI,nextGameSpeed} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
-import {officeVault,lastSaved,parseGame} from './save-vault';
+import {officeVault,MAX_SLOTS,lastSaved,parseGame,type SlotId} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import {writeDiary} from './evening-diary';
 import './mobile-day.css';
@@ -91,6 +91,7 @@ const app=$('#app'), modalLayer=$('#modal-layer'), canvas=$<HTMLCanvasElement>('
 const audio=new OfficeAudio();
 let world:OfficeWorld;
 let saved=Simulation.load();
+let targetNewSlot:SlotId|null=null;
 let sim=saved||new Simulation();
 let life=new OfficeLife(sim);
 let personal=new PersonalLife(sim);
@@ -185,33 +186,67 @@ function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
   document.body.classList.remove('first-day');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
+  const activeSlot=officeVault.getSlot(),emptySlot=officeVault.findEmptySlot(),occupiedCount=officeVault.occupiedCount();
+  const destSlot=targetNewSlot??(officeVault.hasPrimary()?emptySlot:officeVault.activeSlotId)??officeVault.activeSlotId;
   app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <button class="founder-entry mode-entry" id="title-modes"><span>OFFICE LIFE / INDEPENDENT</span><strong>Two ways to play ${icon('chevron')}</strong><small>A five-day personal story or a twenty-day studio challenge. Separate saves; one world.</small></button>
-  ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>`:`<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
+  ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">${escape(activeSlot.label)} · DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)} · ${occupiedCount}/${MAX_SLOTS} slots</p><div class="title-slot-actions"><button class="text-btn" id="switch-slot">Switch slot</button><button class="text-btn" id="new-game">${emptySlot?`New story (Slot ${emptySlot})`:'Start a new life'}</button></div>`:`<div class="identity-row"><label for="player-name">YOUR NAME (SLOT ${destSlot})</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div><div class="title-slot-field"><label for="slot-label">SLOT LABEL (OPTIONAL)</label><input id="slot-label" maxlength="28" placeholder="Slot ${destSlot}" autocomplete="off" spellcheck="false" aria-label="Optional save slot label"/></div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>${occupiedCount>0?`<div class="title-slot-actions"><button class="text-btn" id="back-to-slots">Switch slot (${occupiedCount}/${MAX_SLOTS} saved)</button></div>`:''}`}
   <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><button class="text-btn" id="title-saves">Saves & recovery</button></div></section>
   <div class="scene-caption"><span class="scene-line"></span><span>MERIDIAN STUDIO<br><small>09:00 AM · MONDAY</small></span></div><p class="title-footer">A living 3D world <span>WORK · CONNECT · MAKE IT YOURS</span></p>`;
   $('.sound-button').onclick=toggleSound;
   $('#how-to-play').onclick=showHelp;$('#title-saves').onclick=showSaves;$('#title-modes').onclick=showModes;
   if(officeVault.hasPrimary()&&!officeVault.read()&&!saved){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='Your local save could not be read. Open Saves & recovery before starting over.';$('.title-links').before(warning);}
-  if(saved){$('#continue-game').onclick=()=>startGame(true);$('#new-game').onclick=confirmNewGame;}
+  if(saved){$('#continue-game').onclick=()=>startGame(true);$('#switch-slot').onclick=showSaves;$('#new-game').onclick=confirmNewGame;}
   else {
     $('#start-game').onclick=()=>startGame(false);
     $('#player-name').onkeydown=e=>{if(e.key==='Enter') startGame(false)};
+    const slotInput=$<HTMLInputElement>('#slot-label');if(slotInput)slotInput.onkeydown=e=>{if(e.key==='Enter')startGame(false);};
+    const backBtn=$('#back-to-slots');if(backBtn)backBtn.onclick=()=>{targetNewSlot=null;saved=Simulation.load();if(saved){sim=saved;resetOfficeSystems();renderTitle();}else showSaves();};
     document.querySelectorAll<HTMLButtonElement>('.swatch').forEach(b=>b.onclick=()=>{
       document.querySelectorAll('.swatch').forEach(x=>{x.classList.remove('selected');x.setAttribute('aria-pressed','false')});b.classList.add('selected');b.setAttribute('aria-pressed','true');world.setPlayerColor(b.dataset.color!);audio.start();audio.click();
     });
   }
 }
 function confirmNewGame(){
-  const body=openModal('A fresh start','NEW STORY');
-  body.innerHTML=`<p>Your current local story will be replaced when you begin a new one. Your next Monday starts from scratch.</p><div class="button-row"><button class="secondary" id="keep-story">Keep my story</button><button class="primary" id="fresh-story">Start fresh</button></div>`;
-  $('#keep-story').onclick=closeModal;$('#fresh-story').onclick=()=>{saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();closeModal();renderTitle();};
+  const emptySlot=officeVault.findEmptySlot();
+  if(emptySlot!==null){
+    targetNewSlot=emptySlot;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+    return;
+  }
+  const slots=officeVault.listSlots();
+  const body=openModal('All 5 slots are full','CHOOSE A SLOT TO REPLACE');
+  body.innerHTML=`<p>Choose which slot to replace for your new story. Its previous save will be protected in recovery copies first.</p><div class="studio-slot-list">${slots.map(s=>`<button type="button" data-replace-slot="${s.id}"><strong>Slot ${s.id}: ${escape(s.label)}</strong><small>${s.summary?`${escape(s.summary.name)} · Day ${s.summary.day} · ${escape(s.summary.phase)}`:'Unreadable save'}</small></button>`).join('')}</div><div class="button-row"><button class="secondary" id="keep-story">Keep my stories</button></div>`;
+  $('#keep-story').onclick=closeModal;
+  body.querySelectorAll<HTMLButtonElement>('[data-replace-slot]').forEach(btn=>btn.onclick=()=>{
+    targetNewSlot=Number(btn.dataset.replaceSlot) as SlotId;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();closeModal();renderTitle();
+  });
 }
 function startGame(resume:boolean,confirmed=false){
-  if(!resume&&!confirmed&&officeVault.hasPrimary()&&!saved){const name=$<HTMLInputElement>('#player-name')?.value||'Alex';const body=openModal('Replace the local story?','SAVE SAFETY');body.innerHTML='<p>A local save already exists. You can check recovery copies first. Starting over replaces this mode’s active save.</p><button class="primary full" id="check-recovery">Check saves & recovery</button><button class="secondary full" id="replace-new">Start a new life anyway</button>';$('#check-recovery').onclick=showSaves;$('#replace-new').onclick=()=>{closeModal();renderTitle();$<HTMLInputElement>('#player-name').value=name;startGame(false,true);};return;}
-  if(resume){const latest=Simulation.load();if(latest){sim=latest;resetOfficeSystems();seenJournal=new Set();}}
-  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;candidate.state.firstDay={step:'walk'};candidate.state.discovery={unlocked:[],deferred:{}};const previous=officeVault.read(),stored=officeVault.write(candidate.serialize(),{protect:true});if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}candidate.state.storageAvailable=stored.ok;sim=candidate;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
+  if(!resume){
+    const destSlot:SlotId|null=targetNewSlot??(officeVault.hasPrimary()?officeVault.findEmptySlot():officeVault.activeSlotId);
+    if(destSlot===null){confirmNewGame();return;}
+    if(!confirmed&&officeVault.hasPrimary(destSlot)){
+      const name=$<HTMLInputElement>('#player-name')?.value||'Alex';
+      const label=$<HTMLInputElement>('#slot-label')?.value||'';
+      const slotMeta=officeVault.getSlot(destSlot);
+      const body=openModal(`Replace ${slotMeta.label}?`,'SAVE SAFETY');
+      body.innerHTML=`<p>${escape(slotMeta.label)} already contains a local save. You can check recovery copies first. Starting over replaces only ${escape(slotMeta.label)}.</p><button class="primary full" id="check-recovery">Check saves & recovery</button><button class="secondary full" id="replace-new">Replace ${escape(slotMeta.label)}</button>`;
+      $('#check-recovery').onclick=showSaves;
+      $('#replace-new').onclick=()=>{closeModal();targetNewSlot=destSlot;renderTitle();$<HTMLInputElement>('#player-name').value=name;const labelEl=$<HTMLInputElement>('#slot-label');if(labelEl)labelEl.value=label;startGame(false,true);};
+      return;
+    }
+    const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';
+    const slotLabel=$<HTMLInputElement>('#slot-label')?.value.trim()||'';
+    const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';
+    const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;candidate.state.firstDay={step:'walk'};candidate.state.discovery={unlocked:[],deferred:{}};
+    const previous=officeVault.read(destSlot),stored=officeVault.write(candidate.serialize(),{protect:!!previous,slotId:destSlot,label:slotLabel||undefined});
+    if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}
+    officeVault.selectSlot(destSlot);
+    targetNewSlot=null;
+    candidate.state.storageAvailable=stored.ok;sim=candidate;saved=candidate;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);
+  }
+  if(resume){const latest=Simulation.load();if(latest){sim=latest;saved=latest;resetOfficeSystems();seenJournal=new Set();}}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
   if(sim.state.phase==='summary'){persist(true);showSummary();}else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
@@ -225,9 +260,33 @@ function showSaves(){
   if(started)persist(true);
   const body=openModal('Keep your story safe.','SAVES & RECOVERY',true,true);
   saveCleanup=mountSaveUI(body,officeVault,()=>started?sim.serialize():saved?saved.serialize():null,value=>new Simulation(value).serialize(),raw=>{
-    closeModal();sim=new Simulation(parseGame(raw,'office'));saved=sim;resetOfficeSystems();seenJournal=new Set();
+    closeModal();sim=new Simulation(parseGame(raw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
     pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
-    toast('Story restored','The previous readable story is in Saves & recovery.');
+    toast('Story restored',`Loaded ${officeVault.getSlot().label}. Previous readable saves stay in recovery.`);
+  },{
+    onSwitchSlot:(slotId,raw)=>{
+      closeModal();
+      if(raw){
+        sim=new Simulation(parseGame(raw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
+        pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
+        toast('Switched save slot',`Loaded ${officeVault.getSlot(slotId).label}.`);
+      }else{
+        targetNewSlot=slotId;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+        toast('Empty slot selected',`Start a new story in Slot ${slotId}.`);
+      }
+    },
+    onDeleteActive:(nextSlotId,nextRaw)=>{
+      closeModal();
+      if(nextRaw){
+        sim=new Simulation(parseGame(nextRaw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
+        if(started)startGame(true);else renderTitle();
+        toast('Slot deleted',`Switched to ${officeVault.getSlot(nextSlotId).label}.`);
+      }else{
+        saved=null;targetNewSlot=nextSlotId;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+        toast('Slot deleted','No saved stories remain in Office life.');
+      }
+    },
+    onSlotsChanged:()=>{if(started)updateHUD();else renderTitle();}
   });
 }
 function showMore(){

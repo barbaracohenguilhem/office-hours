@@ -1,6 +1,6 @@
 import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
-import {studioVault,lastSaved,parseGame} from './save-vault';
+import {studioVault,MAX_SLOTS,lastSaved,parseGame,type SlotId} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
@@ -28,6 +28,7 @@ try{const raw=studioVault.read();if(raw)restored=JSON.parse(raw);}catch{storageO
 let engine=new StudioEngine(restored);
 let scene:StudioScene;
 let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true;
+let targetNewSlot:SlotId|null=null;
 let saveCleanup:(()=>void)|null=null;
 let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
@@ -58,8 +59,31 @@ function resultAction(action:StudioAction){
 function applyAction(action:StudioAction){const result=engine.act(action);receive(result);if(result.ok&&['train','bond-session','client-care','stage-review'].includes(action.type)){closeModal();return;}if(modalOpen&&currentPanel&&engine.state.phase==='playing')showPanel(currentPanel,selectedFurniture);}
 function showStudioSaves(){
  const wasStarted=started;if(started)save();
- const body=openModal('Keep your studio safe.','SAVES & RECOVERY');
- saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();notify('Studio restored','The previous readable studio is in Saves & recovery.');});
+ const body=openModal('Keep your studio safe.','SAVES & RECOVERY',true,true);
+ saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{
+  forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;targetNewSlot=null;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();
+  notify('Studio restored',`Loaded ${studioVault.getSlot().label}. Previous readable saves stay in recovery.`);
+ },{
+  onSwitchSlot:(slotId,raw)=>{
+   forceClose();
+   if(raw){
+    engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;targetNewSlot=null;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();
+    notify('Switched studio slot',`Loaded ${studioVault.getSlot(slotId).label}.`);
+   }else{
+    targetNewSlot=slotId;started=false;restored=null;engine=new StudioEngine();seenLogs=new Set();guideDismissed=false;showIntro();
+   }
+  },
+  onDeleteActive:(nextSlotId,nextRaw)=>{
+   forceClose();
+   if(nextRaw){
+    engine=new StudioEngine(parseGame(nextRaw,'studio'));restored=engine.state;started=true;targetNewSlot=null;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();
+    notify('Studio slot deleted',`Switched to ${studioVault.getSlot(nextSlotId).label}.`);
+   }else{
+    engine=new StudioEngine();restored=null;started=false;targetNewSlot=nextSlotId;guideDismissed=false;seenLogs=new Set();showIntro();
+   }
+  },
+  onSlotsChanged:()=>{syncView();}
+ });
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
@@ -196,14 +220,47 @@ function confirmEndDay(){
  confirmAction('Clock out for today?',message,()=>{engine.tick(Math.max(0,480-engine.state.minute));save();syncView();checkPhase();},SHARED_UI.clockOut);
 }
 function showIntro(){
+ const slots=studioVault.listSlots(),occupied=slots.filter(s=>s.occupied),activeSlot=studioVault.getSlot(),emptySlot=studioVault.findEmptySlot();
+ const destSlot=targetNewSlot??emptySlot;
  const body=openModal('A studio of your own.','OFFICE HOURS / INDEPENDENT',false);
- body.innerHTML=`<p class="studio-intro">${GAME_MODES.studio.goal}</p><label class="studio-name-field">STUDIO NAME<input id="new-studio-name" maxlength="28" value="Second Floor Studio" autocomplete="off"></label><div class="studio-intro-goal"><strong>THE CHALLENGE</strong><span>Deliver 8 projects · Earn $8,000 · Reach 65 reputation</span></div><p class="studio-intro-detail">Lead a commission from discovery to launch. Review the work, negotiate scope and earn each payment. Your people have ambitions of their own—and remember what you promised.</p><button class="studio-primary full" id="begin-studio">Unlock the front door</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
- body.insertAdjacentHTML('afterbegin','<p class="game-eyebrow">'+GAME_MODES.studio.role+' Separate save from Office life.</p>');
+ const activeSummary=occupied.length?`<div class="studio-slot-banner"><strong>Saved studios (${occupied.length}/${MAX_SLOTS})</strong><span>${activeSlot.occupied&&activeSlot.summary?`Active: ${esc(activeSlot.label)} · ${esc(activeSlot.summary.name)} · Day ${activeSlot.summary.day}`:`${occupied.length} saved studio${occupied.length===1?'':'s'} available to load`}</span><div class="studio-slot-list">${occupied.map(s=>`<button type="button" data-intro-load="${s.id}"><strong>Load Slot ${s.id}: ${esc(s.label)}</strong><small>${s.summary?`${esc(s.summary.name)} · Day ${s.summary.day} · ${money(s.summary.cash??0)}`:''}${s.updatedAt?` · ${esc(new Date(s.updatedAt).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}`:''}</small></button>`).join('')}</div></div>`:'';
+ const slotHint=destSlot!==null&&!studioVault.hasPrimary(destSlot)?`Starts in empty Slot ${destSlot} (${occupied.length}/${MAX_SLOTS} slots used). Existing studios stay intact.`:destSlot!==null?`Targeting Slot ${destSlot} (${studioVault.getSlot(destSlot).label}).`:`All ${MAX_SLOTS} slots are full — you’ll choose which slot to replace.`;
+ body.innerHTML=`${activeSummary}<p class="studio-intro">${GAME_MODES.studio.goal}</p><label class="studio-name-field">STUDIO NAME<input id="new-studio-name" maxlength="28" value="Second Floor Studio" autocomplete="off"></label><label class="studio-name-field">SLOT LABEL (OPTIONAL)<input id="new-studio-slot-label" maxlength="28" placeholder="Slot ${destSlot??activeSlot.id}" autocomplete="off"></label><p class="studio-intro-detail">${esc(slotHint)}</p><div class="studio-intro-goal"><strong>THE CHALLENGE</strong><span>Deliver 8 projects · Earn $8,000 · Reach 65 reputation</span></div><p class="studio-intro-detail">Lead a commission from discovery to launch. Review the work, negotiate scope and earn each payment. Your people have ambitions of their own—and remember what you promised.</p><button class="studio-primary full" id="begin-studio">${destSlot!==null&&!studioVault.hasPrimary(destSlot)?`Unlock the front door (Slot ${destSlot})`:'Unlock the front door'}</button><button class="studio-secondary full" id="intro-saves">${occupied.length?'Switch or manage slots':'Saves & recovery'}</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
+ body.insertAdjacentHTML('afterbegin','<p class="game-eyebrow">'+GAME_MODES.studio.role+' Separate saves from Office life.</p>');
  $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
- if(studioVault.hasPrimary()){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='An unreadable studio save exists. Check Saves & recovery before replacing it.';body.prepend(warning);}
- $('#begin-studio').onclick=()=>{if(studioVault.hasPrimary()){const name=$<HTMLInputElement>('#new-studio-name').value;confirmAction('Replace the local studio?','Check Saves & recovery first if you want to recover the existing studio. This replaces the active studio only.',()=>beginNewStudio(name),'Replace studio');return;}beginNewStudio($<HTMLInputElement>('#new-studio-name').value);};
+ body.querySelectorAll<HTMLButtonElement>('[data-intro-load]').forEach(btn=>btn.onclick=()=>{
+  const id=Number(btn.dataset.introLoad) as SlotId;
+  const target=studioVault.getSlot(id);
+  confirmAction(`Load ${target.label}?`,`Open ${target.summary?.name??target.label} (Day ${target.summary?.day??1}) from Slot ${id}.`,()=>{
+   const raw=studioVault.read(id);if(!raw){notify('Could not read slot','Check Saves & recovery.',true);showIntro();return;}
+   studioVault.selectSlot(id);engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;targetNewSlot=null;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;forceClose();syncView();checkPhase();
+  },'Load studio');
+ });
+ if(studioVault.hasPrimary()&&!studioVault.read()){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='An unreadable studio save exists in the active slot. Check Saves & recovery before replacing it.';body.prepend(warning);}
+ $('#begin-studio').onclick=()=>{
+  const name=$<HTMLInputElement>('#new-studio-name').value;
+  const label=$<HTMLInputElement>('#new-studio-slot-label').value;
+  if(destSlot!==null&&!studioVault.hasPrimary(destSlot)){beginNewStudio(name,label,destSlot);return;}
+  if(destSlot!==null){
+   const meta=studioVault.getSlot(destSlot);
+   confirmAction(`Replace ${meta.label}?`,`Check Saves & recovery first if you want to keep ${meta.label}. This replaces Slot ${destSlot} only.`,()=>beginNewStudio(name,label,destSlot),'Replace studio');
+   return;
+  }
+  const replaceBody=openModal('All 5 slots are full','CHOOSE A SLOT TO REPLACE');
+  replaceBody.innerHTML=`<p class="studio-intro">Choose which studio slot to replace. Its previous save will be protected in recovery copies first.</p><div class="studio-slot-list">${slots.map(s=>`<button type="button" data-replace-studio="${s.id}"><strong>Slot ${s.id}: ${esc(s.label)}</strong><small>${s.summary?`${esc(s.summary.name)} · Day ${s.summary.day} · ${money(s.summary.cash??0)}`:'Unreadable save'}</small></button>`).join('')}</div><button class="studio-secondary full" id="cancel-replace">Go back</button>`;
+  $('#cancel-replace').onclick=()=>{forceClose();showIntro();};
+  replaceBody.querySelectorAll<HTMLButtonElement>('[data-replace-studio]').forEach(btn=>btn.onclick=()=>{
+   const id=Number(btn.dataset.replaceStudio) as SlotId;
+   const meta=studioVault.getSlot(id);
+   confirmAction(`Replace ${meta.label}?`,`Start "${name.trim()||'Second Floor Studio'}" in Slot ${id}. The previous studio stays in that slot’s recovery copies.`,()=>beginNewStudio(name,label,id),'Replace studio');
+  });
+ };
 }
-function beginNewStudio(input:string){const name=input.trim()||'Second Floor Studio',candidate=new StudioEngine(undefined,name),previous=studioVault.read(),stored=studioVault.write(candidate.save(),{protect:true});if(previous&&!stored.ok){notify('Could not protect the previous studio',stored.error||'Export it before replacing it.',true);showIntro();return;}engine=candidate;seenLogs=new Set(engine.state.logs.map(log=>log.id));started=true;lastPhase=engine.state.phase;forceClose();save();syncView();
+function beginNewStudio(input:string,slotLabel?:string,slotId?:SlotId){
+ const destSlot=slotId??studioVault.findEmptySlot()??studioVault.activeSlotId;
+ const name=input.trim()||'Second Floor Studio',candidate=new StudioEngine(undefined,name),previous=studioVault.read(destSlot),stored=studioVault.write(candidate.save(),{protect:!!previous,slotId:destSlot,label:slotLabel?.trim()||undefined});
+ if(previous&&!stored.ok){notify('Could not protect the previous studio',stored.error||'Export it before replacing it.',true);showIntro();return;}
+ studioVault.selectSlot(destSlot);targetNewSlot=null;engine=candidate;restored=engine.state;seenLogs=new Set(engine.state.logs.map(log=>log.id));started=true;lastPhase=engine.state.phase;storageOK=stored.ok;forceClose();syncView();
 }
 function checkPhase(){
  const phase=engine.state.phase;if(phase==='playing'){lastPhase=phase;return;}
@@ -222,7 +279,7 @@ function showEnding(){
  body.innerHTML=`<p class="studio-intro">${won?'Clients know your name. The work paid for the people, the space and another tomorrow. Your studio can keep growing.':esc(s.logs[0]?.text||'This run could not meet its commitments. Start again with what you learned about cash, capacity and deadlines.')}</p><div class="studio-ending-grid"><div><strong>${s.delivered}</strong><span>Projects delivered</span></div><div><strong>${money(s.revenue)}</strong><span>Revenue earned</span></div><div><strong>${Math.round(s.reputation)}</strong><span>Reputation</span></div></div>${won?'<button class="studio-primary full" id="studio-keep-going">Keep running the studio</button>':''}<button class="studio-secondary full" id="studio-new-run">Start a new studio</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
  $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
  if(won)$('#studio-keep-going').onclick=()=>{const r=engine.act({type:'continue'});forceClose();receive(r);};
- $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
+ $('#studio-new-run').onclick=()=>{save();targetNewSlot=studioVault.findEmptySlot();engine=new StudioEngine();started=false;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
 }
 function showIncident(){
  const incident=engine.state.incident;if(!incident)return;
