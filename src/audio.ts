@@ -8,7 +8,8 @@ export class OfficeAudio {
   private volume = .28;
   start() {
     if (!this.ctx) {
-      const AudioCtor = window.AudioContext || (window as unknown as {webkitAudioContext:typeof AudioContext}).webkitAudioContext;
+      if (typeof window === 'undefined') return;
+      const AudioCtor = window.AudioContext;
       if(!AudioCtor) return;
       this.ctx = new AudioCtor(); this.master = this.ctx.createGain(); this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
