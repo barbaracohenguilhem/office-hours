@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {StudioEngine} from '../src/studio-engine.ts';
-import {getStudioStoryViews,getActiveStudioMoment,restoreStudioStories,studioStoryBusy,studioStoryActivity,studioStoryCandidateReason,tickStudioStories} from '../src/studio-stories.ts';
+import {getStudioStoryViews,getActiveStudioMoment,restoreStudioStories,tickStudioStories,studioStoryBusy,studioStoryActivity,studioStoryCandidateReason} from '../src/studio-stories.ts';
 import type {StudioStory} from '../src/studio-stories-contract.ts';
 const emit=()=>{};
 function setup(){const e=new StudioEngine();e.state.cash=10000;assert.ok(e.act({type:'hire',id:'maya'}).ok);e.act({type:'assign',workerId:'maya',projectId:'starter-project'});return e;}
