@@ -8,6 +8,7 @@ import { createNeighborhood } from './neighborhood';
 import { CAST, STORIES } from './shared-moments';
 import type { HomePose } from './home-scenes';
 import type { Person } from './personal-life';
+import { shouldFreezeWorldMotion, subscribeReducedMotion } from './motion';
 import type { Department } from './office-contract';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
@@ -154,6 +155,10 @@ export class OfficeWorld {
   private height = 1;
   private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
   private pointerLeave = () => { this.hoverStation = ''; };
+  private reducedMotion = false;
+  private motionPaused = false;
+  private floorPropTime = 0;
+  private disposeMotionQuery: () => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement) {
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
@@ -229,6 +234,9 @@ export class OfficeWorld {
     this.obstacles = this.officeObstacles; this.rebuildGrid();
     canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
     canvas.addEventListener('pointerleave', this.pointerLeave);
+    const motionSub = subscribeReducedMotion(typeof window !== 'undefined' ? window : undefined, matches => { this.reducedMotion = matches; });
+    this.reducedMotion = motionSub.matches;
+    this.disposeMotionQuery = motionSub.dispose;
     this.resize(); this.setTime(540); this.applyHomeLayout(); this.setRoomStyle(this.roomStyle);
   }
 
@@ -1474,8 +1482,14 @@ export class OfficeWorld {
     camera.position.set(this.cameraTarget.x + Math.sin(this.yaw) * distance, this.cameraTarget.y + height, this.cameraTarget.z + Math.cos(this.yaw) * distance);
     camera.lookAt(this.cameraTarget); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
-  private animateCharacter(character:Character,dt:number,time:number,moving:boolean,activity:PlayerActivity,seated=false,talking=false,carryingCase=false){
-    const wave=Math.sin(time*11+character.phase),idle=Math.sin(time*1.7+character.phase),blend=1-Math.exp(-dt*14);
+  public setMotionPaused(paused: boolean) {
+    this.motionPaused = paused;
+  }
+  public isReducedMotion() {
+    return this.reducedMotion;
+  }
+  private animateCharacter(character:Character,dt:number,time:number,moving:boolean,activity:PlayerActivity,seated=false,talking=false,carryingCase=false,motionFrozen=false){
+    const wave=Math.sin(time*11+character.phase),idle=motionFrozen?0:Math.sin(time*1.7+character.phase),blend=motionFrozen&&!moving?1:1-Math.exp(-dt*14);
     const repair=activity==='repair'&&!moving,sit=seated&&!moving,typing=activity==='typing'&&!moving;
     const pose=(object:THREE.Object3D,axis:'x'|'y'|'z',value:number)=>{object.rotation[axis]=THREE.MathUtils.lerp(object.rotation[axis],value,blend);};
     pose(character.leftLeg,'x',sit?-Math.PI/2:moving?wave*.55:0);
@@ -1484,25 +1498,25 @@ export class OfficeWorld {
     pose(character.rightKnee,'x',sit?Math.PI/2:moving?Math.max(0,wave)*.5:0);
     for(const knee of[character.leftKnee,character.rightKnee])knee.scale.y=THREE.MathUtils.lerp(knee.scale.y,sit?1.48:1,blend);
     let left=moving?-wave*.46:idle*.025,right=moving?wave*.46:-idle*.025;
-    if(typing){left=-1.3+Math.sin(time*10+character.phase)*.065;right=-1.3+Math.sin(time*11+character.phase)*.055;}
+    if(typing){left=-1.3+(motionFrozen?0:Math.sin(time*10+character.phase)*.065);right=-1.3+(motionFrozen?0:Math.sin(time*11+character.phase)*.055);}
     if(activity==='carry'){if(carryingCase)right=.06;else left=-.72+idle*.02;}
-    if(activity==='coffee'){const sip=Math.pow(Math.max(0,Math.sin(time*.9+character.phase)),5);right=-.95-sip*1.25;}
+    if(activity==='coffee'){const sip=motionFrozen?0:Math.pow(Math.max(0,Math.sin(time*.9+character.phase)),5);right=-.95-sip*1.25;}
     if(activity==='rest'&&!moving){left=-.2;right=-.2;}
     if(!moving){
-      if(activity==='sketch'){left=-.98;right=-1.04+Math.sin(time*7)*.12;}
+      if(activity==='sketch'){left=-.98;right=-1.04+(motionFrozen?0:Math.sin(time*7)*.12);}
       if(activity==='phone'){right=-2.25+idle*.025;left=-.18;}
-      if(activity==='music'){left=-1.0;right=-.82+Math.sin(time*8)*.14;}
-      if(activity==='garden'){right=-1.15+Math.sin(time*2)*.23;left=-.42;}
-      if(activity==='pet'){right=-.65+Math.sin(time*3)*.22;left=-.3;}
-      if(activity==='stir'){right=-1.11+Math.sin(time*4)*.16;left=-.75;}
+      if(activity==='music'){left=-1.0;right=-.82+(motionFrozen?0:Math.sin(time*8)*.14);}
+      if(activity==='garden'){right=-1.15+(motionFrozen?0:Math.sin(time*2)*.23);left=-.42;}
+      if(activity==='pet'){right=-.65+(motionFrozen?0:Math.sin(time*3)*.22);left=-.3;}
+      if(activity==='stir'){right=-1.11+(motionFrozen?0:Math.sin(time*4)*.16);left=-.75;}
     }
-    if(repair){left=-1.0+Math.sin(time*5)*.09;right=-1.35+Math.sin(time*9)*.14;}
-    if(talking&&!moving){left=-.24+Math.sin(time*1.8+character.phase)*.11;right=-.62+Math.sin(time*2.3+character.phase)*.24;}
+    if(repair){left=-1.0+(motionFrozen?0:Math.sin(time*5)*.09);right=-1.35+(motionFrozen?0:Math.sin(time*9)*.14);}
+    if(talking&&!moving){left=-.24+(motionFrozen?0:Math.sin(time*1.8+character.phase)*.11);right=-.62+(motionFrozen?0:Math.sin(time*2.3+character.phase)*.24);}
     pose(character.leftArm,'x',left);pose(character.rightArm,'x',right);
     pose(character.leftArm,'z',activity==='carry'&&!carryingCase?-.1:talking?-.13:0);pose(character.rightArm,'z',activity==='coffee'?.14:talking?.2:0);
     character.body.position.y=THREE.MathUtils.lerp(character.body.position.y,sit?-.08+idle*.004:moving?Math.abs(wave)*.035:idle*.007,blend);
     character.body.position.z=THREE.MathUtils.lerp(character.body.position.z,typing?.1:0,blend);
-    pose(character.body,'x',activity==='pet'?.72:activity==='garden'?.2:repair?.24:typing?.07:activity==='rest'&&sit?-.05:0);pose(character.body,'y',moving?0:Math.sin(time*.5+character.phase)*.015);
+    pose(character.body,'x',activity==='pet'?.72:activity==='garden'?.2:repair?.24:typing?.07:activity==='rest'&&sit?-.05:0);pose(character.body,'y',moving||motionFrozen?0:Math.sin(time*.5+character.phase)*.015);
   }
   public project(x: number, y: number, z: number) {
     const p = new THREE.Vector3(x, y, z).project(this.camera); return { x: (p.x * .5 + .5) * this.width, y: (-p.y * .5 + .5) * this.height };
@@ -1510,16 +1524,17 @@ export class OfficeWorld {
   public update(dt: number, time: number, active: boolean) {
     if (this.disposed) return;
     dt = Math.min(.1, Math.max(0, dt));
-    if(this.cat?.visible&&this.isHome&&!this.isNeighborhood){this.cat.rotation.y=Math.sin(time*.12)*.35+(this.catBond>60?.15:0);if(this.catTail)this.catTail.rotation.z=-.6+Math.sin(time*1.4)*.2;this.cat.scale.y=1+Math.sin(time*2)*.012;}
+    const motionFrozen = shouldFreezeWorldMotion({ reducedMotion: this.reducedMotion, motionPaused: this.motionPaused });
+    if(this.cat?.visible&&this.isHome&&!this.isNeighborhood){this.cat.rotation.y=(motionFrozen?0:Math.sin(time*.12)*.35)+(this.catBond>60?.15:0);if(this.catTail)this.catTail.rotation.z=-.6+(motionFrozen?0:Math.sin(time*1.4)*.2);this.cat.scale.y=1+(motionFrozen?0:Math.sin(time*2)*.012);}
     let moving = this.playerMoving; this.playerMoving = false;
     if (active && this.path.length) {
       const target = this.path[0], p = this.player.root.position, d = Math.hypot(target.x - p.x, target.z - p.z);
       if (d < .075) { p.x = target.x; p.z = target.z; this.path.shift(); }
       else { const distance = Math.min(d, dt * 3.55), dx = (target.x - p.x) / d, dz = (target.z - p.z) / d; p.x += dx * distance; p.z += dz * distance; this.player.root.rotation.y = Math.atan2(dx, dz); moving = true; }
     }
-    this.animateCharacter(this.player,dt,time,moving,this.playerActivity,!!this.standingPosition,!!this.visit?.talking&&Math.sin(time)<0,this.floorVisual.carrying);
-    if(this.isNeighborhood)for(const c of this.eveningActors.values())if(c.root.visible){const p=this.player.root.position;c.root.rotation.y=Math.atan2(p.x-c.root.position.x,p.z-c.root.position.z);this.animateCharacter(c,dt,time,false,'idle',false,Math.sin(time*.4)>0);}
-    if(this.isNeighborhood)for(const c of this.cityResidents){if(active){const z=2+Math.cos(time*.13)*3.8;c.root.rotation.y=z<c.root.position.z?Math.PI:0;c.root.position.z=z;}this.animateCharacter(c,dt,time,active,'idle');}
+    this.animateCharacter(this.player,dt,time,moving,this.playerActivity,!!this.standingPosition,!!this.visit?.talking&&(motionFrozen||Math.sin(time)<0),this.floorVisual.carrying,motionFrozen);
+    if(this.isNeighborhood)for(const c of this.eveningActors.values())if(c.root.visible){const p=this.player.root.position;c.root.rotation.y=Math.atan2(p.x-c.root.position.x,p.z-c.root.position.z);this.animateCharacter(c,dt,time,false,'idle',false,!motionFrozen&&Math.sin(time*.4)>0,false,motionFrozen);}
+    if(this.isNeighborhood)for(const c of this.cityResidents){const residentMoving=active&&!motionFrozen;if(residentMoving){const z=2+Math.cos(time*.13)*3.8;c.root.rotation.y=z<c.root.position.z?Math.PI:0;c.root.position.z=z;}this.animateCharacter(c,dt,time,residentMoving,'idle',false,false,false,motionFrozen);}
     if (!this.isHome && this.department==='studio') for (const npc of this.npcs) {
       let walking=false;
       if (npc.route?.length && active) {
@@ -1538,12 +1553,12 @@ export class OfficeWorld {
       const activity:PlayerActivity=helping&&!walking?'repair':coffee?'coffee':carry?'carry':npc.seated&&atRest?'typing':'idle';
       if(npc.mug)npc.mug.visible=coffee;if(npc.folder)npc.folder.visible=carry;
       const speaking=!!(visiting&&this.visit?.talking)||talking&&(Math.floor(time/3.2)%2===(this.overheardScene?.participants.indexOf(npc.id)??0));
-      this.animateCharacter(npc,dt,time,walking,activity,!!npc.seated&&atRest,speaking);
+      this.animateCharacter(npc,dt,time,walking,activity,!!npc.seated&&atRest,speaking,false,motionFrozen);
       if(npc.speechMarker){
-        npc.speechMarker.visible=speaking;npc.speechMarker.position.y=2.12+Math.sin(time*2+npc.phase)*.025;
+        npc.speechMarker.visible=speaking;npc.speechMarker.position.y=motionFrozen?2.12:2.12+Math.sin(time*2+npc.phase)*.025;
         npc.speechMarker.quaternion.copy(npc.root.quaternion).invert().multiply(this.camera.quaternion);
       }
-      if(npc.moodMarker){npc.moodMarker.visible=!!npc.routine&&!talking;npc.moodMarker.position.y=2.03+Math.sin(time*1.4+npc.phase)*.035;npc.moodMarker.rotation.y=time*.5;}
+      if(npc.moodMarker){npc.moodMarker.visible=!!npc.routine&&!talking;npc.moodMarker.position.y=motionFrozen?2.03:2.03+Math.sin(time*1.4+npc.phase)*.035;if(!motionFrozen)npc.moodMarker.rotation.y=time*.5;}
       const tell=this.coworkerDeskTells.get(npc.id);
       if(tell){
         const away=npc.root.position.distanceTo(npc.origin)>1.25;
@@ -1554,23 +1569,24 @@ export class OfficeWorld {
         }
       }
     }
-    if(!this.isHome&&this.department==='operations')for(const worker of this.departmentWorkers)this.animateCharacter(worker,dt,time,false,'typing',true);
+    if(!this.isHome&&this.department==='operations')for(const worker of this.departmentWorkers)this.animateCharacter(worker,dt,time,false,'typing',true,false,false,motionFrozen);
     for (const { station, ring, dot } of this.rings) {
       const nearby = Math.hypot(station.x - this.player.root.position.x, station.z - this.player.root.position.z) < 1.8;
       const selected = nearby || station.id === this.hoverStation;
       (ring.material as THREE.MeshBasicMaterial).opacity = selected ? .95 : .42;
-      ring.scale.setScalar(selected ? 1.18 + Math.sin(time * 3) * .035 : 1);
-      dot.position.y = .34 + Math.sin(time * 2 + station.x) * .06; dot.rotation.y = time * .55; dot.scale.setScalar(selected ? 1.35 : 1);
+      ring.scale.setScalar(selected ? (motionFrozen ? 1.18 : 1.18 + Math.sin(time * 3) * .035) : 1);
+      dot.position.y = motionFrozen ? .34 : .34 + Math.sin(time * 2 + station.x) * .06; if (!motionFrozen) dot.rotation.y = time * .55; dot.scale.setScalar(selected ? 1.35 : 1);
     }
-    if (this.targetMarker.visible) { this.markerLife -= dt; this.targetMarker.rotation.y += dt * .9; if (!this.path.length && this.markerLife <= 0) this.targetMarker.visible = false; }
+    if (this.targetMarker.visible) { if (!this.motionPaused) this.markerLife -= dt; if (!motionFrozen) this.targetMarker.rotation.y += dt * .9; if (!this.path.length && this.markerLife <= 0) this.targetMarker.visible = false; }
     const follow = this.width / this.height < .85 || this.zoomLevel >= 1.3;
     const focus = this.cameraMode==='follow'?new THREE.Vector3(this.player.root.position.x,1.0,this.player.root.position.z):follow?new THREE.Vector3(this.player.root.position.x*.79,.65,this.player.root.position.z*.79):new THREE.Vector3(0,.65,0);
-    this.cameraTarget.lerp(focus, 1 - Math.exp(-dt * 3)); this.positionCamera(false);
-    this.floorVisual.active=!this.isHome&&this.department==='studio';this.floorProps.update(this.floorVisual,time);this.playerFolder.visible=this.playerActivity==='carry'&&!(this.floorVisual.carrying&&this.floorVisual.active);
+    this.cameraTarget.lerp(focus, this.reducedMotion ? 1 : 1 - Math.exp(-dt * 3)); this.positionCamera(false);
+    if (!motionFrozen) this.floorPropTime += dt;
+    this.floorVisual.active=!this.isHome&&this.department==='studio';this.floorProps.update(this.floorVisual,this.floorPropTime);this.playerFolder.visible=this.playerActivity==='carry'&&!(this.floorVisual.carrying&&this.floorVisual.active);
     this.renderer.render(this.scene, this.camera);
   }
   public dispose() {
-    this.disposed = true; this.canvas.removeEventListener('pointermove', this.pointerMove); this.canvas.removeEventListener('pointerleave', this.pointerLeave);
+    this.disposed = true; this.disposeMotionQuery(); this.canvas.removeEventListener('pointermove', this.pointerMove); this.canvas.removeEventListener('pointerleave', this.pointerLeave);
     const geometry = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
     this.scene.traverse(obj => { if (obj instanceof THREE.Mesh) { geometry.add(obj.geometry); if (Array.isArray(obj.material)) obj.material.forEach(m => materials.add(m)); else materials.add(obj.material); } });
     geometry.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); this.textures.forEach(t => t.dispose()); this.renderer.dispose();

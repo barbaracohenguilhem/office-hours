@@ -36,6 +36,7 @@ import type { PoliticsEncounter } from './politics-contract';
 import { mountComputer } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
+import { isAmbientMotionHalted, nextWorldTime, subscribeReducedMotion, titleMotionControlState } from './motion';
 import { officeColleagueGreeting, officeEmptyDeskStory, officeTeamPulseStory, contextualCoffeeInvitation } from './office-world-voice';
 import { readStudioLegacyFromStorage, studioNewsEcho } from './career-bridge';
 
@@ -95,7 +96,10 @@ let floor=new FloorEngine(sim);
 sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});
 function resetOfficeSystems(){personal=new PersonalLife(sim);life=new OfficeLife(sim);politics=new OfficePolitics(sim);pressure=new OfficePressure(sim);evenings=new AfterHours(sim);floor=new FloorEngine(sim);seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});}
 
-let started=false, paused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
+let started=false, paused=false, titleMotionPaused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
+let reducedMotion=false;
+const reducedMotionSub=subscribeReducedMotion(window,matches=>{reducedMotion=matches;syncTitleMotionButton();});
+reducedMotion=reducedMotionSub.matches;
 let minigameCleanup:(()=>void)|null=null;
 let computerCleanup:(()=>void)|null=null;
 let politicsCleanup:(()=>void)|null=null;
@@ -171,6 +175,21 @@ function result(r:ActionResult){
 }
 function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);world.setDecor(sim.state.inventory);world.setPlayerColor(sim.state.characterColor);syncLife();if(!home)world.setDepartment(life.getSnapshot().department);world.resetCamera();}
 
+function syncTitleMotionButton(){
+  const btn=document.querySelector<HTMLButtonElement>('.motion-button');
+  if(!btn)return;
+  const state=titleMotionControlState({titleMotionPaused,reducedMotion});
+  btn.disabled=state.disabled;
+  btn.setAttribute('aria-pressed',state.ariaPressed);
+  btn.setAttribute('aria-label',state.ariaLabel);
+  btn.title=state.ariaLabel;
+  btn.innerHTML=icon(state.icon);
+}
+function toggleTitleMotion(){
+  if(reducedMotion)return;
+  titleMotionPaused=!titleMotionPaused;
+  syncTitleMotionButton();
+}
 function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
@@ -178,12 +197,14 @@ function renderTitle(){
   const studioSubtitle=studioLegacy?`Day ${studioLegacy.day} · ${studioLegacy.delivered} delivered · ${money(studioLegacy.cash)} cash`:'Carry over your name, bonds, and keepsakes into your own studio.';
   const studioAction=studioLegacy?`Resume ${escape(studioLegacy.studioName)}`:'Build your own studio';
   const studioKicker=studioLegacy?`YOUR STUDIO · ${studioLegacy.teamSize} ${studioLegacy.teamSize===1?'PERSON':'PEOPLE'}`:'CHAPTER TWO / INDEPENDENT';
-  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
+  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><div class="title-actions"><button class="icon-btn motion-button" aria-label="Pause background animation" aria-pressed="false">${icon('pause')}</button><button class="icon-btn sound-button" aria-label="Toggle sound" aria-pressed="${audio.enabled}">${icon(audio.enabled?'sound':'mute')}</button></div></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <a class="founder-entry${studioLegacy?' is-linked':''}" href="/studio.html"><span>${studioKicker}</span><strong>${studioAction} ${icon('chevron')}</strong><small>${studioSubtitle}</small></a>
   ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>`:`<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
   <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><span>TWO WAYS TO MAKE A LIFE</span></div></section>
   <div class="scene-caption"><span class="scene-line"></span><span>MERIDIAN STUDIO<br><small>09:00 AM · MONDAY</small></span></div><p class="title-footer">A living 3D world <span>WORK · CONNECT · MAKE IT YOURS</span></p>`;
+  $('.motion-button').onclick=toggleTitleMotion;
+  syncTitleMotionButton();
   $('.sound-button').onclick=toggleSound;
   $('#how-to-play').onclick=showHelp;
   if(saved){$('#continue-game').onclick=()=>startGame(true);$('#new-game').onclick=confirmNewGame;}
@@ -819,7 +840,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
-window.addEventListener('beforeunload',persist);
+window.addEventListener('beforeunload',()=>{persist();reducedMotionSub.dispose();});
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{
@@ -844,7 +865,8 @@ window.addEventListener('resize',()=>world.resize());
 function frame(now:number){
   requestAnimationFrame(frame);
   const elapsed=Math.min(.25,(now-lastFrame)/1000),dt=Math.min(.1,elapsed);lastFrame=now;if(document.hidden)return;
-  worldTime+=dt;
+  const motionHalted=isAmbientMotionHalted({started,paused,titleMotionPaused});
+  worldTime=nextWorldTime(worldTime,dt,motionHalted);
   const active=started&&!modalOpen&&!paused&&!photoMode&&(sim.state.phase==='office'||sim.state.phase==='home');
   if(active){
     let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joystick.x;
@@ -854,6 +876,7 @@ function frame(now:number){
     lifeClock+=elapsed;if(lifeClock>.6){syncLife(true);lifeClock=0;}
     saveClock+=dt;if(saveClock>12){persist();saveClock=0;}
   }
+  world.setMotionPaused(motionHalted);
   world.update(dt,worldTime,active);world.setTime(started?sim.state.minute:570);
   if(active&&walkingMoment&&world.visitReady())showSharedMoment(walkingMoment);
   if(active&&homeScene)updateHomeScene(dt);
