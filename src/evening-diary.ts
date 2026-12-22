@@ -1,5 +1,6 @@
 import type {GameState} from './simulation.ts';
 import {CAST,STORIES} from './shared-moments.ts';
+import {sanitizeText} from './sanitize.ts';
 export interface DiaryPage {day:number;accomplishment:string;connection:string;tomorrow:string}
 export function writeDiary(s:GameState):DiaryPage{
  const done=s.tasks.filter(t=>t.done),delivery=s.pressure?.history.find(h=>h.day===s.day&&h.status==='delivered');
@@ -14,6 +15,5 @@ export function writeDiary(s:GameState):DiaryPage{
 }
 export function restoreDiary(value:unknown,day:number):DiaryPage[]{
  if(!Array.isArray(value))return [];
- const text=(v:unknown)=>typeof v==='string'?v.replace(/[<>\u0000-\u001f]/g,'').slice(0,800):'';
- return value.slice(-60).filter(v=>v&&typeof v==='object'&&Number.isInteger(v.day)&&v.day>=1&&v.day<=day).map(v=>({day:v.day,accomplishment:text(v.accomplishment),connection:text(v.connection),tomorrow:text(v.tomorrow)})).filter((p,i,a)=>p.accomplishment&&p.connection&&p.tomorrow&&a.findIndex(x=>x.day===p.day)===i);
+ return value.slice(-60).filter(v=>v&&typeof v==='object'&&Number.isInteger(v.day)&&v.day>=1&&v.day<=day).map(v=>({day:v.day,accomplishment:sanitizeText(v.accomplishment,'',800),connection:sanitizeText(v.connection,'',800),tomorrow:sanitizeText(v.tomorrow,'',800)})).filter((p,i,a)=>p.accomplishment&&p.connection&&p.tomorrow&&a.findIndex(x=>x.day===p.day)===i);
 }

@@ -1,16 +1,12 @@
 import type { StudioData, StudioProject, StudioResult, StudioSkill, StudioWorker } from './studio-contract.ts';
 import type { StudioStories, StudioStory, StudioStoryChoice, StudioStoryView, StudioStoryPlace } from './studio-stories-contract.ts';
 import { recordCareerTraining } from './studio-careers.ts';
+import { asRecord, clamp, finiteNumber, flooredInt, sliceText } from './sanitize.ts';
 
 type Emit=(title:string,text:string,tone?:'good'|'bad'|'info')=>void;
 const DAY=480, SKILLS:StudioSkill[]=['design','analysis','engineering','people'];
 const IDS=['founder','maya','theo','jules','leon','imani','noah','sora','eli'];
 const clock=(s:StudioData)=>(s.day-1)*DAY+s.minute;
-const clamp=(n:number,a=0,b=100)=>Math.max(a,Math.min(b,n));
-const number=(x:unknown,d:number,a=0,b=1e8)=>typeof x==='number'&&Number.isFinite(x)?clamp(x,a,b):d;
-const integer=(x:unknown,d:number,a=0,b=1e8)=>Math.floor(number(x,d,a,b));
-const object=(x:unknown):Record<string,any>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,any>:{};
-const text=(x:unknown,d='',max=400)=>typeof x==='string'?x.slice(0,max):d;
 const money=(n:number)=>`$${Math.round(n).toLocaleString('en-US')}`;
 const nextMorning=(s:StudioData)=>s.day*DAY+15;
 const data=(s:StudioData)=>s.stories??(s.stories={version:1,arcs:[],moments:[],lastStartedDay:0,culture:{care:0,craft:0,voice:0}});
@@ -239,16 +235,16 @@ export function getStudioWhispers(s:StudioData):{workerId:string;text:string}[]{
 
 /** Validate only. Restoring a save never pays, teaches, fires, or resolves a choice. */
 export function restoreStudioStories(value:unknown,s:StudioData):StudioStories {
- const raw=object(value),d:StudioStories={version:1,arcs:[],moments:[],lastStartedDay:integer(raw.lastStartedDay,0,0,s.day),culture:{care:number(object(raw.culture).care,0,-8,8),craft:number(object(raw.culture).craft,0,-8,8),voice:number(object(raw.culture).voice,0,-8,8)}};
+ const raw=asRecord(value),d:StudioStories={version:1,arcs:[],moments:[],lastStartedDay:flooredInt(raw.lastStartedDay,0,0,s.day),culture:{care:finiteNumber(asRecord(raw.culture).care,0,-8,8),craft:finiteNumber(asRecord(raw.culture).craft,0,-8,8),voice:finiteNumber(asRecord(raw.culture).voice,0,-8,8)}};
  if(raw.version!==1)return d;
- const kinds=['credit','offer','client','mentorship'],seen=new Set<string>(),subjects=new Set<string>();
+ const kinds=['credit','offer','client','mentorship'] as const,seen=new Set<string>(),subjects=new Set<string>();
  const allowed=['name-author','studio-first','private-thanks','correct-record','keep-record','counteroffer','coauthor','leave','confirm-stay','visible-author','uncredited-specialist','departed','publish-claim','honest-limits','show-proof','follow-through','set-limits','audit-running','audit-complete','protect-time','keep-billing','lesson-complete'];
  for(const item of(Array.isArray(raw.arcs)?raw.arcs:[]).slice(0,48)){
-  const x=object(item);if(!kinds.includes(x.kind)||!IDS.includes(x.workerId)||typeof x.id!=='string'||seen.has(x.id)||!/^story-(credit|offer|client|mentorship)-\d{1,12}$/.test(x.id))continue;
-  seen.add(x.id);const path=(Array.isArray(x.path)?x.path:[]).filter((p:unknown)=>typeof p==='string'&&allowed.includes(p)).slice(0,12);
-  const a:StudioStory={id:x.id,kind:x.kind,step:integer(x.step,0,0,2),status:['waiting','decision','resolved'].includes(x.status)?x.status:'resolved',workerId:x.workerId,partnerId:IDS.includes(x.partnerId)&&x.partnerId!==x.workerId?x.partnerId:null,projectId:s.projects.some(p=>p.id===x.projectId)?x.projectId:null,client:s.life.clients.some(c=>c.name===x.client)?x.client:null,rival:s.life.rivals.some(r=>r.name===x.rival)?x.rival:null,startedDay:integer(x.startedDay,s.day,1,s.day),nextAt:number(x.nextAt,clock(s),0,clock(s)+4*DAY),dueAt:number(x.dueAt,clock(s),0,clock(s)+2*DAY),path,memories:[],baseline:number(x.baseline,0,0,1e7),skill:SKILLS.includes(x.skill)?x.skill:'design'};
+  const x=asRecord(item);if(!kinds.includes(x.kind as StudioStory['kind'])||typeof x.workerId!=='string'||!IDS.includes(x.workerId)||typeof x.id!=='string'||seen.has(x.id)||!/^story-(credit|offer|client|mentorship)-\d{1,12}$/.test(x.id))continue;
+  seen.add(x.id);const path=(Array.isArray(x.path)?x.path:[]).filter((p:unknown):p is string=>typeof p==='string'&&allowed.includes(p)).slice(0,12);
+  const a:StudioStory={id:x.id,kind:x.kind as StudioStory['kind'],step:flooredInt(x.step,0,0,2),status:(['waiting','decision','resolved'] as const).includes(x.status as StudioStory['status'])?x.status as StudioStory['status']:'resolved',workerId:x.workerId,partnerId:typeof x.partnerId==='string'&&IDS.includes(x.partnerId)&&x.partnerId!==x.workerId?x.partnerId:null,projectId:typeof x.projectId==='string'&&s.projects.some(p=>p.id===x.projectId)?x.projectId:null,client:typeof x.client==='string'&&s.life.clients.some(c=>c.name===x.client)?x.client:null,rival:typeof x.rival==='string'&&s.life.rivals.some(r=>r.name===x.rival)?x.rival:null,startedDay:flooredInt(x.startedDay,s.day,1,s.day),nextAt:finiteNumber(x.nextAt,clock(s),0,clock(s)+4*DAY),dueAt:finiteNumber(x.dueAt,clock(s),0,clock(s)+2*DAY),path,memories:[],baseline:finiteNumber(x.baseline,0,0,1e7),skill:SKILLS.includes(x.skill as StudioSkill)?x.skill as StudioSkill:'design'};
   const subject=`${a.kind}:${a.kind==='client'?a.client:a.workerId}${a.kind==='mentorship'?`:${a.partnerId}`:''}`;if(subjects.has(subject))continue;subjects.add(subject);
-  for(const item of(Array.isArray(x.memories)?x.memories:[]).slice(-9)){const m=object(item);a.memories.push({day:integer(m.day,s.day,1,s.day),title:text(m.title,'Studio memory',120),text:text(m.text,'',700),tone:['good','bad','info'].includes(m.tone)?m.tone:'info'});}
+  for(const item of(Array.isArray(x.memories)?x.memories:[]).slice(-9)){const m=asRecord(item);a.memories.push({day:flooredInt(m.day,s.day,1,s.day),title:sliceText(m.title,'Studio memory',120),text:sliceText(m.text,'',700),tone:(['good','bad','info'] as const).includes(m.tone as 'good'|'bad'|'info')?m.tone as 'good'|'bad'|'info':'info'});}
   if(a.kind==='mentorship'&&!a.partnerId)a.status='resolved';if(a.status==='resolved')a.step=2;
   // Missing people invalidate a future lesson or negotiation, without inventing a reward or penalty.
   if(a.status!=='resolved'&&!person(s,a.workerId)&&a.kind!=='client')a.status='resolved';
@@ -257,11 +253,11 @@ export function restoreStudioStories(value:unknown,s:StudioData):StudioStories {
  }
  const reserved=new Set(s.life.sessions.flatMap(x=>x.workerIds));
  for(const item of(Array.isArray(raw.moments)?raw.moments:[]).slice(0,2)){
-  const x=object(item),a=d.arcs.find(a=>a.id===x.storyId);if(!a||a.status==='resolved')continue;
+  const x=asRecord(item),a=d.arcs.find(a=>a.id===x.storyId);if(!a||a.status==='resolved')continue;
   const ids=(Array.isArray(x.workerIds)?x.workerIds:[]).filter((id:unknown):id is string=>typeof id==='string'&&[a.workerId,a.partnerId].includes(id)&&!!person(s,id));
-  const starts=number(x.starts,-1,0,clock(s)),ends=number(x.ends,-1,0,s.day*DAY);
+  const starts=finiteNumber(x.starts,-1,0,clock(s)),ends=finiteNumber(x.ends,-1,0,s.day*DAY);
   if(!ids.length||new Set(ids).size!==ids.length||ids.some(id=>reserved.has(id))||Math.abs(ends-starts-15)>1e-6||ends<=clock(s))continue;
-  for(const id of ids)reserved.add(id);d.moments.push({id:text(x.id,`moment-${s.serial++}`,80),storyId:a.id,starts,ends,workerIds:ids,place:momentPlace(a)});
+  for(const id of ids)reserved.add(id);d.moments.push({id:sliceText(x.id,`moment-${s.serial++}`,80),storyId:a.id,starts,ends,workerIds:ids,place:momentPlace(a)});
  }
  return d;
 }

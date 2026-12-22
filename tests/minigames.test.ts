@@ -5,7 +5,9 @@ import test from 'node:test';
 
 // Load the pure round generator without the browser-only stylesheet side effect.
 const sourcePath = [new URL('../src/minigames.ts', import.meta.url), new URL('./minigames.ts', import.meta.url)].find(existsSync)!;
-const source = readFileSync(sourcePath, 'utf8').replace(/^import '\.\/minigames\.css';\s*/u, '');
+const source = readFileSync(sourcePath, 'utf8')
+  .replace(/^import '\.\/minigames\.css';\s*/u, '')
+  .replace(/from '(\.[^']+\.ts)';/gu, (_, spec: string) => `from '${new URL(spec, sourcePath).href}';`);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: 'strip' })).toString('base64')}`;
 const { createMinigameRounds } = await import(moduleUrl);
 const demanding = { difficulty: 'demanding' };

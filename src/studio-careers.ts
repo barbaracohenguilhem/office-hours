@@ -1,4 +1,5 @@
 import type { StudioCareer, StudioData, StudioLog, StudioResult, StudioSkill, StudioStaffRequest, StudioWorker } from './studio-contract';
+import { asRecord, clamp, finiteNumber, flooredInt } from './sanitize.ts';
 
 /** Career counters track actual activity after this feature is introduced. */
 export type StudioCareerEmitter = (title:string,text:string,kind:StudioLog['kind'])=>void;
@@ -18,10 +19,7 @@ const AMBITIONS:Record<string,Ambition>={
   eli:{skill:'people',title:'Bring the team together',description:'Contribute 120 people work and turn good intentions into a team that can deliver.',kind:'ownership',request:'Give me a piece to own',body:'Eli wants meaningful people work and a chance to take responsibility for the team’s delivery.'},
 };
 const known=(workerId:string)=>Object.prototype.hasOwnProperty.call(AMBITIONS,workerId);
-const bounded=(value:unknown,fallback=0,min=0,max=LIMIT)=>typeof value==='number'&&Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback;
-const day=(value:unknown,fallback:number,max:number)=>Math.floor(bounded(value,fallback,0,max));
-const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-const clampMorale=(worker:StudioWorker,amount:number)=>{worker.morale=Math.min(100,Math.max(0,worker.morale+amount));};
+const clampMorale=(worker:StudioWorker,amount:number)=>{worker.morale=clamp(worker.morale+amount);};
 const metric=(career:StudioCareer,kind:StudioStaffRequest['kind'])=>kind==='training'?career.training:kind==='rest'?career.rest:career.work[career.skill];
 const needed=(kind:StudioStaffRequest['kind'])=>kind==='training'?1:kind==='rest'?90:30;
 const commitment=(career:StudioCareer,kind:StudioStaffRequest['kind'])=>kind==='training'?`one completed ${career.skill} training session`:kind==='rest'?'90 minutes actually on break':`30 new ${career.skill} work`;
@@ -43,24 +41,24 @@ export function restoreCareers(state:StudioData,raw:unknown):StudioCareer[] {
   const careers:StudioCareer[]=[];
   const available=new Set([...state.workers,...(state.life?.alumni??[])].map(w=>w.id));
   for(const item of (Array.isArray(raw)?raw:[]).slice(0,32)) {
-    const x=object(item),workerId=typeof x.workerId==='string'?x.workerId:'';
+    const x=asRecord(item),workerId=typeof x.workerId==='string'?x.workerId:'';
     if(!known(workerId)||careers.some(c=>c.workerId===workerId))continue;
     // Known former staff retain their history, even after their alumni entry was consumed on rehire.
-    const career=newCareer(workerId,Math.max(1,day(x.joinedDay,state.day,state.day)));
-    const work=object(x.work);
-    for(const skill of SKILLS)career.work[skill]=bounded(work[skill]);
-    career.training=Math.floor(bounded(x.training));career.rest=bounded(x.rest);
-    career.completedDay=day(x.completedDay,0,state.day);
+    const career=newCareer(workerId,Math.max(1,flooredInt(x.joinedDay,state.day,0,state.day)));
+    const work=asRecord(x.work);
+    for(const skill of SKILLS)career.work[skill]=finiteNumber(work[skill],0,0,LIMIT);
+    career.training=flooredInt(x.training,0,0,LIMIT);career.rest=finiteNumber(x.rest,0,0,LIMIT);
+    career.completedDay=flooredInt(x.completedDay,0,0,state.day);
     // A malformed save cannot cash out already completed work as a fresh achievement.
     if(career.work[career.skill]>=career.target&&!career.completedDay)career.completedDay=state.day;
-    career.lastRequestDay=day(x.lastRequestDay,0,state.day);
-    const request=object(x.request),statuses:StudioStaffRequest['status'][]=['open','promised','kept','broken','declined','raised'];
+    career.lastRequestDay=flooredInt(x.lastRequestDay,0,0,state.day);
+    const request=asRecord(x.request),statuses:StudioStaffRequest['status'][]=['open','promised','kept','broken','declined','raised'];
     if(workerId!=='founder'&&Object.keys(request).length&&['training','rest','ownership'].includes(String(request.kind))&&statuses.includes(request.status as StudioStaffRequest['status'])) {
       const kind=request.kind as StudioStaffRequest['kind'];
       // The authored personality determines the request; forged request types are discarded.
       if(kind===AMBITIONS[workerId].kind||kind==='ownership'&&AMBITIONS[workerId].kind==='training') {
-        const openedDay=Math.max(career.joinedDay,day(request.openedDay,career.joinedDay,state.day));
-        const baseline=bounded(request.baseline,0,0,metric(career,kind));
+        const openedDay=Math.max(career.joinedDay,flooredInt(request.openedDay,career.joinedDay,0,state.day));
+        const baseline=finiteNumber(request.baseline,0,0,metric(career,kind));
         career.request={id:`staff-${workerId}-${openedDay}`,kind,...requestCopy(workerId,kind),openedDay,dueDay:openedDay+2,status:request.status as StudioStaffRequest['status'],baseline,target:Math.min(LIMIT,baseline+needed(kind)),skill:career.skill};
         career.lastRequestDay=Math.max(career.lastRequestDay,openedDay);
       }

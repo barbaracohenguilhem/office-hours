@@ -1,3 +1,5 @@
+import { clamp } from './sanitize.ts';
+
 /**
  * An original, deliberately quiet procedural soundscape for Independent.
  * Construction and update never unlock audio: call toggle directly from a user
@@ -19,7 +21,6 @@ interface Voice {
 }
 
 const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
-const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 export class StudioSound {
   private context: AudioContext | null = null;

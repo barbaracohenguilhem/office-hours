@@ -1,4 +1,5 @@
 import type {GameState} from './simulation.ts';
+import {sanitizeText} from './sanitize.ts';
 
 export interface WorldReaction {
  id:string;day:number;target:string;speaker:string;cause:string;detail:string;
@@ -6,7 +7,6 @@ export interface WorldReaction {
 }
 export interface WorldReactions {entries:WorldReaction[];serial:number}
 const IDS=['maya','theo','jules','leon'];
-const text=(v:unknown,max=700)=>typeof v==='string'?v.replace(/[<>\u0000-\u001f]/g,'').slice(0,max):'';
 export function restoreReactions(value:unknown,day:number):WorldReactions|undefined {
  if(!value||typeof value!=='object'||!('entries' in value)||!Array.isArray(value.entries))return;
  const entries:WorldReaction[]=[];
@@ -14,9 +14,9 @@ export function restoreReactions(value:unknown,day:number):WorldReactions|undefi
   if(!raw||typeof raw!=='object')continue;
   const r=raw as Record<string,unknown>;
   if(!['trust','morale','standing'].includes(String(r.metric))||typeof r.day!=='number'||!Number.isInteger(r.day)||r.day<1||r.day>day||typeof r.delta!=='number'||!Number.isFinite(r.delta))continue;
-  const target=text(r.target,90),id=text(r.id,150);
+  const target=sanitizeText(r.target,'',90),id=sanitizeText(r.id,'',150);
   if(!id||entries.some(e=>e.id===id)||!([...IDS,'team'].includes(target)||target.startsWith('client:')))continue;
-  entries.push({id,day:r.day,target,speaker:text(r.speaker,80),cause:text(r.cause,150),detail:text(r.detail),line:text(r.line,400),metric:r.metric as WorldReaction['metric'],delta:Math.max(-100,Math.min(100,r.delta)),read:r.read===true});
+  entries.push({id,day:r.day,target,speaker:sanitizeText(r.speaker,'',80),cause:sanitizeText(r.cause,'',150),detail:sanitizeText(r.detail,'',700),line:sanitizeText(r.line,'',400),metric:r.metric as WorldReaction['metric'],delta:Math.max(-100,Math.min(100,r.delta)),read:r.read===true});
  }
  const serial='serial' in value&&typeof value.serial==='number'&&Number.isFinite(value.serial)?Math.floor(Math.max(0,Math.min(1e9,value.serial))):0;
  return {entries,serial:Math.max(serial,...entries.map(e=>/^reaction-\d+$/.test(e.id)?Number(e.id.slice(9)):0))};

@@ -4,8 +4,8 @@ import type { Simulation, ActionResult, GameState } from './simulation';
 import type { OfficeChoice, OfficePolicy } from './office-contract';
 import type { PoliticsAction, PoliticsBridge, PoliticsSnapshot, PoliticsPosition, PoliticsEncounter, PoliticsNearby, CandidateId, EndorserId, EncounterStation, PoliticsCandidate, PoliticsVerdict } from './politics-contract';
 import { freshPoliticsCycle, sanitizePolitics, type PoliticsData, type HeardClue } from './politics-state.ts';
+import { clamp } from './sanitize.ts';
 
-const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
 const time=(n:number)=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(Math.floor(n%60)).padStart(2,'0')}`;
 const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 const NAMES:Record<string,string>={maya:'Maya',theo:'Theo',jules:'Jules',leon:'Leon',boss:'Morgan'};

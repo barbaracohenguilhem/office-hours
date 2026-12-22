@@ -2,6 +2,7 @@ import type { StudioSkill, StudioFurnitureKind, StudioPolicy, StudioPhase, Studi
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
 import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason, studioStoryActivity } from './studio-stories.ts';
+import { asRecord, clamp, finiteNumber, flooredInt, oneOf, sliceText } from './sanitize.ts';
 
 const DAY = 480;
 const CLIENT_NAMES = ['Common Ground Café','Clover Books','Juniper Health','Northline Bikes','Saffron Market','Civic Lab','Moss & Co.','Lumen Studio','Good Hours'];
@@ -33,12 +34,6 @@ const CANDIDATES: StudioWorker[] = [
 ];
 function worker(id:string,name:string,role:string,color:string,trait:string,skills:Record<StudioSkill,number>,salary:number,hireFee:number):StudioWorker {return {id,name,role,color,trait,skills,salary,hireFee,morale:78,fatigue:8,projectId:null,deskId:null,onBreak:false,founder:false,warningDays:0};}
 const clone = <T>(v:T):T => JSON.parse(JSON.stringify(v));
-const clamp = (n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
-const finite = (x:unknown,d:number,min=-1e7,max=1e7):number=>typeof x==='number'&&Number.isFinite(x)?clamp(x,min,max):d;
-const integer = (x:unknown,d:number,min=0,max=1e6)=>Math.floor(finite(x,d,min,max));
-const str = (x:unknown,d:string,max=160):string=>typeof x==='string'?x.slice(0,max):d;
-const oneOf = <T extends string>(v:unknown,choices:readonly T[],fallback:T):T=>choices.includes(v as T)?v as T:fallback;
-const obj = (x:unknown):Record<string,any>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,any>:{};
 const now = (s:StudioData)=> (s.day-1)*DAY+s.minute;
 const live = (p:StudioProject)=>p.status==='active'||p.status==='review';
 function random(seed:number,index:number) {let a=(seed+Math.imul(index+1,0x9e3779b9))|0;a=Math.imul(a^(a>>>16),0x21f0aaad);a=Math.imul(a^(a>>>15),0x735a2d97);return ((a^(a>>>15))>>>0)/4294967296;}
@@ -55,8 +50,8 @@ export class StudioEngine implements StudioEngineAPI {
   constructor(saved?:unknown,name?:string) {
     if(typeof saved==='string'){try{saved=JSON.parse(saved);}catch{saved=undefined;}}
     this.state=this.restore(saved,name);
-    if(!Array.isArray(obj(saved).briefs)&&this.state.phase==='playing')this.refreshBriefs();
-    this.assignDesks();syncCareers(this.state);this.state.stories=restoreStudioStories(obj(saved).stories,this.state);
+    if(!Array.isArray(asRecord(saved).briefs)&&this.state.phase==='playing')this.refreshBriefs();
+    this.assignDesks();syncCareers(this.state);this.state.stories=restoreStudioStories(asRecord(saved).stories,this.state);
   }
   private has(kind:StudioFurnitureKind){return this.state.furniture.some(f=>f.kind===kind);}
   private count(kind:StudioFurnitureKind){return this.state.furniture.filter(f=>f.kind===kind).length;}
@@ -431,17 +426,17 @@ export class StudioEngine implements StudioEngineAPI {
     const message=`${money(cost)} paid. ${names} ${ids.length===1?'is':'are'} occupied for ${duration} office minutes. Assignments and break status are held; the rest of the studio keeps working.`;this.addLog(title,message,'info');return this.result(true,title,message);
   }
   private restoreProduction(value:unknown,p:StudioProject){
-    const raw=obj(value),production=this.newProduction(p.workTotal,p.requiredQuality,p.brief.skill),items=Array.isArray(raw.stages)?raw.stages:[];
-    production.paid=finite(raw.paid,0,0,p.fee);let gate=false;
+    const raw=asRecord(value),production=this.newProduction(p.workTotal,p.requiredQuality,p.brief.skill),items=Array.isArray(raw.stages)?raw.stages:[];
+    production.paid=finiteNumber(raw.paid,0,0,p.fee);let gate=false;
     production.stages=production.stages.map((base,i)=>{
-      const x=obj(items[i]),total=finite(x.workTotal,base.workTotal,1,1800),done=finite(x.workDone,0,0,total),weight=finite(x.qualityWeight,done,0,1800);
-      const stage:StudioStage={...base,workTotal:total,workDone:done,qualityWeight:weight,qualitySum:finite(x.qualitySum,0,0,weight*100),requiredQuality:finite(x.requiredQuality,base.requiredQuality,20,99),revisions:integer(x.revisions,0,0,3),conceded:x.conceded===true};
+      const x=asRecord(items[i]),total=finiteNumber(x.workTotal,base.workTotal,1,1800),done=finiteNumber(x.workDone,0,0,total),weight=finiteNumber(x.qualityWeight,done,0,1800);
+      const stage:StudioStage={...base,workTotal:total,workDone:done,qualityWeight:weight,qualitySum:finiteNumber(x.qualitySum,0,0,weight*100),requiredQuality:finiteNumber(x.requiredQuality,base.requiredQuality,20,99),revisions:flooredInt(x.revisions,0,0,3),conceded:x.conceded===true};
       if(!gate&&x.status==='signed'){stage.status='signed';stage.workDone=total;}
       else if(!gate){gate=true;stage.status=done>=total-1e-7?'approval':'working';}
       else {stage.status='locked';stage.workDone=0;stage.qualitySum=0;stage.qualityWeight=0;}
       return stage;
     });
-    const change=obj(raw.change);if(production.stages[0].status==='signed'){
+    const change=asRecord(raw.change);if(production.stages[0].status==='signed'){
       production.change={title:'The client sees a bigger opportunity',body:'The approved direction prompted a second launch format. Decide who pays for the extra production.',work:30,fee:400,status:oneOf(change.status,['pending','paid','protect','absorb'],'pending')};
       // Once production was signed, its scope decision is historical; never replay it on load.
       if(production.stages[1].status==='signed'&&production.change.status==='pending')production.change.status='protect';
@@ -450,63 +445,63 @@ export class StudioEngine implements StudioEngineAPI {
     if(p.status==='delivered')production.paid=p.fee;
   }
   private restoreLife(value:unknown,s:StudioData):StudioLife {
-    const raw=obj(value),life=newLife();const hasLife=raw.version===1;
-    for(const c of life.clients){const x=obj((Array.isArray(raw.clients)?raw.clients:[]).find((v:unknown)=>obj(v).name===c.name));
-      if(hasLife){c.trust=finite(x.trust,50,0,100);c.delivered=integer(x.delivered,0,0,100000);c.lost=integer(x.lost,0,0,100000);c.lastDeliveryDay=integer(x.lastDeliveryDay,0,0,s.day);c.lastContactDay=integer(x.lastContactDay,0,0,s.day);c.invitationDay=integer(x.invitationDay,0,0,s.day);}
+    const raw=asRecord(value),life=newLife();const hasLife=raw.version===1;
+    for(const c of life.clients){const x=asRecord((Array.isArray(raw.clients)?raw.clients:[]).find((v:unknown)=>asRecord(v).name===c.name));
+      if(hasLife){c.trust=finiteNumber(x.trust,50,0,100);c.delivered=flooredInt(x.delivered,0,0,100000);c.lost=flooredInt(x.lost,0,0,100000);c.lastDeliveryDay=flooredInt(x.lastDeliveryDay,0,0,s.day);c.lastContactDay=flooredInt(x.lastContactDay,0,0,s.day);c.invitationDay=flooredInt(x.invitationDay,0,0,s.day);}
       else {const projects=s.projects.filter(p=>p.brief.client===c.name);c.delivered=projects.filter(p=>p.status==='delivered').length;c.lost=projects.filter(p=>p.status==='lost').length;c.trust=clamp(50+c.delivered*6-c.lost*14);c.lastDeliveryDay=c.delivered?s.day:0;}
     }
-    for(const rival of life.rivals){const x=obj((Array.isArray(raw.rivals)?raw.rivals:[]).find((v:unknown)=>obj(v).id===rival.id));rival.momentum=finite(x.momentum,0,-4,8);rival.won=integer(x.won,0,0,100000);rival.lost=integer(x.lost,0,0,100000);rival.lastMove=str(x.lastMove,rival.lastMove,200);}
-    life.lastRivalDay=integer(raw.lastRivalDay,s.day,1,s.day);
-    for(const b of life.bonds){const x=obj((Array.isArray(raw.bonds)?raw.bonds:[]).find((v:unknown)=>{const x=obj(v);return x.a===b.a&&x.b===b.b||x.a===b.b&&x.b===b.a;}));b.trust=finite(x.trust,b.trust,0,100);b.sharedMinutes=finite(x.sharedMinutes,0,0,1e8);b.lastSocialDay=integer(x.lastSocialDay,0,0,s.day);}
-    for(const id of WORKER_IDS){const day=integer(obj(raw.trainingDays)[id],0,0,s.day);if(day)life.trainingDays[id]=day;}
-    const alumniIds=new Set(s.workers.map(w=>w.id));for(const item of (Array.isArray(raw.alumni)?raw.alumni:[]).slice(0,8)){const x=obj(item),base=CANDIDATES.find(w=>w.id===x.id);if(!base||alumniIds.has(base.id))continue;alumniIds.add(base.id);const skills={...base.skills};for(const k of SKILLS)skills[k]=finite(obj(x.skills)[k],base.skills[k],base.skills[k],10);life.alumni.push({...clone(base),salary:finite(x.salary,base.salary,base.salary,100000),skills,morale:finite(x.morale,78,0,100),fatigue:finite(x.fatigue,8,0,100),warningDays:integer(x.warningDays,0,0,3)});}
+    for(const rival of life.rivals){const x=asRecord((Array.isArray(raw.rivals)?raw.rivals:[]).find((v:unknown)=>asRecord(v).id===rival.id));rival.momentum=finiteNumber(x.momentum,0,-4,8);rival.won=flooredInt(x.won,0,0,100000);rival.lost=flooredInt(x.lost,0,0,100000);rival.lastMove=sliceText(x.lastMove,rival.lastMove,200);}
+    life.lastRivalDay=flooredInt(raw.lastRivalDay,s.day,1,s.day);
+    for(const b of life.bonds){const x=asRecord((Array.isArray(raw.bonds)?raw.bonds:[]).find((v:unknown)=>{const x=asRecord(v);return x.a===b.a&&x.b===b.b||x.a===b.b&&x.b===b.a;}));b.trust=finiteNumber(x.trust,b.trust,0,100);b.sharedMinutes=finiteNumber(x.sharedMinutes,0,0,1e8);b.lastSocialDay=flooredInt(x.lastSocialDay,0,0,s.day);}
+    for(const id of WORKER_IDS){const day=flooredInt(asRecord(raw.trainingDays)[id],0,0,s.day);if(day)life.trainingDays[id]=day;}
+    const alumniIds=new Set(s.workers.map(w=>w.id));for(const item of (Array.isArray(raw.alumni)?raw.alumni:[]).slice(0,8)){const x=asRecord(item),base=CANDIDATES.find(w=>w.id===x.id);if(!base||alumniIds.has(base.id))continue;alumniIds.add(base.id);const skills={...base.skills};for(const k of SKILLS)skills[k]=finiteNumber(asRecord(x.skills)[k],base.skills[k],base.skills[k],10);life.alumni.push({...clone(base),salary:finiteNumber(x.salary,base.salary,base.salary,100000),skills,morale:finiteNumber(x.morale,78,0,100),fatigue:finiteNumber(x.fatigue,8,0,100),warningDays:flooredInt(x.warningDays,0,0,3)});}
     const busy=new Set<string>(),sessionIds=new Set<string>();
     for(const item of (Array.isArray(raw.sessions)?raw.sessions:[]).slice(0,9)){
-      const x=obj(item),kind=x.kind;if(!['training','mediation','client-care','project-review'].includes(kind))continue;
-      const ids=(Array.isArray(x.workerIds)?x.workerIds:[]).filter((id:unknown)=>typeof id==='string'&&s.workers.some(w=>w.id===id));
+      const x=asRecord(item),kind=x.kind;if(kind!=='training'&&kind!=='mediation'&&kind!=='client-care'&&kind!=='project-review')continue;
+      const ids=(Array.isArray(x.workerIds)?x.workerIds:[]).filter((id:unknown):id is string=>typeof id==='string'&&s.workers.some(w=>w.id===id));
       if((kind==='project-review'?![1,2].includes(ids.length):ids.length!==(kind==='mediation'?2:1))||new Set(ids).size!==ids.length||ids.some((id:string)=>busy.has(id)))continue;
-      const duration=kind==='training'?60:kind==='mediation'?45:30,start=finite(x.starts,-1,0,now(s)),end=finite(x.ends,-1,0,s.day*DAY);
+      const duration=kind==='training'?60:kind==='mediation'?45:30,start=finiteNumber(x.starts,-1,0,now(s)),end=finiteNumber(x.ends,-1,0,s.day*DAY);
       if(start<(s.day-1)*DAY||Math.abs(end-start-duration)>1e-6||end<=now(s)||(s.phase!=='playing'&&!(s.phase==='won'&&s.minute<DAY)))continue;
-      if(kind==='training'&&!SKILLS.includes(x.skill))continue;if((kind==='mediation'||kind==='project-review')&&!s.furniture.some(f=>f.kind==='meeting'))continue;
+      if(kind==='training'&&!SKILLS.includes(x.skill as StudioSkill))continue;if((kind==='mediation'||kind==='project-review')&&!s.furniture.some(f=>f.kind==='meeting'))continue;
       const client=kind==='client-care'?life.clients.find(c=>c.name===x.client&&c.delivered>0):undefined;if(kind==='client-care'&&(!client||ids[0]!=='founder'))continue;
       const project=kind==='project-review'?s.projects.find(p=>p.id===x.projectId&&p.status==='active'&&p.deadline>end):undefined;
       const stage=project?.production?.stages.find(stage=>stage.id===x.stageId&&stage.status==='approval');
       if(kind==='project-review'&&(!project||!stage||ids[0]!=='founder'))continue;
-      const id=str(x.id,`session-${s.serial++}`,80);if(sessionIds.has(id))continue;sessionIds.add(id);for(const id of ids)busy.add(id);
-      life.sessions.push({id,kind,workerIds:ids,starts:start,ends:end,...(kind==='training'?{skill:x.skill}:{}),...(client?{client:client.name}:{}),...(project&&stage?{projectId:project.id,stageId:stage.id}:{})});
+      const id=sliceText(x.id,`session-${s.serial++}`,80);if(sessionIds.has(id))continue;sessionIds.add(id);for(const id of ids)busy.add(id);
+      life.sessions.push({id,kind,workerIds:ids,starts:start,ends:end,...(kind==='training'?{skill:x.skill as StudioSkill}:{}),...(client?{client:client.name}:{}),...(project&&stage?{projectId:project.id,stageId:stage.id}:{})});
       if(kind==='training')life.trainingDays[ids[0]]=s.day;if(kind==='mediation'){const bond=life.bonds.find(b=>ids.includes(b.a)&&ids.includes(b.b));if(bond)bond.lastSocialDay=s.day;}if(client)client.lastContactDay=s.day;
     }
     return life;
   }
   private restore(value:unknown,name?:string):StudioData {
-    const defaults=fresh(name),raw=obj(value);if(!Object.keys(raw).length)return defaults;
-    const s:StudioData={...defaults,name:str(raw.name,defaults.name,48),seed:integer(raw.seed,74019,0,0x7fffffff),day:integer(raw.day,1,1,10000),minute:finite(raw.minute,0,0,DAY),phase:oneOf(raw.phase,['playing','review','won','closed'],'playing'),cash:finite(raw.cash,1400,-100000,1e8),reputation:finite(raw.reputation,38,0,100),delivered:integer(raw.delivered,0,0,100000),missed:integer(raw.missed,0,0,100000),revenue:finite(raw.revenue,0,0,1e9),debt:finite(raw.debt,0,0,1560),debtUsed:raw.debtUsed===true||finite(raw.debt,0)>0,expansion:integer(raw.expansion,0,0,2)as 0|1|2,policy:oneOf(raw.policy,['balanced','crunch','craft'],'balanced'),serial:integer(raw.serial,1,1,1e9),dayRevenue:finite(raw.dayRevenue,0,0,1e8),rivalWins:integer(raw.rivalWins,0),wonCelebrated:raw.wonCelebrated===true};
+    const defaults=fresh(name),raw=asRecord(value);if(!Object.keys(raw).length)return defaults;
+    const s:StudioData={...defaults,name:sliceText(raw.name,defaults.name,48),seed:flooredInt(raw.seed,74019,0,0x7fffffff),day:flooredInt(raw.day,1,1,10000),minute:finiteNumber(raw.minute,0,0,DAY),phase:oneOf(raw.phase,['playing','review','won','closed'],'playing'),cash:finiteNumber(raw.cash,1400,-100000,1e8),reputation:finiteNumber(raw.reputation,38,0,100),delivered:flooredInt(raw.delivered,0,0,100000),missed:flooredInt(raw.missed,0,0,100000),revenue:finiteNumber(raw.revenue,0,0,1e9),debt:finiteNumber(raw.debt,0,0,1560),debtUsed:raw.debtUsed===true||finiteNumber(raw.debt,0,-1e7,1e7)>0,expansion:flooredInt(raw.expansion,0,0,2)as 0|1|2,policy:oneOf(raw.policy,['balanced','crunch','craft'],'balanced'),serial:flooredInt(raw.serial,1,1,1e9),dayRevenue:finiteNumber(raw.dayRevenue,0,0,1e8),rivalWins:flooredInt(raw.rivalWins,0,0,1e6),wonCelebrated:raw.wonCelebrated===true};
     const ids=new Set<string>();s.furniture=[];
-    for(const item of (Array.isArray(raw.furniture)?raw.furniture:defaults.furniture).slice(0,60)){const x=obj(item),kind=oneOf(x.kind,Object.keys(CATALOG)as StudioFurnitureKind[],'desk'),id=str(x.id,`restored-${s.serial++}`,80);if(ids.has(id))continue;
-      const f:StudioFurniture={id,kind,col:integer(x.col,0,0,9),row:integer(x.row,0,0,7),rotation:x.rotation===1?1:0};
+    for(const item of (Array.isArray(raw.furniture)?raw.furniture:defaults.furniture).slice(0,60)){const x=asRecord(item),kind=oneOf(x.kind,Object.keys(CATALOG)as StudioFurnitureKind[],'desk'),id=sliceText(x.id,`restored-${s.serial++}`,80);if(ids.has(id))continue;
+      const f:StudioFurniture={id,kind,col:flooredInt(x.col,0,0,9),row:flooredInt(x.row,0,0,7),rotation:x.rotation===1?1:0};
       if(this.layoutValid([...s.furniture,f],s.expansion).ok){s.furniture.push(f);ids.add(id);}}
     if(!s.furniture.some(f=>f.kind==='desk'))s.furniture=clone(defaults.furniture);
     const known=new Set<string>();s.workers=[];
-    for(const item of (Array.isArray(raw.workers)?raw.workers:defaults.workers).slice(0,9)){const x=obj(item);const base=x.id==='founder'?defaults.workers[0]:CANDIDATES.find(c=>c.id===x.id);if(!base||known.has(base.id))continue;known.add(base.id);
-      const skills={...base.skills};for(const skill of SKILLS)skills[skill]=finite(obj(x.skills)[skill],skills[skill],skills[skill],10);
-      s.workers.push({...clone(base),name:base.name,salary:base.founder?0:finite(x.salary,base.salary,base.salary,100000),skills,morale:finite(x.morale,78,0,100),fatigue:finite(x.fatigue,8,0,100),projectId:typeof x.projectId==='string'?x.projectId.slice(0,80):null,deskId:typeof x.deskId==='string'?x.deskId.slice(0,80):null,onBreak:x.onBreak===true,warningDays:integer(x.warningDays,0,0,3)});}
+    for(const item of (Array.isArray(raw.workers)?raw.workers:defaults.workers).slice(0,9)){const x=asRecord(item);const base=x.id==='founder'?defaults.workers[0]:CANDIDATES.find(c=>c.id===x.id);if(!base||known.has(base.id))continue;known.add(base.id);
+      const skills={...base.skills};for(const skill of SKILLS)skills[skill]=finiteNumber(asRecord(x.skills)[skill],skills[skill],skills[skill],10);
+      s.workers.push({...clone(base),name:base.name,salary:base.founder?0:finiteNumber(x.salary,base.salary,base.salary,100000),skills,morale:finiteNumber(x.morale,78,0,100),fatigue:finiteNumber(x.fatigue,8,0,100),projectId:typeof x.projectId==='string'?x.projectId.slice(0,80):null,deskId:typeof x.deskId==='string'?x.deskId.slice(0,80):null,onBreak:x.onBreak===true,warningDays:flooredInt(x.warningDays,0,0,3)});}
     if(!s.workers.some(w=>w.founder))s.workers.unshift({...defaults.workers[0],projectId:null,deskId:null});
     // Old or malformed layouts never strand paid staff without enough seats.
     if(s.workers.length>s.furniture.filter(f=>f.kind==='desk').length)s.workers=s.workers.sort((a,b)=>Number(b.founder)-Number(a.founder)).slice(0,s.furniture.filter(f=>f.kind==='desk').length);
-    const brief=(value:unknown):StudioBrief|null=>{const x=obj(value);if(typeof x.id!=='string'||!SKILLS.includes(x.skill))return null;return{id:str(x.id,'',80),client:str(x.client,'A local client',60),title:str(x.title,'A new commission',100),description:str(x.description,'A focused client commission.',600),skill:x.skill,work:finite(x.work,60,1,2000),fee:finite(x.fee,700,1,100000),quality:finite(x.quality,70,20,99),deadlineDays:integer(x.deadlineDays,3,1,10),closes:finite(x.closes,s.day*DAY,0,10000*DAY),rival:str(x.rival,'Another studio',50),rivalScore:finite(x.rivalScore,45,0,100),returning:x.returning===true,flagship:x.flagship===true,requirements:(Array.isArray(x.requirements)?x.requirements:[]).filter((k:unknown)=>typeof k==='string'&&Object.hasOwn(CATALOG,k)).slice(0,6)};};
+    const brief=(value:unknown):StudioBrief|null=>{const x=asRecord(value);if(typeof x.id!=='string'||!SKILLS.includes(x.skill as StudioSkill))return null;return{id:sliceText(x.id,'',80),client:sliceText(x.client,'A local client',60),title:sliceText(x.title,'A new commission',100),description:sliceText(x.description,'A focused client commission.',600),skill:x.skill as StudioSkill,work:finiteNumber(x.work,60,1,2000),fee:finiteNumber(x.fee,700,1,100000),quality:finiteNumber(x.quality,70,20,99),deadlineDays:flooredInt(x.deadlineDays,3,1,10),closes:finiteNumber(x.closes,s.day*DAY,0,10000*DAY),rival:sliceText(x.rival,'Another studio',50),rivalScore:finiteNumber(x.rivalScore,45,0,100),returning:x.returning===true,flagship:x.flagship===true,requirements:(Array.isArray(x.requirements)?x.requirements:[]).filter((k:unknown):k is StudioFurnitureKind=>typeof k==='string'&&Object.hasOwn(CATALOG,k)).slice(0,6)};};
     s.briefs=[];const briefIds=new Set<string>();for(const b of(Array.isArray(raw.briefs)?raw.briefs:[]).slice(0,4)){const v=brief(b);if(v&&!briefIds.has(v.id)){briefIds.add(v.id);s.briefs.push(v);}}
     s.projects=[];const pids=new Set<string>();let activeCount=0;
-    for(const item of(Array.isArray(raw.projects)?raw.projects:defaults.projects).slice(-83)){const x=obj(item),b=brief(x.brief);if(!b||typeof x.id!=='string'||pids.has(x.id))continue;
+    for(const item of(Array.isArray(raw.projects)?raw.projects:defaults.projects).slice(-83)){const x=asRecord(item),b=brief(x.brief);if(!b||typeof x.id!=='string'||pids.has(x.id))continue;
       let status=oneOf(x.status,['active','review','delivered','lost'],'active');if((status==='active'||status==='review')&&activeCount++>=3)status='lost';
-      const total=finite(x.workTotal,b.work,1,3000),done=finite(x.workDone,0,0,total),weight=finite(x.qualityWeight,done,0,3000);
-      const p:StudioProject={id:str(x.id,'',80),brief:b,scope:oneOf(x.scope,['lean','full','premium'],'full'),approach:oneOf(x.approach,['value','balanced','quality'],'balanced'),workDone:done,workTotal:total,qualitySum:finite(x.qualitySum,0,0,weight*100),qualityWeight:weight,deadline:finite(x.deadline,now(s)+DAY*3,0,10010*DAY),fee:finite(x.fee,b.fee,1,100000),requiredQuality:finite(x.requiredQuality,b.quality,20,99),status:status==='review'&&done<total?'active':status==='active'&&done>=total?'review':status,rework:integer(x.rework,0,0,3),manualDay:integer(x.manualDay,0,0,s.day),contributions:Object.fromEntries(Object.entries(obj(x.contributions)).filter(([id])=>WORKER_IDS.includes(id)).map(([id,n])=>[id,finite(n,0,0,total)]))};if(b.flagship&&obj(x.production).version===1)this.restoreProduction(x.production,p);s.projects.push(p);pids.add(p.id);}
+      const total=finiteNumber(x.workTotal,b.work,1,3000),done=finiteNumber(x.workDone,0,0,total),weight=finiteNumber(x.qualityWeight,done,0,3000);
+      const p:StudioProject={id:sliceText(x.id,'',80),brief:b,scope:oneOf(x.scope,['lean','full','premium'],'full'),approach:oneOf(x.approach,['value','balanced','quality'],'balanced'),workDone:done,workTotal:total,qualitySum:finiteNumber(x.qualitySum,0,0,weight*100),qualityWeight:weight,deadline:finiteNumber(x.deadline,now(s)+DAY*3,0,10010*DAY),fee:finiteNumber(x.fee,b.fee,1,100000),requiredQuality:finiteNumber(x.requiredQuality,b.quality,20,99),status:status==='review'&&done<total?'active':status==='active'&&done>=total?'review':status,rework:flooredInt(x.rework,0,0,3),manualDay:flooredInt(x.manualDay,0,0,s.day),contributions:Object.fromEntries(Object.entries(asRecord(x.contributions)).filter(([id])=>WORKER_IDS.includes(id)).map(([id,n])=>[id,finiteNumber(n,0,0,total)]))};if(b.flagship&&asRecord(x.production).version===1)this.restoreProduction(x.production,p);s.projects.push(p);pids.add(p.id);}
     for(const w of s.workers)if(!s.projects.some(p=>p.id===w.projectId&&live(p)))w.projectId=null;
-    s.logs=[];const logIds=new Set<string>();for(const item of(Array.isArray(raw.logs)?raw.logs:defaults.logs).slice(0,120)){const x=obj(item),id=str(x.id,`log-${s.serial++}`,100);if(logIds.has(id))continue;logIds.add(id);s.logs.push({id,day:integer(x.day,s.day,1,s.day),title:str(x.title,'Studio update',120),text:str(x.text,'',700),kind:oneOf(x.kind,['good','bad','info'],'info')});}
-    s.reviews=[];const reviewDays=new Set<number>();for(const item of(Array.isArray(raw.reviews)?raw.reviews:[]).slice(0,120)){const x=obj(item),day=integer(x.day,s.day,1,s.day);if(reviewDays.has(day))continue;reviewDays.add(day);s.reviews.push({day,revenue:finite(x.revenue,0,0,1e8),wages:finite(x.wages,0,0,1000000),rent:finite(x.rent,85,0,100000),net:finite(x.net,0,-1e6,1e8),cash:finite(x.cash,0,-1e6,1e8),delivered:integer(x.delivered,0,0,100),missed:integer(x.missed,0,0,100),headline:str(x.headline,'A day in your studio',140)});}
+    s.logs=[];const logIds=new Set<string>();for(const item of(Array.isArray(raw.logs)?raw.logs:defaults.logs).slice(0,120)){const x=asRecord(item),id=sliceText(x.id,`log-${s.serial++}`,100);if(logIds.has(id))continue;logIds.add(id);s.logs.push({id,day:flooredInt(x.day,s.day,1,s.day),title:sliceText(x.title,'Studio update',120),text:sliceText(x.text,'',700),kind:oneOf(x.kind,['good','bad','info'],'info')});}
+    s.reviews=[];const reviewDays=new Set<number>();for(const item of(Array.isArray(raw.reviews)?raw.reviews:[]).slice(0,120)){const x=asRecord(item),day=flooredInt(x.day,s.day,1,s.day);if(reviewDays.has(day))continue;reviewDays.add(day);s.reviews.push({day,revenue:finiteNumber(x.revenue,0,0,1e8),wages:finiteNumber(x.wages,0,0,1000000),rent:finiteNumber(x.rent,85,0,100000),net:finiteNumber(x.net,0,-1e6,1e8),cash:finiteNumber(x.cash,0,-1e6,1e8),delivered:flooredInt(x.delivered,0,0,100),missed:flooredInt(x.missed,0,0,100),headline:sliceText(x.headline,'A day in your studio',140)});}
     s.life=this.restoreLife(raw.life,s);s.careers=restoreCareers(s,raw.careers);
     // Incident content is regenerated from its day, not trusted as executable save data.
-    s.incident=null;const inc=obj(raw.incident);
-    if(typeof inc.id==='string'&&inc.id===`incident-${s.day}`&&s.day>=2&&s.phase==='playing'&&finite(inc.expires,0)>now(s)){
+    s.incident=null;const inc=asRecord(raw.incident);
+    if(typeof inc.id==='string'&&inc.id===`incident-${s.day}`&&s.day>=2&&s.phase==='playing'&&finiteNumber(inc.expires,0,-1e7,1e7)>now(s)){
       const prior=this.state;this.state=s;this.spawnIncident();this.state=prior;
     }
     if(s.minute>=DAY&&s.phase==='playing')s.phase='review';

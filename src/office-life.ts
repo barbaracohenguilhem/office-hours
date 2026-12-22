@@ -4,8 +4,8 @@ import { COWORKERS, type ActionResult, type Simulation } from './simulation.ts';
 import { sanitizeOfficeLife, type LifeCase, type OfficeLifeData } from './office-life-state.ts';
 import { CASE_DEFINITIONS, type CaseChoiceDef, type CaseImpact } from './office-cases.ts';
 import type { OfficeAction, OfficeBridge, OfficeChoice, OfficeSnapshot, CoworkerView, OfficeCalendarEvent } from './office-contract';
+import { clamp } from './sanitize.ts';
 
-const clamp=(value:number,min=0,max=100)=>Math.min(max,Math.max(min,value));
 const time=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(Math.floor(minute%60)).padStart(2,'0')}`;
 const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 const PROFILES:Record<string,{personality:string;ambition:string;fit:string[]}>={

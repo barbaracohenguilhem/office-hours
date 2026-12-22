@@ -1,6 +1,7 @@
 /* Small, optional conversations. All authored text lives here so save files
    keep only the choices that happened, never a copy of the script. */
 import type { Person } from './personal-life.ts';
+import { asRecord, flooredInt } from './sanitize.ts';
 
 export type Answer = 'listen' | 'share';
 export interface Encounter { day:number; person:Person; beat:number; answer:Answer }
@@ -78,16 +79,14 @@ export const STORIES:Record<Person,Story> = {
     share:{label:'Tell him he can have your quiet company.',reply:'“Deal.” You drink your coffee while it is still hot for once.',tomorrow:'I caught myself letting a silence stay today. It was fine.'}}]}
 };
 
-const natural=(v:unknown,max:number)=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(max,Math.floor(v))):0;
 export function restoreMoments(input:unknown,day:number):MomentHistory {
- const obj=(x:unknown):Record<string,any>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,any>:{};
- const v=obj(input),visits={maya:0,theo:0,jules:0,leon:0},s:MomentHistory={offeredDay:natural(v.offeredDay,day),visits,latest:{},shelf:{}};
+ const v=asRecord(input),visits={maya:0,theo:0,jules:0,leon:0},s:MomentHistory={offeredDay:flooredInt(v.offeredDay,0,0,day),visits,latest:{},shelf:{}};
  for(const person of CAST){
-  const entry=(raw:unknown):Encounter|null=>{const a=obj(raw);return a.person===person&&(a.answer==='listen'||a.answer==='share')&&natural(a.day,day)>0?{person,day:natural(a.day,day),beat:natural(a.beat,3),answer:a.answer}:null;};
-  const recent=entry(obj(v.latest)[person]),raw=obj(obj(v.shelf)[person]),original=entry(raw);
-  visits[person]=natural(obj(v.visits)[person],10000);
+  const entry=(raw:unknown):Encounter|null=>{const a=asRecord(raw);return a.person===person&&(a.answer==='listen'||a.answer==='share')&&flooredInt(a.day,0,0,day)>0?{person,day:flooredInt(a.day,0,0,day),beat:flooredInt(a.beat,0,0,3),answer:a.answer}:null;};
+  const recent=entry(asRecord(v.latest)[person]),raw=asRecord(asRecord(v.shelf)[person]),original=entry(raw);
+  visits[person]=flooredInt(asRecord(v.visits)[person],0,0,10000);
   if(recent){s.latest[person]=recent;visits[person]=Math.max(1,visits[person]);s.offeredDay=Math.max(s.offeredDay,recent.day);}
-  if(original)s.shelf[person]={...original,used:natural(raw.used,day)};
+  if(original)s.shelf[person]={...original,used:flooredInt(raw.used,0,0,day)};
  }
  return s;
 }

@@ -4,8 +4,8 @@ import { floorReservedNpc, floorWorkPenalty } from './floor-state.ts';
 import {COWORKERS,type Simulation,type GameState,type ActionResult,type WorkAction} from './simulation.ts';
 import {sanitizePressure,pressureWorkPenalty,PRESSURE_DIFFICULTIES,type PressureData,type PressureProjectData,type PressureStageData,type PressureJobData} from './pressure-state.ts';
 import type {PressureBridge,PressureSnapshot,PressureAction,PressureProjectView,PressureStageView,PressureChoice,PressureDifficulty,ProjectScope,WorkApproach} from './pressure-contract.ts';
+import {clamp} from './sanitize.ts';
 
-const clamp=(n:number,min=0,max=100)=>Math.min(max,Math.max(min,n));
 const round=(n:number)=>Math.round(n*100)/100;
 const time=(m:number)=>`${Math.floor(m/60).toString().padStart(2,'0')}:${Math.floor(m%60).toString().padStart(2,'0')}`;
 const stamp=(day:number,minute:number)=>`Day ${day} · ${time(minute)}`;

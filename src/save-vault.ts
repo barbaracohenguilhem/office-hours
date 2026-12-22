@@ -1,18 +1,19 @@
+import { isRecord } from './sanitize.ts';
+
 export type SaveMode='office'|'studio';
 export interface SaveCopy {raw:string;at:number}
 export interface SaveStatus {ok:boolean;at:number|null;backupOK:boolean;error?:string}
 type Store=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 const MAX=1_000_000;
-const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export function validGame(value:unknown,mode:SaveMode):value is Record<string,unknown>{
- if(!object(value)||value.version!==1||typeof value.day!=='number'||!Number.isInteger(value.day)||value.day<1||value.day>10000||typeof value.name!=='string')return false;
+ if(!isRecord(value)||value.version!==1||typeof value.day!=='number'||!Number.isInteger(value.day)||value.day<1||value.day>10000||typeof value.name!=='string')return false;
  if(mode==='office')return ['office','home','summary','ending'].includes(String(value.phase))&&Array.isArray(value.tasks)&&typeof value.money==='number'&&Number.isFinite(value.money);
  return ['playing','review','won','closed'].includes(String(value.phase))&&Array.isArray(value.workers)&&Array.isArray(value.furniture)&&Array.isArray(value.projects)&&typeof value.cash==='number'&&Number.isFinite(value.cash);
 }
 export function parseGame(raw:string,mode:SaveMode):Record<string,unknown>{
  if(!raw||raw.length>MAX||new TextEncoder().encode(raw).byteLength>MAX)throw new Error('This save is empty or larger than 1 MB.');
  let value:unknown;try{value=JSON.parse(raw);}catch{throw new Error('This is not valid save JSON. Your current story has not changed.');}
- if(object(value)&&value.format==='office-hours-save'){
+ if(isRecord(value)&&value.format==='office-hours-save'){
   if(value.version!==1)throw new Error('This export version is not supported.');
   if(value.mode!==mode)throw new Error(`This file belongs to ${value.mode==='studio'?'Independent studio':'office life'}. Open that mode to import it.`);
   value=value.state;
@@ -34,7 +35,7 @@ export class SaveVault {
  private valid(raw:string|null):raw is string{if(!raw)return false;try{parseGame(raw,this.mode);return true;}catch{return false;}}
  read():string|null{try{const raw=this.store().getItem(this.key);return this.valid(raw)?raw:null;}catch{return null;}}
  hasPrimary():boolean{try{return this.store().getItem(this.key)!==null;}catch{return false;}}
- backups():SaveCopy[]{try{const value:unknown=JSON.parse(this.store().getItem(this.key+'-backups')||'[]');return Array.isArray(value)?value.filter((v):v is SaveCopy=>object(v)&&typeof v.raw==='string'&&this.valid(v.raw)&&typeof v.at==='number'&&Number.isFinite(v.at)&&v.at>0).slice(0,3):[];}catch{return [];}}
+ backups():SaveCopy[]{try{const value:unknown=JSON.parse(this.store().getItem(this.key+'-backups')||'[]');return Array.isArray(value)?value.filter((v):v is SaveCopy=>isRecord(v)&&typeof v.raw==='string'&&this.valid(v.raw)&&typeof v.at==='number'&&Number.isFinite(v.at)&&v.at>0).slice(0,3):[];}catch{return [];}}
  info():SaveStatus{
   if(this.status.at!==null||this.status.error)return {...this.status};
   try{const raw=this.read(),meta=JSON.parse(this.store().getItem(this.key+'-meta')||'null');return {ok:!!raw,at:raw&&meta?.signature===signature(raw)&&typeof meta.at==='number'&&Number.isFinite(meta.at)?meta.at:null,backupOK:true};}catch{return {...this.status};}

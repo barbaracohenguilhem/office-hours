@@ -3,12 +3,12 @@ import { SoftwareRenderer } from './software-renderer';
 import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract';
 import type { StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories';
+import { clamp } from './sanitize.ts';
 
 const CELL = 1.7;
 const SIZES: Record<StudioFurnitureKind, [number, number]> = { desk:[2,1],meeting:[2,2],server:[1,1],lounge:[2,1],coffee:[1,1],plant:[1,1] };
 const xOf = (col:number) => (col-4.5)*CELL;
 const zOf = (row:number) => (row-3.5)*CELL;
-const clamp = (n:number,min:number,max:number) => Math.max(min,Math.min(max,n));
 const hash = (s:string) => [...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
 type Cell = {col:number;row:number};
 type WorkerVisual = {root:THREE.Group; body:THREE.Group; head:THREE.Group; leftArm:THREE.Group;rightArm:THREE.Group;leftLeg:THREE.Group;rightLeg:THREE.Group;cup:THREE.Group;book:THREE.Group;phone:THREE.Group;portfolio:THREE.Group;working:boolean;holding:boolean;shadow:THREE.Mesh; data:StudioWorker; path:THREE.Vector3[]; destination:string; activity:string; wait:number; sitting:boolean; targetYaw:number;arrivalYaw:number;session:StudioSession|null; story:StudioStoryView|null; storyArrivalBy:number; sessionArrivalBy:number; sessionRouteSpeed:number; phase:number;};

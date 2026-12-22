@@ -1,4 +1,5 @@
 import './minigames.css';
+import { clamp } from './sanitize.ts';
 
 export type MinigameKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
 export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
@@ -72,7 +73,6 @@ function shuffle<T>(items: T[], random: () => number): T[] {
 }
 
 const escape = (text: string | number) => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
-const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const number = (value: number) => value.toLocaleString('en-US');
 
 function reference(title: string, rows: [string, string][]): string {
@@ -418,7 +418,7 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
   const renderResult = () => {
     if (!alive) return;
     freshStage();
-    const quality = clamp(scores.reduce((sum, score) => sum + score, 0) / meta.rounds);
+    const quality = clamp(scores.reduce((sum, score) => sum + score, 0) / meta.rounds, 0, 1);
     const percent = Math.round(quality * 100);
     const rating = quality >= 0.9 ? 'Excellent work.' : quality >= 0.7 ? 'A solid result.' : quality >= 0.4 ? 'Room to improve.' : 'A learning experience.';
     const summary = quality >= 0.9 ? 'Careful decisions paid off. Your work is ready for the team.' : quality >= 0.7 ? 'You handled most of the important details. A few small checks would make it stronger.' : quality >= 0.4 ? 'Some details need attention. The review notes show what to look for next time.' : 'Use the review notes on your next attempt. Every task is a chance to get better.';
@@ -454,7 +454,7 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
         if (answered) return;
         answered = true;
         const choice = round.options[i];
-        scores.push(clamp(choice.score));
+        scores.push(clamp(choice.score, 0, 1));
         stage.querySelectorAll<HTMLButtonElement>('[data-choice]').forEach((option, j) => {
           option.disabled = true;
           if (j === i) { option.classList.add('mg-choice-selected'); option.setAttribute('aria-label', `${round.options[j].label}, your answer, ${Math.round(choice.score * 100)} points`); }
@@ -509,7 +509,7 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
       lockButton.disabled = true;
       lockButton.textContent = 'Alignment locked';
       const distance = Math.abs(position - center);
-      const score = clamp(1 - distance / (bandWidth * 1.65));
+      const score = clamp(1 - distance / (bandWidth * 1.65), 0, 1);
       scores.push(score);
       status.textContent = `Marker stopped at ${Math.round(position)}. Target center: ${center}.`;
       showFeedback(score, distance <= bandWidth / 2 ? `Inside the target zone. You stopped ${distance.toFixed(1)} units from the center — ${Math.round(score * 100)}% alignment accuracy.` : `You stopped ${distance.toFixed(1)} units from the center. Aim for the orange line on your next alignment; you can let the marker make another pass.`);
