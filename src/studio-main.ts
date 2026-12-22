@@ -13,6 +13,7 @@ import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioSt
 import { studioWorkerVoice } from './studio-world-voice';
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
+import { reconcileStudioLabels, type StudioOverlayLabel } from './studio-labels';
 import './studio-stories-ui.css';
 import { readOfficeLegacyFromStorage, legacyBonus } from './career-bridge';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
@@ -34,7 +35,7 @@ let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
 let pointerDown:{x:number;y:number}|null=null;
 let guideDismissed=!!restored;
-let lastWorkerMarkup='';
+const labelNodes=new Map<string,HTMLElement>();
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
 const sound=new StudioSound();
@@ -139,7 +140,7 @@ function openModal(title:string,kicker:string,closable=true,wide=false){
  requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
 }
 function disposePanel(){panelCleanup?.();panelCleanup=null;workbenchCleanup?.();workbenchCleanup=null;document.body.classList.remove('studio-workbench-open','studio-story-open');if(focusedStoryId){focusedStoryId=null;scene.focusStory(null);}}
-function closeModal(){if(!modalClosable)return;disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();}
+function closeModal(){if(!modalClosable)return;disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(started&&!activeBuild)labels.hidden=false;if(previousFocus?.isConnected)previousFocus.focus();syncView();}
 function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
@@ -240,7 +241,7 @@ document.addEventListener('keydown',e=>{
 });
 labels.addEventListener('click',e=>{const emptyDesk=(e.target as Element).closest<HTMLButtonElement>('[data-empty-desk]');if(emptyDesk){const id=emptyDesk.dataset.emptyDesk!;scene.setSelection(id);showPanel('furniture',id);return;}const story=(e.target as Element).closest<HTMLButtonElement>('[data-story]');if(story){showStory(story.dataset.story!);return;}if((e.target as Element).closest('[data-production-board]')){showPanel('projects');return;}const button=(e.target as Element).closest<HTMLButtonElement>('[data-person]');if(button){const view=getStudioStoryViews(engine.state).find(item=>item.status==='decision'&&item.workerIds.includes(button.dataset.person!));if(view)showStory(view.id);else showPanel('team');}});
 window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started)save();});
-type FloorLabelItem={id:string;x:number;y:number;w:number;h:number;anchor:'bottom'|'top';priority:number;render:(x:number,y:number)=>string};
+type FloorLabelItem={id:string;x:number;y:number;w:number;h:number;anchor:'bottom'|'top';priority:number;toLabel:(x:number,y:number)=>StudioOverlayLabel};
 function labelRect(item:{x:number;y:number;w:number;h:number;anchor:'bottom'|'top'}){
  const left=item.x-item.w/2,top=item.anchor==='bottom'?item.y-item.h:item.y;
  return{left,right:left+item.w,top,bottom:top+item.h};
@@ -264,7 +265,7 @@ function updateWorkerLabels(){
   const w=Math.min(compact?132:180,Math.max(compact?76:96,Math.max(name.length*7.4,status.length*5.4)+24)),h=compact?38:44;
   items.push({
    id:`worker:${worker.id}`,x:Math.round(worker.x),y:Math.round(worker.y),w,h,anchor:'bottom',priority:session?4:person.founder?3.5:3,
-   render:(x,y)=>`<button class="studio-person ${session?'in-session':person.fatigue>75?'tired':''}" data-person="${esc(worker.id)}" style="left:${Math.round(x)}px;top:${Math.round(y)}px" aria-label="${esc(person.name+' · '+status)}"><span>${esc(name)}</span><small>${esc(status)}</small></button>`
+   toLabel:(x,y)=>({key:`person:${worker.id}`,kind:'person',id:worker.id,x,y,name,status,tone:session?'in-session':person.fatigue>75?'tired':'default'})
   });
  }
  for(const emptyDesk of scene.getEmptyDeskLabels?.()??[]){
@@ -272,7 +273,7 @@ function updateWorkerLabels(){
    const w=Math.min(compact?160:200,Math.max(115,emptyDesk.label.length*6.6+28)),h=compact?38:42;
    items.push({
     id:`desk:${emptyDesk.furnitureId}`,x:Math.round(emptyDesk.x),y:Math.round(emptyDesk.y),w,h,anchor:'bottom',priority:2.2,
-    render:(x,y)=>`<button class="studio-empty-desk-label is-${esc(emptyDesk.kind)}" data-empty-desk="${esc(emptyDesk.furnitureId)}" style="left:${Math.round(x)}px;top:${Math.round(y)}px" aria-label="${esc(emptyDesk.label)} · See why it is empty"><span>${esc(emptyDesk.label)}</span><small>See why</small></button>`
+    toLabel:(x,y)=>({key:`desk:${emptyDesk.furnitureId}`,kind:'empty-desk',furnitureId:emptyDesk.furnitureId,deskKind:emptyDesk.kind,x,y,label:emptyDesk.label})
    });
   }
  }
@@ -281,20 +282,20 @@ function updateWorkerLabels(){
   const w=Math.min(compact?155:220,Math.max(126,board.label.length*6.8+30)),h=compact?46:54;
   items.push({
    id:'board',x:Math.round(board.x),y:Math.round(board.y),w,h,anchor:'bottom',priority:2,
-   render:(x,y)=>`<button class="studio-board-label" data-production-board style="left:${Math.round(x)}px;top:${Math.round(y)}px" aria-label="Open production board"><span>PRODUCTION</span><strong>${esc(board.label)}</strong></button>`
+   toLabel:(x,y)=>({key:'board',kind:'board',x,y,label:board.label,srLabel:' · Open production board'})
   });
  }
  const marker=scene.getStoryMarker();
  if(marker&&marker.x>50&&marker.x<innerWidth-50&&marker.y>150&&marker.y<innerHeight-130){
   items.push({
    id:'marker',x:Math.round(marker.x),y:Math.round(marker.y),w:compact?88:98,h:compact?40:44,anchor:'bottom',priority:5,
-   render:(x,y)=>`<button class="studio-story-marker" data-story="${esc(marker.storyId)}" style="left:${Math.round(x)}px;top:${Math.round(y)}px" aria-label="Focus on ${esc(marker.title)}">${icon('story')}<span>Listen</span></button>`
+   toLabel:(x,y)=>({key:`story:${marker.storyId}`,kind:'story',storyId:marker.storyId,x,y,title:marker.title,iconMarkup:icon('story')})
   });
  }
  // Resolve collisions deterministically: higher-priority labels keep their anchor, lower-priority nudge vertically.
  items.sort((a,b)=>b.priority-a.priority||a.y-b.y||a.x-b.x);
  const placed:{left:number;right:number;top:number;bottom:number}[]=[];
- const resolveY=(item:FloorLabelItem,baseY:number)=>{
+ const resolveY=(item:{x:number;y:number;w:number;h:number;anchor:'bottom'|'top'},baseY:number)=>{
   const candidates=[baseY];
   const rect0=labelRect({...item,y:baseY});
   const blockers=placed.filter(p=>rectsOverlap(rect0,p,gap));
@@ -315,7 +316,7 @@ function updateWorkerLabels(){
   }
   return Math.max(minY,Math.min(maxY,baseY));
  };
- let markup='';
+ const overlayItems:StudioOverlayLabel[]=[];
  for(const item of items){
   const maxHalf=item.w/2+10;
   item.x=Math.max(maxHalf,Math.min(innerWidth-maxHalf,item.x));
@@ -323,7 +324,7 @@ function updateWorkerLabels(){
   const r=labelRect(item);
   placed.push(r);
   if(item.id.startsWith('worker:'))workerById.set(item.id.slice(7),{x:item.x,y:item.y,w:item.w,h:item.h});
-  markup+=item.render(item.x,item.y);
+  overlayItems.push(item.toLabel(item.x,item.y));
  }
  let whisper=getStudioWhispers(engine.state)[0];
  if(!whisper&&!marker){
@@ -335,18 +336,15 @@ function updateWorkerLabels(){
   const ww=Math.min(compact?155:205,Math.max(115,Math.min(whisper.text.length,30)*6.2+28));
   const wh=whisper.text.length>(compact?24:30)?56:38;
   const wx=Math.max(ww/2+10,Math.min(innerWidth-ww/2-10,speaker.x));
-  const whisperItem:FloorLabelItem={
-   id:'whisper',x:wx,y:speaker.y+8,w:ww,h:wh,anchor:'top',priority:1,
-   render:(x,y)=>`<div class="studio-whisper" style="left:${Math.round(x)}px;top:${Math.round(y)}px"><q>${esc(whisper!.text)}</q></div>`
-  };
+  const whisperItem={x:wx,y:speaker.y+8,w:ww,h:wh,anchor:'top' as const};
   const speakerTop=speaker.y-speaker.h-wh-gap;
   const belowY=speaker.y+8;
   const tryRect=(y:number)=>labelRect({...whisperItem,y});
   const ok=(y:number)=>{const r=tryRect(y);return r.top>=minTop&&r.bottom<=maxBottom&&placed.every(p=>!rectsOverlap(r,p,gap));};
   whisperItem.y=ok(belowY)?belowY:ok(speakerTop)?speakerTop:resolveY(whisperItem,belowY);
-  markup+=whisperItem.render(whisperItem.x,whisperItem.y);
+  overlayItems.push({key:'whisper',kind:'whisper',x:whisperItem.x,y:whisperItem.y,text:whisper.text});
  }
- if(markup!==lastWorkerMarkup){lastWorkerMarkup=markup;labels.innerHTML=markup;}
+ reconcileStudioLabels(labels,labelNodes,overlayItems,{fallbackFocus:()=>{const objective=document.getElementById('studio-objective');if(objective&&objective.offsetParent!==null)return objective;return document.getElementById('studio-story-invitation')??objective;}});
 }
 function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
