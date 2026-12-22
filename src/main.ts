@@ -12,6 +12,7 @@ import '@fontsource/dm-sans/700.css';
 import '@fontsource/libre-caslon-display/400.css';
 import './style.css';
 import './life-ui.css';
+import './preferences.css';
 import { OfficeWorld, STATIONS } from './world';
 import type { Station } from './world';
 import { Simulation, CAREERS, UPGRADES, COWORKERS } from './simulation';
@@ -19,6 +20,7 @@ import type { ActionResult } from './simulation';
 import { launchMinigame } from './minigames';
 import type { MinigameKind } from './minigames';
 import { OfficeAudio } from './audio';
+import { loadPreferences, savePreferences, applyDisplayPreferences, type TextSize } from './preferences';
 import { OfficeLife } from './office-life';
 import { OfficePressure } from './office-pressure';
 import { FloorEngine } from './floor-engine';
@@ -117,9 +119,10 @@ let pendingStation:Station|null=null, pendingAction:string|null=null;
 let nearest:Station|null=null, lastPhase=sim.state.phase;
 let keys=new Set<string>();
 let joystick={x:0,y:0};
-let prefs={sound:true,shadows:true};
-try { prefs={...prefs,...JSON.parse(localStorage.getItem('office-hours-preferences')||'{}')}; } catch{}
+let prefs=loadPreferences();
+applyDisplayPreferences(prefs);
 audio.enabled=prefs.sound;
+audio.setVolumes(prefs);
 
 try { world=new OfficeWorld(canvas); world.setPlayerColor(sim.state.characterColor||'#dc785a');world.setDecor(sim.state.inventory); }
 catch(error){ app.innerHTML=`<section class="fallback"><span class="eyebrow">OFFICE HOURS</span><h1>Your office needs a little more graphics power.</h1><p>3D graphics could not start in this browser. Open this game in an up-to-date Safari, Chrome, Firefox or Edge browser with hardware acceleration enabled.</p><button class="primary" onclick="location.reload()">Try again</button></section>`;throw error; }
@@ -776,13 +779,48 @@ function showHelp(){
   const body=openModal('A field guide to office life.','HOW TO PLAY');
   body.innerHTML=`<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. You can also use WASD, arrow keys or the touch joystick.</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. Switch camera views with C or the 3D button. At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div><div class="keyboard-guide"><span><kbd>E</kbd> Interact</span><span><kbd>F</kbd> Listen nearby</span><span><kbd>L</kbd> Your life</span><span><kbd>H</kbd> Photo mode</span><span><kbd>B</kbd> Projects</span><span><kbd>V</kbd> Director selection</span><span><kbd>Space</kbd> Pause</span><span><kbd>J</kbd> Tasks</span><span><kbd>P</kbd> Computer</span><span><kbd>C</kbd> Camera mode</span><span><kbd>Q</kbd><kbd>R</kbd> Rotate</span><span><kbd>Scroll</kbd> Zoom</span><span><kbd>Esc</kbd> Close</span></div><p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
 }
-function toggleSound(){prefs.sound=!prefs.sound;audio.setEnabled(prefs.sound);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{};document.querySelectorAll('.sound-button').forEach(b=>b.innerHTML=icon(prefs.sound?'sound':'mute'));}
+function toggleSound(){
+  prefs=savePreferences({...prefs,sound:!prefs.sound});
+  audio.setEnabled(prefs.sound);
+  audio.setVolumes(prefs);
+  document.querySelectorAll('.sound-button').forEach(b=>{b.innerHTML=icon(prefs.sound?'sound':'mute');b.setAttribute('aria-pressed',String(prefs.sound));});
+}
 function showPause(){
   paused=true;const body=openModal('A moment to yourself.','PAUSED');
-  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Office radio</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
+  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><section class="game-prefs" aria-label="Audio and accessibility preferences"><span class="game-eyebrow">AUDIO &amp; ACCESSIBILITY</span><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-master-volume">Master volume</label><output for="pref-master-volume" id="pref-master-value">${prefs.masterVolume}%</output></div><input type="range" id="pref-master-volume" min="0" max="100" step="1" value="${prefs.masterVolume}"></div><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-music-volume">Music &amp; ambient</label><output for="pref-music-volume" id="pref-music-value">${prefs.musicVolume}%</output></div><input type="range" id="pref-music-volume" min="0" max="100" step="1" value="${prefs.musicVolume}"></div><div class="game-pref-slider"><div class="game-pref-slider-head"><label for="pref-sfx-volume">Sound effects</label><output for="pref-sfx-volume" id="pref-sfx-value">${prefs.sfxVolume}%</output></div><input type="range" id="pref-sfx-volume" min="0" max="100" step="1" value="${prefs.sfxVolume}"></div><div class="game-pref-toggles"><button type="button" class="game-pref-toggle" id="pref-reduced-motion" aria-pressed="${prefs.reducedMotion}"><span>Reduced motion</span><b>${prefs.reducedMotion?'ON':'OFF'}</b></button><div class="game-pref-row" role="group" aria-label="UI text size"><span>UI text size</span><div class="game-pref-segmented"><button type="button" data-text-size-option="normal" aria-pressed="${prefs.textSize==='normal'}" class="${prefs.textSize==='normal'?'is-active':''}">Normal</button><button type="button" data-text-size-option="large" aria-pressed="${prefs.textSize==='large'}" class="${prefs.textSize==='large'?'is-active':''}">Large</button></div></div></div></section><div class="settings-list"><button id="toggle-sound" aria-pressed="${prefs.sound}"><span>${icon('sound')} Office radio</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows" aria-pressed="${prefs.shadows}"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
   $('#resume-game').onclick=()=>{paused=false;closeModal()};
-  $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF'};
-  $('#toggle-shadows').onclick=()=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}};
+  const bindSlider=(id:string,outputId:string,key:'masterVolume'|'musicVolume'|'sfxVolume')=>{
+    const input=$<HTMLInputElement>(id,body),output=$(outputId,body);
+    input.oninput=()=>{
+      prefs=savePreferences({...prefs,[key]:Number(input.value)});
+      output.textContent=`${prefs[key]}%`;
+      audio.setVolumes(prefs);
+    };
+  };
+  bindSlider('#pref-master-volume','#pref-master-value','masterVolume');
+  bindSlider('#pref-music-volume','#pref-music-value','musicVolume');
+  bindSlider('#pref-sfx-volume','#pref-sfx-value','sfxVolume');
+  $('#pref-reduced-motion',body).onclick=()=>{
+    prefs=savePreferences({...prefs,reducedMotion:!prefs.reducedMotion});
+    applyDisplayPreferences(prefs);
+    const btn=$('#pref-reduced-motion',body);
+    btn.setAttribute('aria-pressed',String(prefs.reducedMotion));
+    $('b',btn).textContent=prefs.reducedMotion?'ON':'OFF';
+  };
+  body.querySelectorAll<HTMLButtonElement>('[data-text-size-option]').forEach(btn=>{
+    btn.onclick=()=>{
+      const next=btn.dataset.textSizeOption as TextSize;
+      prefs=savePreferences({...prefs,textSize:next});
+      applyDisplayPreferences(prefs);
+      body.querySelectorAll<HTMLButtonElement>('[data-text-size-option]').forEach(option=>{
+        const active=option.dataset.textSizeOption===prefs.textSize;
+        option.classList.toggle('is-active',active);
+        option.setAttribute('aria-pressed',String(active));
+      });
+    };
+  });
+  $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF';$('#toggle-sound').setAttribute('aria-pressed',String(prefs.sound));};
+  $('#toggle-shadows').onclick=()=>{prefs=savePreferences({...prefs,shadows:!prefs.shadows});if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';$('#toggle-shadows').setAttribute('aria-pressed',String(prefs.shadows));};
   $('#pause-difficulty').onclick=()=>{paused=false;showProjects();};
   $('#save-game').onclick=()=>{persist();toast('Your day is safe.','Progress saved on this device.')};
   $('#pause-help').onclick=()=>{paused=false;showHelp()};

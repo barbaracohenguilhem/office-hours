@@ -125,7 +125,7 @@ test('OfficeAudio initializes with window.AudioContext and cleans up on dispose'
     try {
       audio.start();
       assert.equal(stats.constructed, 1);
-      assert.equal(stats.gainNodes, 1);
+      assert.equal(stats.gainNodes, 3);
       assert.equal(stats.resumed, 1);
     } finally {
       audio.dispose();

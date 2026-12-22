@@ -639,7 +639,8 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
     });
   };
 
-  const prefersReducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prefersReducedMotion = (typeof document !== 'undefined' && document.documentElement?.dataset.reducedMotion === 'true')
+    || (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let printerMode: PrinterMode = prefersReducedMotion ? 'untimed' : 'timed';
 
   const renderPrinter = () => {

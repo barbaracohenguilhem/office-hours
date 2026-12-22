@@ -98,9 +98,10 @@ export class StudioScene {
   private brickMat:THREE.MeshStandardMaterial|null=null;
   private envRT:THREE.WebGLRenderTarget|null=null;
   private rimLight=new THREE.DirectionalLight('#fff2d6',0.85);
-  private reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;
+  private osReducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;
   private motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)');
-  private motionChanged=(event:MediaQueryListEvent)=>{this.reducedMotion=event.matches;};
+  private motionChanged=(event:MediaQueryListEvent)=>{this.osReducedMotion=event.matches;};
+  private get reducedMotion():boolean{return this.osReducedMotion||(typeof document!=='undefined'&&document.documentElement?.dataset.reducedMotion==='true');}
   private contextLost = (event:Event) => {event.preventDefault();this.canvas.dataset.context='lost';};
   private contextRestored = () => {delete this.canvas.dataset.context;this.resize();};
 
