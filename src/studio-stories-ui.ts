@@ -66,8 +66,77 @@ function cultureCopy(state: StudioData): { title: string; description: string; n
   };
 }
 
+function keepsakeArt(person: 'maya' | 'theo' | 'jules' | 'leon'): string {
+  if (person === 'maya') {
+    return `<svg viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="8" y="6" width="48" height="44" rx="2" fill="#f7eed8" stroke="#80654a" stroke-width="2.5"/><rect x="18" y="21" width="11" height="11" rx="1.5" fill="#709188"/><path d="M29 24h2.5a2 2 0 0 1 0 4H29" stroke="#536b61" stroke-width="1.8"/><rect x="35" y="21" width="11" height="11" rx="1.5" fill="#709188"/><path d="M46 24h2.5a2 2 0 0 1 0 4H46" stroke="#536b61" stroke-width="1.8"/><line x1="16" y1="38" x2="48" y2="38" stroke="#ba8c6d" stroke-width="2"/></svg>`;
+  }
+  if (person === 'theo') {
+    return `<svg viewBox="0 0 64 56" fill="none" aria-hidden="true"><g transform="rotate(6 32 30)"><path d="M13 24c0 14 7.5 20 19 20s19-6 19-20H13z" fill="#7498a8" stroke="#476674" stroke-width="1.8"/><ellipse cx="32" cy="24" rx="19" ry="5.5" fill="#9bc0ce" stroke="#476674" stroke-width="1.8"/><path d="M21 43h22" stroke="#3c5662" stroke-width="2.4" stroke-linecap="round"/></g></svg>`;
+  }
+  if (person === 'jules') {
+    return `<svg viewBox="0 0 64 56" fill="none" aria-hidden="true"><line x1="47" y1="20" x2="54" y2="5" stroke="#7d8f8b" stroke-width="2" stroke-linecap="round"/><rect x="10" y="18" width="44" height="28" rx="3" fill="#aa7951" stroke="#6f4c30" stroke-width="1.8"/><rect x="16" y="24" width="21" height="16" rx="1.5" fill="#4f483e"/><line x1="19" y1="28" x2="34" y2="28" stroke="#c39c78" stroke-width="1.4"/><line x1="19" y1="32" x2="34" y2="32" stroke="#c39c78" stroke-width="1.4"/><line x1="19" y1="36" x2="34" y2="36" stroke="#c39c78" stroke-width="1.4"/><circle cx="45" cy="30" r="4.5" fill="#e8c373" stroke="#8f6c2e" stroke-width="1.4"/><rect x="42" y="38" width="6" height="2.5" rx="1" fill="#dbc084"/></svg>`;
+  }
+  return `<svg viewBox="0 0 64 56" fill="none" aria-hidden="true"><rect x="9" y="16" width="46" height="30" rx="2.5" fill="#56655e" stroke="#333e38" stroke-width="1.8"/><rect x="14" y="21" width="36" height="15" rx="1.5" fill="#e0bd77"/><circle cx="23" cy="28.5" r="4.5" fill="#635446"/><circle cx="23" cy="28.5" r="1.8" fill="#f7eed8"/><circle cx="41" cy="28.5" r="4.5" fill="#635446"/><circle cx="41" cy="28.5" r="1.8" fill="#f7eed8"/><rect x="21" y="39" width="22" height="3.5" rx="1" fill="#d9cba6"/></svg>`;
+}
+
+function renderMeridianSection(state: StudioData): string {
+  const legacy = state.legacy;
+  if (!legacy) {
+    return `<section class="sts-meridian is-empty" id="sts-meridian" aria-label="Carried from Meridian">
+      <div class="sts-meridian-head">
+        <div>
+          <span class="sts-eyebrow">FROM MERIDIAN OFFICE</span>
+          <h3>Your earlier chapter</h3>
+          <p>No Meridian keepsakes have been brought over yet. Whenever you play Office Hours at Meridian, your keepsakes and remembered moments can sit on the studio shelf.</p>
+        </div>
+        <button type="button" class="sts-sync-btn" data-sync-legacy>Check Meridian save</button>
+      </div>
+    </section>`;
+  }
+  const keepsakeCards = legacy.keepsakes.length
+    ? `<div class="sts-keepsake-grid">${legacy.keepsakes.map(k => `<article class="sts-keepsake-card">
+        <div class="sts-keepsake-art">${keepsakeArt(k.person)}</div>
+        <div class="sts-keepsake-copy">
+          <div class="sts-keepsake-meta"><span>${esc(k.name)}</span><span>Day ${esc(k.day)}</span></div>
+          <h4>${esc(k.item)}</h4>
+          <p>${esc(k.stillLife)}</p>
+          ${k.used ? `<p class="sts-keepsake-home">${esc(k.fromHome)}</p>` : ''}
+        </div>
+      </article>`).join('')}</div>`
+    : `<p class="sts-meridian-note">No keepsakes on your Meridian windowsill yet. Share a quiet coffee moment there and sync again to place them on the shelf.</p>`;
+
+  const memoryItems = legacy.memories.slice(0, 5);
+  const memoriesMarkup = memoryItems.length
+    ? `<ol class="sts-memories sts-meridian-memories">${memoryItems.map(m => `<li class="is-info"><span class="sts-memory-day">Day ${esc(m.day)}</span><div><strong>${esc(m.title)}</strong>${m.body ? `<p>${esc(m.body)}</p>` : ''}</div></li>`).join('')}</ol>`
+    : '';
+
+  const deliveredLine = legacy.deliveredTitles.length
+    ? `<p class="sts-meridian-foot">Delivered at Meridian: ${legacy.deliveredTitles.slice(-3).map(t => esc(t)).join(' · ')}.</p>`
+    : '';
+
+  return `<section class="sts-meridian" id="sts-meridian" aria-label="Carried from Meridian">
+    <div class="sts-meridian-head">
+      <div>
+        <span class="sts-eyebrow">CARRIED FROM MERIDIAN</span>
+        <h3>${esc(legacy.playerName)}’s earlier chapter</h3>
+        <p>Day ${esc(legacy.day)} · ${esc(legacy.roleTitle)}${legacy.valueLabel ? ` · Guided by ${esc(legacy.valueLabel)}` : ''} · ${legacy.keepsakes.length} ${legacy.keepsakes.length === 1 ? 'keepsake' : 'keepsakes'} on the shelf</p>
+      </div>
+      <button type="button" class="sts-sync-btn" data-sync-legacy>Refresh from Meridian</button>
+    </div>
+    ${keepsakeCards}
+    ${memoriesMarkup}
+    ${deliveredLine}
+  </section>`;
+}
+
 /** A saved-history view; opening it never advances or invents a story. */
-export function renderStudioChronicle(root: HTMLElement, state: StudioData, onFocus: (storyId: string) => void): () => void {
+export function renderStudioChronicle(
+  root: HTMLElement,
+  state: StudioData,
+  onFocus: (storyId: string) => void,
+  onSyncLegacy?: () => void,
+  focusSection?: 'meridian',
+): () => void {
   const views = getStudioStoryViews(state);
   const culture = cultureCopy(state);
   root.classList.add('sts-chronicle-root');
@@ -79,6 +148,7 @@ export function renderStudioChronicle(root: HTMLElement, state: StudioData, onFo
   });
   root.innerHTML = `<div class="sts-chronicle">
     <section class="sts-culture" aria-label="Your studio culture"><span class="sts-eyebrow">THE STUDIO REMEMBERS</span><h2>${esc(culture.title)}</h2><p>${esc(culture.description)}</p>${culture.notes.length ? `<dl>${culture.notes.map(note => `<div><dt>${esc(note.name)} <span>${note.value > 0 ? '+' : ''}${esc(note.value)}</span></dt><dd>${esc(note.text)}</dd></div>`).join('')}</dl><p class="sts-culture-note">These signed values record earlier choices. Some conversations refer back to them.</p>` : ''}</section>
+    ${renderMeridianSection(state)}
     <nav class="sts-thread-index" aria-label="Story threads"><button type="button" data-story-filter="all" class="is-selected" aria-pressed="true">All threads <span>${views.length}</span></button>${threads.map(thread => `<button type="button" data-story-filter="${thread.kind}" aria-pressed="false">${esc(thread.name)} <span>${views.filter(view => view.kind === thread.kind).length}</span></button>`).join('')}</nav>
     <div class="sts-thread-intro" hidden></div>
     <div class="sts-story-stream">${ordered.map(view => `<article class="sts-journal-story is-${view.status}" data-story-thread="${esc(view.kind)}"><div class="sts-journal-meta"><span>${esc(view.chapter)}</span><span class="sts-story-state">${view.status === 'decision' ? 'Your move' : view.status === 'waiting' ? 'Unfolding' : 'Remembered'}</span></div><h3>${esc(view.title)}</h3><p class="sts-journal-cause">${esc(view.cause)}</p>${view.memories.length ? memoryList(view.memories) : ''}<div class="sts-journal-next"><p>${esc(view.summary)}</p><button type="button" data-story-focus="${esc(view.id)}">${view.status === 'decision' ? 'Join the conversation' : view.status === 'waiting' ? 'Visit this thread' : 'Read the scene'}</button></div></article>`).join('')}</div>
@@ -86,9 +156,14 @@ export function renderStudioChronicle(root: HTMLElement, state: StudioData, onFo
     <p class="sts-journal-note">A remembered choice is part of the next conversation.</p>
   </div>`;
 
+  if (focusSection === 'meridian') {
+    requestAnimationFrame(() => root.querySelector('#sts-meridian')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
   const click = (event: Event): void => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button');
     if (!button || !root.contains(button) || button.disabled) return;
+    if (button.hasAttribute('data-sync-legacy')) { onSyncLegacy?.(); return; }
     if (button.dataset.storyFocus) { onFocus(button.dataset.storyFocus); return; }
     const filter = button.dataset.storyFilter;
     if (!filter) return;
