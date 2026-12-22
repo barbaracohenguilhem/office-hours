@@ -1,5 +1,6 @@
 /** Original, authored evening stories. This module deliberately has no engine imports. */
-export type EveningCoworker = 'maya' | 'theo' | 'jules' | 'leon';
+import type { CoworkerId } from './office-contract.ts';
+export type EveningCoworker = CoworkerId;
 export type EveningVenue = 'cafe' | 'park' | 'bookshop';
 export type PersonalAmbition = 'craft' | 'connection' | 'independence';
 

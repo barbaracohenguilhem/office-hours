@@ -1,4 +1,4 @@
-import type { Department, DeskStyle, OfficePolicy, RoomLayout, RoomPalette } from './office-contract';
+import { COWORKER_IDS, type CoworkerId, type Department, type DeskStyle, type OfficePolicy, type RoomLayout, type RoomPalette } from './office-contract.ts';
 import { CASE_DEFINITIONS } from './office-cases.ts';
 
 export interface LifeCase { id:string; day:number; definition:number; deadline:number; status:'open'|'resolved'|'missed'; choice:string; callbackDone:boolean; read:boolean }
@@ -15,7 +15,6 @@ export interface OfficeLifeData {
   colleagues:Record<string,LifeColleague>; bonds:Record<string,number>; cases:LifeCase[]; journal:LifeMemory[];
   chats:LifeChat[]; delegated:LifeDelegation[]; welcomeRead:boolean;
 }
-const IDS=['maya','theo','jules','leon'];
 const clamp=(v:number,min=0,max=100)=>Math.max(min,Math.min(max,v));
 const number=(v:unknown,f:number,min=0,max=100)=>typeof v==='number'&&Number.isFinite(v)?clamp(v,min,max):f;
 const rec=(v:unknown):Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -38,16 +37,16 @@ export function sanitizeOfficeLife(value:unknown,day:number,relations:Record<str
     storyIncome:Math.floor(number(d.storyIncome,0,0,500)),focusScheduled:d.focusScheduled===true,focusRemaining:Math.floor(number(d.focusRemaining,0,0,2)),negotiated:d.negotiated===true,
     eveningMinutes:Math.floor(number(d.eveningMinutes,0,0,180)),
     carryingPacket:d.carryingPacket===true,packetDelivered:d.packetDelivered===true,
-    chatsToday:items(d.chatsToday,4).filter((x):x is string=>IDS.includes(String(x))),
-    dialogueSeen:items(d.dialogueSeen,5).filter((x):x is string=>[...IDS,'boss'].includes(String(x))),
+    chatsToday:items(d.chatsToday,4).filter((x):x is string=>COWORKER_IDS.includes(String(x) as CoworkerId)),
+    dialogueSeen:items(d.dialogueSeen,5).filter((x):x is string=>[...COWORKER_IDS,'boss'].includes(String(x))),
     routineEvents:items(d.routineEvents,8).filter((x):x is string=>['planning','lunch','review','handover'].includes(String(x))),
     colleagues:{},bonds:{},cases:[],journal:memories(d.journal),chats:[],delegated:[],welcomeRead:d.welcomeRead===true,
   };
   const bonds=rec(d.bonds);
   for(const pair of ['maya-theo','maya-jules','maya-leon','theo-jules','theo-leon','jules-leon'])data.bonds[pair]=number(bonds[pair],pair==='maya-theo'?42:55);
-  for(const id of IDS){const c=rec(cols[id]),relation=relations[id]??20;data.colleagues[id]={trust:number(c.trust,clamp(10+relation*.5)),rivalry:number(c.rivalry,id==='leon'?18:8),workload:number(c.workload,id==='maya'?55:35),mood:number(c.mood,65),observedRelation:number(c.observedRelation,relation),memories:memories(c.memories).slice(-8)};}
+  for(const id of COWORKER_IDS){const c=rec(cols[id]),relation=relations[id]??20;data.colleagues[id]={trust:number(c.trust,clamp(10+relation*.5)),rivalry:number(c.rivalry,id==='leon'?18:8),workload:number(c.workload,id==='maya'?55:35),mood:number(c.mood,65),observedRelation:number(c.observedRelation,relation),memories:memories(c.memories).slice(-8)};}
   data.cases=dedupeBy(items(d.cases,30).map(rec).filter(c=>typeof c.id==='string'&&/^d\d+-[a-z-]+$/.test(c.id)&&typeof c.day==='number'&&c.day<=day&&c.day>=1&&Number.isInteger(c.definition)&&Number(c.definition)>=0&&Number(c.definition)<CASE_DEFINITIONS.length).map(c=>({id:str(c.id),day:Math.floor(number(c.day,day,1,day)),definition:Number(c.definition),deadline:number(c.deadline,840,540,1015),status:one(c.status,['open','resolved','missed'],'open'),choice:str(c.choice,'',45),callbackDone:c.callbackDone===true,read:c.read===true})),c=>c.id);
-  data.chats=dedupeBy(items(d.chats,90).map(rec).filter(c=>typeof c.id==='string').map(c=>({id:str(c.id,'',100),day:Math.floor(number(c.day,day,1,day)),minute:number(c.minute,540,540,1440),channel:one(c.channel,['#studio','#operations','#team','#decisions',...IDS],'#team'),speaker:str(c.speaker,'Office',40),body:str(c.body,'',800)})),c=>c.id);
-  data.delegated=dedupeBy(items(d.delegated,12).map(rec).filter(c=>typeof c.taskId==='string'&&IDS.includes(String(c.npcId))&&c.day===day).map(c=>({taskId:str(c.taskId,'',70),day, title:str(c.title,'Delegated assignment',100),npcId:String(c.npcId),due:number(c.due,1020,540,1020),status:one(c.status,['working','complete'],'working'),quality:number(c.quality,.65,0,1)})),c=>c.taskId);
+  data.chats=dedupeBy(items(d.chats,90).map(rec).filter(c=>typeof c.id==='string').map(c=>({id:str(c.id,'',100),day:Math.floor(number(c.day,day,1,day)),minute:number(c.minute,540,540,1440),channel:one(c.channel,['#studio','#operations','#team','#decisions',...COWORKER_IDS],'#team'),speaker:str(c.speaker,'Office',40),body:str(c.body,'',800)})),c=>c.id);
+  data.delegated=dedupeBy(items(d.delegated,12).map(rec).filter(c=>typeof c.taskId==='string'&&COWORKER_IDS.includes(String(c.npcId) as CoworkerId)&&c.day===day).map(c=>({taskId:str(c.taskId,'',70),day, title:str(c.title,'Delegated assignment',100),npcId:String(c.npcId),due:number(c.due,1020,540,1020),status:one(c.status,['working','complete'],'working'),quality:number(c.quality,.65,0,1)})),c=>c.taskId);
   return data;
 }
