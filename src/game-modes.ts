@@ -9,9 +9,15 @@ export function nextGameSpeed(speed:number):1|2|4{return speed===1?2:speed===2?4
 export function sharedTerms(mode:GameMode):{term:string;meaning:string}[]{
  return [{term:'People',meaning:GAME_MODES[mode].people},{term:'Projects',meaning:mode==='office'?'Multi-day client promises, introduced by Morgan. Daily tasks remain your personal work list.':'Signed client work for your studio. Assign staff, review quality and deliver before the agreed deadline.'},{term:'Journal',meaning:mode==='office'?'Remembered decisions and reactions, in your computer. Your evening diary is a personal reflection.':'Studio stories, decisions and later consequences. The financial ledger stays under Finances.'},{term:'Clock out',meaning:GAME_MODES[mode].rhythm}];
 }
-export function modeProgress(mode:GameMode,raw:string|null):string{
- if(!raw)return 'A new story, or recover a save in this mode.';
- try{const value=JSON.parse(raw);return `${GAME_MODES[mode].name} · Day ${Math.floor(value.day)} · ${String(value.name).slice(0,48)}`;}catch{return 'Check Saves & recovery in this mode.';}
+export interface ModeSlotSummary {label?:string;occupiedCount?:number;totalSlots?:number}
+export function modeProgress(mode:GameMode,raw:string|null,slots?:ModeSlotSummary):string{
+ const countSuffix=slots&&typeof slots.occupiedCount==='number'&&slots.occupiedCount>0?` · ${slots.occupiedCount}/${slots.totalSlots??5} slots`:'';
+ if(!raw)return slots&&slots.occupiedCount?`${GAME_MODES[mode].name} · ${slots.occupiedCount}/${slots.totalSlots??5} slots saved · open Saves & recovery.`:'A new story, or recover a save in this mode.';
+ try{
+  const value=JSON.parse(raw);
+  const labelPart=slots?.label?` · ${String(slots.label).slice(0,28)}`:'';
+  return `${GAME_MODES[mode].name}${labelPart} · Day ${Math.floor(value.day)} · ${String(value.name).slice(0,48)}${countSuffix}`;
+ }catch{return 'Check Saves & recovery in this mode.';}
 }
 
 /** No navigation until the caller has verified this mode's save. */

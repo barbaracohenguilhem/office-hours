@@ -1,3 +1,7 @@
+import {SHARED_UI} from './game-modes';
+import {mountModeChooser} from './game-mode-ui';
+import {officeVault,MAX_SLOTS,lastSaved,parseGame,type SlotId} from './save-vault';
+import {mountSaveUI} from './save-ui';
 import {PersonalLife} from './personal-life';
 import type { Person } from './personal-life';
 import type { PersonalAction } from './personal-life';
@@ -82,6 +86,7 @@ const app=$('#app'), modalLayer=$('#modal-layer'), canvas=$<HTMLCanvasElement>('
 const audio=new OfficeAudio();
 let world:OfficeWorld;
 let saved=Simulation.load();
+let targetNewSlot:SlotId|null=null;
 let sim=saved||new Simulation();
 let life=new OfficeLife(sim);
 let personal=new PersonalLife(sim);
@@ -101,6 +106,7 @@ let computerCleanup:(()=>void)|null=null;
 let politicsCleanup:(()=>void)|null=null;
 let pressureCleanup:(()=>void)|null=null;
 let eveningCleanup:(()=>void)|null=null;
+let saveCleanup:(()=>void)|null=null;
 let photoMode=false;
 let floorWorkbenchCleanup:(()=>void)|null=null;
 let seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));
@@ -130,7 +136,7 @@ function toast(title:string,message='',tone='good'){
   $('#toast-stack').append(el);setTimeout(()=>{el.classList.add('leaving');setTimeout(()=>el.remove(),300)},5300);
   while($('#toast-stack').children.length>3) $('#toast-stack').firstElementChild?.remove();
 }
-function persist(){if(!started)return;try{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();sim.save()}catch{} }
+function persist(force=false){if(!started)return;try{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();sim.save(force)}catch{} }
 function syncLife(notify=false){
   life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();const s=life.getSnapshot();
   const floorView=floor.getSnapshot();
@@ -174,39 +180,112 @@ function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);w
 function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
+  const activeSlot=officeVault.getSlot(),emptySlot=officeVault.findEmptySlot(),occupiedCount=officeVault.occupiedCount();
+  const destSlot=targetNewSlot??(officeVault.hasPrimary()?emptySlot:officeVault.activeSlotId)??officeVault.activeSlotId;
   const studioLegacy=readStudioLegacyFromStorage();
   const studioSubtitle=studioLegacy?`Day ${studioLegacy.day} · ${studioLegacy.delivered} delivered · ${money(studioLegacy.cash)} cash`:'Carry over your name, bonds, and keepsakes into your own studio.';
   const studioAction=studioLegacy?`Resume ${escape(studioLegacy.studioName)}`:'Build your own studio';
   const studioKicker=studioLegacy?`YOUR STUDIO · ${studioLegacy.teamSize} ${studioLegacy.teamSize===1?'PERSON':'PEOPLE'}`:'CHAPTER TWO / INDEPENDENT';
-  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
+  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound" aria-pressed="${audio.enabled}">${icon(audio.enabled?'sound':'mute')}</button></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <a class="founder-entry${studioLegacy?' is-linked':''}" href="/studio.html"><span>${studioKicker}</span><strong>${studioAction} ${icon('chevron')}</strong><small>${studioSubtitle}</small></a>
-  ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>`:`<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
-  <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><span>TWO WAYS TO MAKE A LIFE</span></div></section>
+  ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">${escape(activeSlot.label)} · DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)} · ${occupiedCount}/${MAX_SLOTS} slots</p><div class="title-slot-actions"><button class="text-btn" id="switch-slot">Switch slot</button><button class="text-btn" id="new-game">${emptySlot?`New story (Slot ${emptySlot})`:'Start a new life'}</button></div>`:`<div class="identity-row"><label for="player-name">YOUR NAME (SLOT ${destSlot})</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" role="group" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div><div class="title-slot-field"><label for="slot-label">SLOT LABEL (OPTIONAL)</label><input id="slot-label" maxlength="28" placeholder="Slot ${destSlot}" autocomplete="off" spellcheck="false"/></div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>${occupiedCount>0?`<div class="title-slot-actions"><button class="text-btn" id="back-to-slots">Switch slot (${occupiedCount}/${MAX_SLOTS} saved)</button></div>`:''}`}
+  <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><button class="text-btn" id="title-saves">Saves & recovery</button><button class="text-btn" id="title-modes">${escape(SHARED_UI.modes)}</button></div></section>
   <div class="scene-caption"><span class="scene-line"></span><span>MERIDIAN STUDIO<br><small>09:00 AM · MONDAY</small></span></div><p class="title-footer">A living 3D world <span>WORK · CONNECT · MAKE IT YOURS</span></p>`;
   $('.sound-button').onclick=toggleSound;
-  $('#how-to-play').onclick=showHelp;
-  if(saved){$('#continue-game').onclick=()=>startGame(true);$('#new-game').onclick=confirmNewGame;}
+  $('#how-to-play').onclick=showHelp;$('#title-saves').onclick=showSaves;$('#title-modes').onclick=showModes;
+  if(officeVault.hasPrimary()&&!officeVault.read()&&!saved){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='Your local save could not be read. Open Saves & recovery before starting over.';$('.title-links').before(warning);}
+  if(saved){$('#continue-game').onclick=()=>startGame(true);$('#switch-slot').onclick=showSaves;$('#new-game').onclick=confirmNewGame;}
   else {
     $('#start-game').onclick=()=>startGame(false);
     $('#player-name').onkeydown=e=>{if(e.key==='Enter') startGame(false)};
+    const slotInput=$<HTMLInputElement>('#slot-label');if(slotInput)slotInput.onkeydown=e=>{if(e.key==='Enter')startGame(false);};
+    const backBtn=$('#back-to-slots');if(backBtn)backBtn.onclick=()=>{targetNewSlot=null;saved=Simulation.load();if(saved){sim=saved;resetOfficeSystems();renderTitle();}else showSaves();};
     document.querySelectorAll<HTMLButtonElement>('.swatch').forEach(b=>b.onclick=()=>{
       document.querySelectorAll('.swatch').forEach(x=>{x.classList.remove('selected');x.setAttribute('aria-pressed','false')});b.classList.add('selected');b.setAttribute('aria-pressed','true');world.setPlayerColor(b.dataset.color!);audio.start();audio.click();
     });
   }
 }
 function confirmNewGame(){
-  const body=openModal('A fresh start','NEW STORY');
-  body.innerHTML=`<p>Your current local story will be replaced when you begin a new one. Your next Monday starts from scratch.</p><div class="button-row"><button class="secondary" id="keep-story">Keep my story</button><button class="primary" id="fresh-story">Start fresh</button></div>`;
-  $('#keep-story').onclick=closeModal;$('#fresh-story').onclick=()=>{saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();closeModal();renderTitle();};
+  const emptySlot=officeVault.findEmptySlot();
+  if(emptySlot!==null){
+    targetNewSlot=emptySlot;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+    return;
+  }
+  const slots=officeVault.listSlots();
+  const body=openModal('All 5 slots are full','CHOOSE A SLOT TO REPLACE');
+  body.innerHTML=`<p>Choose which slot to replace for your new story. Its previous save will be protected in recovery copies first.</p><div class="studio-slot-list">${slots.map(s=>`<button type="button" data-replace-slot="${s.id}"><strong>Slot ${s.id}: ${escape(s.label)}</strong><small>${s.summary?`${escape(s.summary.name)} · Day ${s.summary.day} · ${escape(s.summary.phase)}`:'Unreadable save'}</small></button>`).join('')}</div><div class="button-row"><button class="secondary" id="keep-story">Keep my stories</button></div>`;
+  $('#keep-story').onclick=closeModal;
+  body.querySelectorAll<HTMLButtonElement>('[data-replace-slot]').forEach(btn=>btn.onclick=()=>{
+    targetNewSlot=Number(btn.dataset.replaceSlot) as SlotId;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();closeModal();renderTitle();
+  });
 }
-function startGame(resume:boolean){
-  if(resume){const latest=Simulation.load();if(latest){sim=latest;resetOfficeSystems();seenJournal=new Set();}}
-  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';sim=new Simulation();sim.state.name=name;sim.state.characterColor=color;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
+function startGame(resume:boolean,confirmed=false){
+  if(!resume){
+    const destSlot:SlotId|null=targetNewSlot??(officeVault.hasPrimary()?officeVault.findEmptySlot():officeVault.activeSlotId);
+    if(destSlot===null){confirmNewGame();return;}
+    if(!confirmed&&officeVault.hasPrimary(destSlot)){
+      const name=$<HTMLInputElement>('#player-name')?.value||'Alex';
+      const label=$<HTMLInputElement>('#slot-label')?.value||'';
+      const slotMeta=officeVault.getSlot(destSlot);
+      const body=openModal(`Replace ${slotMeta.label}?`,'SAVE SAFETY');
+      body.innerHTML=`<p>${escape(slotMeta.label)} already contains a local save. You can check recovery copies first. Starting over replaces only ${escape(slotMeta.label)}.</p><button class="primary full" id="check-recovery">Check saves & recovery</button><button class="secondary full" id="replace-new">Replace ${escape(slotMeta.label)}</button>`;
+      $('#check-recovery').onclick=showSaves;
+      $('#replace-new').onclick=()=>{closeModal();targetNewSlot=destSlot;renderTitle();$<HTMLInputElement>('#player-name').value=name;const labelEl=$<HTMLInputElement>('#slot-label');if(labelEl)labelEl.value=label;startGame(false,true);};
+      return;
+    }
+    const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';
+    const slotLabel=$<HTMLInputElement>('#slot-label')?.value.trim()||'';
+    const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';
+    const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;
+    const previous=officeVault.read(destSlot),stored=officeVault.write(candidate.serialize(),{protect:!!previous,slotId:destSlot,label:slotLabel||undefined});
+    if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}
+    officeVault.selectSlot(destSlot);
+    targetNewSlot=null;
+    candidate.state.storageAvailable=stored.ok;sim=candidate;saved=candidate;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);
+  }
+  if(resume){const latest=Simulation.load();if(latest){sim=latest;saved=latest;resetOfficeSystems();seenJournal=new Set();}}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
   if(sim.state.phase==='summary')showSummary();else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
   else if(!resume)showWelcome();else toast(`Welcome back, ${sim.state.name}.`,'Your story picks up right where you left it.');
+}
+function showModes(){
+  paused=false;const body=openModal(SHARED_UI.modes,'OFFICE HOURS',true,true);
+  mountModeChooser(body,'office',{beforeSwitch:()=>{if(!started)return true;persist(true);return sim.state.storageAvailable;},onBack:closeModal,onSaves:()=>{paused=false;showSaves();}});
+}
+function showSaves(){
+  if(started)persist(true);
+  const body=openModal('Keep your story safe.','SAVES & RECOVERY',true,true);
+  saveCleanup=mountSaveUI(body,officeVault,()=>started?sim.serialize():saved?saved.serialize():null,value=>new Simulation(value).serialize(),raw=>{
+    closeModal();sim=new Simulation(parseGame(raw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
+    pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
+    toast('Story restored',`Loaded ${officeVault.getSlot().label}. Previous readable saves stay in recovery.`);
+  },{
+    onSwitchSlot:(slotId,raw)=>{
+      closeModal();
+      if(raw){
+        sim=new Simulation(parseGame(raw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
+        pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
+        toast('Switched save slot',`Loaded ${officeVault.getSlot(slotId).label}.`);
+      }else{
+        targetNewSlot=slotId;saved=null;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+        toast('Empty slot selected',`Start a new story in Slot ${slotId}.`);
+      }
+    },
+    onDeleteActive:(nextSlotId,nextRaw)=>{
+      closeModal();
+      if(nextRaw){
+        sim=new Simulation(parseGame(nextRaw,'office'));saved=sim;targetNewSlot=null;resetOfficeSystems();seenJournal=new Set();
+        if(started)startGame(true);else renderTitle();
+        toast('Slot deleted',`Switched to ${officeVault.getSlot(nextSlotId).label}.`);
+      }else{
+        saved=null;targetNewSlot=nextSlotId;sim=new Simulation();resetOfficeSystems();seenJournal=new Set();renderTitle();
+        toast('Slot deleted','No saved stories remain in Office life.');
+      }
+    },
+    onSlotsChanged:()=>{if(started)updateHUD();else renderTitle();}
+  });
 }
 function showWelcome(){
   const body=openModal('Every week starts somewhere.','MONDAY · YOUR FIRST DAY');
@@ -271,13 +350,14 @@ function updateHUD(){
   const unread=life.getSnapshot().messages.filter(m=>!m.read).length;$('#mail-count').textContent=String(unread);$('#mail-count').hidden=s.phase!=='office'||!unread;$('#computer-button span').textContent=s.phase==='home'?'Style':'Computer';
   for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);$(`#value-${key}`).textContent=String(val);$(`#bar-${key}`).style.width=`${val}%`;$(`#need-${key}`).classList.toggle('low',val<25);}
   $('#pause-button').innerHTML=icon(paused?'play':'pause');
-  $('#save-label').innerHTML=sim.state.storageAvailable?`${icon('check')} Saved on this device`:`${icon('info')} Saving unavailable in this browser`;
+  $('#save-label').innerHTML=sim.state.storageAvailable?`${icon('check')} ${escape(officeVault.getSlot().label)} · ${escape(lastSaved(officeVault.info()))}`:`${icon('info')} Saving unavailable in this browser`;
 }
 function openModal(title:string,kicker='',closable=true,wide=false){
   leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
+  if(saveCleanup){saveCleanup();saveCleanup=null;}
   if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
@@ -295,6 +375,7 @@ function closeModal(){
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(currentActivity==='repair'){currentActivity='idle';world.setPlayerActivity('idle');}
   if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
+  if(saveCleanup){saveCleanup();saveCleanup=null;}
   if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
@@ -779,14 +860,16 @@ function showHelp(){
 function toggleSound(){prefs.sound=!prefs.sound;audio.setEnabled(prefs.sound);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{};document.querySelectorAll('.sound-button').forEach(b=>b.innerHTML=icon(prefs.sound?'sound':'mute'));}
 function showPause(){
   paused=true;const body=openModal('A moment to yourself.','PAUSED');
-  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Office radio</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
+  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Office radio</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-saves"><span>${icon('archive')} Saves & recovery</span>${icon('chevron')}</button><button id="pause-modes"><span>${icon('map')} ${escape(SHARED_UI.modes)}</span>${icon('chevron')}</button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
   $('#resume-game').onclick=()=>{paused=false;closeModal()};
   $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF'};
   $('#toggle-shadows').onclick=()=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}};
   $('#pause-difficulty').onclick=()=>{paused=false;showProjects();};
-  $('#save-game').onclick=()=>{persist();toast('Your day is safe.','Progress saved on this device.')};
+  $('#save-game').onclick=()=>{persist(true);toast('Your day is safe.','Progress saved on this device.')};
+  $('#pause-saves').onclick=()=>{paused=false;showSaves()};
+  $('#pause-modes').onclick=()=>{paused=false;showModes()};
   $('#pause-help').onclick=()=>{paused=false;showHelp()};
-  $('#return-title').onclick=()=>{persist();saved=sim;paused=false;closeModal();renderTitle()};
+  $('#return-title').onclick=()=>{persist(true);saved=sim;paused=false;closeModal();renderTitle()};
   $('.modal-close').onclick=()=>{paused=false;closeModal()};$('.modal-backdrop').onclick=e=>{if(e.target===e.currentTarget){paused=false;closeModal()}};
 }
 function checkPhase(){
@@ -819,7 +902,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
-window.addEventListener('beforeunload',persist);
+window.addEventListener('beforeunload',()=>persist());
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{

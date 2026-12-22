@@ -36,6 +36,8 @@ test('mode summaries use each own saved identity without changing either simulat
  const sim=new Simulation(),engine=new StudioEngine();const before=sim.serialize(),studioBefore=engine.save();
  assert.match(modeProgress('office',before),/Office life · Day 1 · Alex/);assert.match(modeProgress('studio',studioBefore),/Independent · Day 1/);
  assert.match(modeProgress('office',null),/new story/);assert.match(modeProgress('studio','{bad'),/recovery/);
+ assert.match(modeProgress('office',before,{label:'Career Run',occupiedCount:2,totalSlots:5}),/Office life · Career Run · Day 1 · Alex · 2\/5 slots/);
+ assert.match(modeProgress('studio',null,{label:'Slot 1',occupiedCount:3,totalSlots:5}),/Independent · 3\/5 slots saved/);
  assert.deepEqual(sharedTerms('office').map(t=>t.term),sharedTerms('studio').map(t=>t.term));
  assert.equal(sim.serialize(),before);assert.equal(engine.save(),studioBefore);
 });
