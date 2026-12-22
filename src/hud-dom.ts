@@ -181,6 +181,9 @@ export interface HudElements {
   }>;
   pauseButton: DomElementLike | null;
   saveLabel: DomElementLike | null;
+  fatigueChip?: DomElementLike | null;
+  fatigueValue?: DomElementLike | null;
+  fatiguePenalty?: DomElementLike | null;
 }
 
 export interface HudUpdateInput {
@@ -197,7 +200,7 @@ export interface HudUpdateInput {
   unreadMessages: number;
   eveningArea: 'home' | 'neighborhood';
   appointment: EveningActiveAppointment | null;
-  workloadAlert: { active: boolean; overloaded: boolean; hasAlert: boolean };
+  workloadAlert: { active: boolean; overloaded: boolean; hasAlert: boolean; fatigue?: number; qualityPenalty?: number };
   issue: FloorActiveView | null;
   discovery: Feature | null | undefined;
   careerTitle: string;
@@ -335,6 +338,27 @@ export function applyHudUpdate(cache: HudDomCache, els: HudElements, input: HudU
     cache.setAttr(`need-valuetext:${key}`, needEls.track, 'aria-valuetext', `${val}%`);
     cache.setStyle(`need-bar:${key}`, needEls.bar, 'width', `${val}%`);
     cache.setClass(`need-low:${key}`, needEls.wrap, 'low', rawVal < 25);
+  }
+
+  if (els.fatigueChip) {
+    const showFatigue = workloadAlert.active;
+    cache.setHidden('fatigue-chip:hidden', els.fatigueChip, !showFatigue);
+    if (showFatigue) {
+      const f = Math.round(workloadAlert.fatigue ?? 0);
+      const qualityPenalty = workloadAlert.qualityPenalty ?? 0;
+      const pts = Math.round(qualityPenalty * 100);
+      cache.setClass('fatigue-chip:warning', els.fatigueChip, 'is-warning', qualityPenalty > 0);
+      cache.setText('fatigue-value', els.fatigueValue, `${f} / 100`);
+      cache.setText('fatigue-penalty', els.fatiguePenalty, pts > 0 ? `−${pts} pts quality` : 'No quality penalty');
+      cache.setAttr(
+        'fatigue-chip:aria',
+        els.fatigueChip,
+        'aria-label',
+        pts > 0
+          ? `Fatigue ${f} out of 100, minus ${pts} points quality penalty`
+          : `Fatigue ${f} out of 100, no quality penalty`,
+      );
+    }
   }
 
   cache.setHTML('pause-button:html', els.pauseButton, pauseIconHtml);

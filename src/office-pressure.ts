@@ -176,10 +176,11 @@ export class OfficePressure implements PressureBridge {
   const s=this.s,d=this.data;
   return featureKnown(s,'contracts')&&s.day>=d.startsDay?d.difficulty:'standard';
  }
- getHudAlert():{active:boolean;overloaded:boolean;hasAlert:boolean} {
+ getHudAlert():{active:boolean;overloaded:boolean;hasAlert:boolean;fatigue:number;qualityPenalty:number} {
   this.sync();
   const s=this.s,d=this.data,active=featureKnown(s,'contracts')&&s.day>=d.startsDay;
-  if(!active)return {active:false,overloaded:false,hasAlert:false};
+  const fatigue=Math.round(d.fatigue),qualityPenalty=pressureWorkPenalty(d);
+  if(!active)return {active:false,overloaded:false,hasAlert:false,fatigue,qualityPenalty};
   const delegated=s.officeLife?.delegated;
   let dailyTaskMinutes=0;
   for(let i=0;i<s.tasks.length;i++){
@@ -201,7 +202,7 @@ export class OfficePressure implements PressureBridge {
   }
   const overloaded=committed>today;
   const hasWarning=floorWorkPenalty(s.floor)>0||d.fatigue>=40||(overloaded&&s.phase==='office')||deadlineWarning||d.standing<35;
-  return {active:true,overloaded,hasAlert:overloaded||hasWarning};
+  return {active:true,overloaded,hasAlert:overloaded||hasWarning,fatigue,qualityPenalty};
  }
  getSnapshot():PressureSnapshot {
   this.sync();const s=this.s,d=this.data,known=featureKnown(s,'contracts');

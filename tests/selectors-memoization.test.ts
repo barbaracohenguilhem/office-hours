@@ -154,6 +154,8 @@ test('Narrow read-only selectors match full getSnapshot() fields', () => {
   assert.equal(hudAlert.active, pressureSnap.active);
   assert.equal(hudAlert.overloaded, pressureSnap.workload.overloaded);
   assert.equal(hudAlert.hasAlert, pressureSnap.workload.overloaded || pressureSnap.warnings.length > 0);
+  assert.equal(hudAlert.fatigue, pressureSnap.fatigue);
+  assert.equal(hudAlert.qualityPenalty, pressureSnap.qualityPenalty);
 
   // AfterHours narrow selectors vs getSnapshot()
   const eveningSnap = evenings.getSnapshot();
@@ -365,6 +367,9 @@ function makeMockHudElements(): { els: HudElements; all: MockElement[] } {
     },
     pauseButton: mk(),
     saveLabel: mk(),
+    fatigueChip: mk(),
+    fatigueValue: mk(),
+    fatiguePenalty: mk(),
   };
   return { els, all };
 }
