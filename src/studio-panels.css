@@ -293,3 +293,19 @@
   .studio-panels .stp-request-options > div { grid-template-columns: 1fr; }
   .studio-panels .stp-request-options .stp-button { grid-column: 1; grid-row: auto; justify-self: start; max-width: none; margin-top: 12px; }
 }
+
+/* 5-day cashflow forecast, pre-spend runway deltas, and bid solvency summary. */
+.studio-panels .stp-tag.is-caution { background: #fbf1d6; color: #6e480a; border-color: #d8b86a; }
+.studio-panels .stp-runway-delta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin: 12px 0; border-left: 3px solid var(--stp-line); background: #f2f4ec; font-size: 13px; line-height: 1.4; width: 100%; }
+.studio-panels .stp-runway-delta.is-good { border-color: var(--stp-good); background: #ecf4ee; }
+.studio-panels .stp-runway-delta.is-caution { border-color: #9e6a14; background: #fbf3de; color: #5b3d0a; }
+.studio-panels .stp-runway-delta.is-danger { border-color: var(--stp-red); background: #f7eae4; color: #752c1c; }
+.studio-panels .stp-runway-delta .stp-tag { font-size: 11px; padding: 3px 7px; min-height: 24px; }
+.studio-panels .stp-bid-cashflow { padding: 12px 14px; margin: 0 0 16px; border-left: 3px solid var(--stp-line); background: #f2f4ec; font-size: 14px; line-height: 1.45; }
+.studio-panels .stp-bid-cashflow.is-good { border-color: var(--stp-good); background: #ecf4ee; }
+.studio-panels .stp-bid-cashflow.is-caution { border-color: #9e6a14; background: #fbf3de; color: #5b3d0a; }
+.studio-panels .stp-bid-cashflow.is-danger { border-color: var(--stp-red); background: #f7eae4; color: #752c1c; }
+.studio-panels .stp-bid-cashflow p { margin: 8px 0 0; }
+.studio-panels .stp-forecast-table tr.is-shortfall { background: #faede7; }
+.studio-panels .stp-shortfall-pill { display: inline-block; margin-left: 6px; padding: 2px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: #f5e5df; color: var(--stp-red); border: 1px solid #d6b6a8; }
+.studio-panels .stp-forecast-milestones { display: block; color: var(--stp-muted); font-size: 12px; white-space: normal; max-width: 220px; margin-left: auto; margin-top: 2px; line-height: 1.3; }

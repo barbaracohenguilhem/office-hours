@@ -14,3 +14,13 @@
 /* The production board belongs to the room and is directly inspectable. */
 .studio-board-label{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;background:#182d39ee;color:#f9fbea;border:1px solid #d9ef77;border-bottom:3px solid #d9ef77;padding:8px 13px;text-align:left;max-width:220px;box-shadow:0 4px 12px #182d3920}.studio-board-label>span{display:block;font-size:10px;letter-spacing:.13em;color:#d9ef77}.studio-board-label>strong{display:block;font-size:13px;font-weight:500;line-height:1.4;margin-top:3px}.studio-board-label:hover{background:#29434b}
 @media(max-width:650px){.studio-board-label{max-width:155px;padding:6px 9px}.studio-board-label>strong{font-size:11px}.studio-alert{top:280px}}
+
+/* Two-tier runway alerts on HUD, evening review, and build dock. */
+.studio-cash.caution{background:#664918;box-shadow:5px 5px 0 #f2cf66}
+.studio-cash.caution>span{color:#fff0b3}
+.studio-cash.danger>span{color:#ffd9c8}
+.studio-review-alert{font-size:14px;line-height:1.6;padding:12px 14px;margin:16px 0;border-left:4px solid #182d39;background:#eff3e4;color:#182d39}
+.studio-review-alert.is-caution{border-color:#9e6a14;background:#fbf1d6;color:#5b3d0a}
+.studio-review-alert.is-danger{border-color:#9c3b29;background:#f7e5de;color:#6e2618}
+#studio-build-note.is-caution{color:#7a500c;font-weight:600}
+#studio-build-note.is-danger{color:#8f2e1d;font-weight:700}
