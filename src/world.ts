@@ -3628,7 +3628,7 @@ export class OfficeWorld {
       else left = -0.72 + idle * 0.02;
     }
     if (activity === 'coffee') {
-      const sip = Math.pow(Math.max(0, Math.sin(time * 0.9 + character.phase)), 5);
+      const sip = Math.max(0, Math.sin(time * 0.9 + character.phase)) ** 5;
       right = -0.95 - sip * 1.25;
     }
     if (activity === 'rest' && !moving) {

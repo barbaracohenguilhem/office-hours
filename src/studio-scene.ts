@@ -54,6 +54,8 @@ type WorkerVisual = {
   sessionArrivalBy: number;
   sessionRouteSpeed: number;
   phase: number;
+  seed: number;
+  routineBucket: number;
 };
 type FurnitureVisual = {
   root: THREE.Group;
@@ -95,6 +97,22 @@ export class StudioScene {
   private world = new THREE.Group();
   private canopy = new THREE.Group();
   private furniture = new Map<string, FurnitureVisual>();
+  private furnitureById = new Map<string, StudioFurniture>();
+  private furnitureByKind = new Map<StudioFurnitureKind, StudioFurniture>();
+  private screenFurniture: FurnitureVisual[] = [];
+  private leafFurniture: FurnitureVisual[] = [];
+  private plantCount = 0;
+  private averageMorale = 60;
+  private liveProjectsById = new Map<string, StudioProject>();
+  private liveProjectSignature = '';
+  private activeSessionByWorker = new Map<string, StudioSession>();
+  private storyByWorker = new Map<string, StudioStoryView>();
+  private workingDeskIds = new Set<string>();
+  private routingDirty = true;
+  private lastMomentCount = 0;
+  private lastMomentId = '';
+  private nextStoryEventAt = Infinity;
+  private lastSessionKey = '';
   private workers = new Map<string, WorkerVisual>();
   private floorTiles: THREE.Mesh[] = [];
   private construction = new THREE.Group();
@@ -952,8 +970,78 @@ export class StudioScene {
     return views;
   }
   private storyForWorker(workerId: string): StudioStoryView | null {
-    if (this.focusedStory?.workerIds.includes(workerId)) return this.focusedStory;
-    return this.activeStories().find((view) => view.workerIds.includes(workerId)) ?? null;
+    return this.storyByWorker.get(workerId) ?? null;
+  }
+  private rebuildStoryLookup(activeViews: StudioStoryView[] = this.activeStories()) {
+    this.storyByWorker.clear();
+    for (const view of activeViews)
+      for (const workerId of view.workerIds)
+        if (!this.storyByWorker.has(workerId)) this.storyByWorker.set(workerId, view);
+    if (this.focusedStory)
+      for (const workerId of this.focusedStory.workerIds)
+        this.storyByWorker.set(workerId, this.focusedStory);
+    const state = this.snapshot?.state,
+      stories = state?.stories,
+      moments = stories?.moments ?? [];
+    this.lastMomentCount = moments.length;
+    this.lastMomentId = moments[0]?.id ?? '';
+    let nextAt = Infinity;
+    const now = state ? (state.day - 1) * 480 + state.minute : 0;
+    for (const m of moments) {
+      if (m.starts > now && m.starts < nextAt) nextAt = m.starts;
+      if (m.ends > now && m.ends < nextAt) nextAt = m.ends;
+    }
+    if (stories?.arcs) {
+      for (const a of stories.arcs) {
+        if (a.status === 'waiting' && a.step === 1 && a.nextAt > now && a.nextAt < nextAt)
+          nextAt = a.nextAt;
+      }
+    }
+    this.nextStoryEventAt = nextAt;
+  }
+  private computeLiveProjectSignature(): string {
+    let sig = '';
+    for (const p of this.liveProjectsById.values()) {
+      const stage = p.production?.stages.find(
+        (st) => st.status === 'working' || st.status === 'approval',
+      );
+      sig += `${p.id}:${p.status}:${p.production?.change?.status ?? ''}:${stage?.id ?? ''}:${stage?.status ?? ''}|`;
+    }
+    return sig;
+  }
+  private rebuildActiveSessions(): boolean {
+    const state = this.snapshot?.state,
+      sessions = state?.life?.sessions;
+    if (!state || !sessions?.length) {
+      const changed = this.activeSessionByWorker.size > 0 || this.lastSessionKey !== '';
+      if (changed) {
+        this.activeSessionByWorker.clear();
+        this.lastSessionKey = '';
+      }
+      return changed;
+    }
+    const now = (state.day - 1) * 480 + state.minute;
+    let key = '';
+    for (const s of sessions) if (s.starts <= now && s.ends > now) key += `${s.id}|`;
+    if (key === this.lastSessionKey) return false;
+    this.lastSessionKey = key;
+    this.activeSessionByWorker.clear();
+    for (const s of sessions)
+      if (s.starts <= now && s.ends > now)
+        for (const id of s.workerIds)
+          if (!this.activeSessionByWorker.has(id)) this.activeSessionByWorker.set(id, s);
+    return true;
+  }
+  private rebuildWorkingDesks() {
+    this.workingDeskIds.clear();
+    const state = this.snapshot?.state;
+    if (!state) return;
+    for (const worker of state.workers) {
+      if (!worker.deskId || worker.onBreak || !worker.projectId) continue;
+      if (this.activeSessionByWorker.has(worker.id) || this.storyByWorker.has(worker.id)) continue;
+      const project = this.liveProjectsById.get(worker.projectId);
+      if (project && this.workAvailable(project)) this.workingDeskIds.add(worker.deskId);
+    }
   }
   private syncStories() {
     const state = this.snapshot?.state;
@@ -966,7 +1054,9 @@ export class StudioScene {
       const fresh = this.storyViews.find((view) => view.id === this.focusedStory!.id);
       if (fresh) this.focusedStory = fresh;
     }
-    const active = this.focusedStory ?? this.activeStories().find((view) => view.visitor) ?? null;
+    const activeViews = this.activeStories();
+    this.rebuildStoryLookup(activeViews);
+    const active = this.focusedStory ?? activeViews.find((view) => view.visitor) ?? null;
     const key = active?.visitor
       ? `${active.id}:${active.visitor.name}:${active.visitor.color}`
       : '';
@@ -1167,6 +1257,12 @@ export class StudioScene {
         }
     }
     this.syncStories();
+    this.rebuildActiveSessions();
+    this.rebuildWorkingDesks();
+    if (!view) {
+      for (const actor of this.workers.values()) this.routeWorker(actor);
+      this.routingDirty = false;
+    } else this.routingDirty = true;
     if (view && this.visitor) {
       const point = this.visitor.path.at(-1);
       if (point) this.visitor.root.position.copy(point);
@@ -1478,8 +1574,20 @@ export class StudioScene {
       this.updateCamera();
     }
     let layoutChanged = false;
+    this.furnitureById.clear();
+    this.furnitureByKind.clear();
+    this.screenFurniture.length = 0;
+    this.leafFurniture.length = 0;
+    this.plantCount = 0;
+    const furnitureIds = new Set<string>();
+    for (const item of snapshot.state.furniture) {
+      furnitureIds.add(item.id);
+      this.furnitureById.set(item.id, item);
+      if (!this.furnitureByKind.has(item.kind)) this.furnitureByKind.set(item.kind, item);
+      if (item.kind === 'plant') this.plantCount++;
+    }
     for (const [id, visual] of this.furniture)
-      if (!snapshot.state.furniture.some((f) => f.id === id)) {
+      if (!furnitureIds.has(id)) {
         this.world.remove(visual.root);
         this.furniture.delete(id);
         layoutChanged = true;
@@ -1499,6 +1607,8 @@ export class StudioScene {
       )
         layoutChanged = true;
       this.positionFurniture(visual, item);
+      if (visual.screens.length) this.screenFurniture.push(visual);
+      if (visual.leaves.length) this.leafFurniture.push(visual);
     }
     this.blocked.clear();
     for (const item of snapshot.state.furniture) {
@@ -1508,8 +1618,17 @@ export class StudioScene {
       for (let r = item.row; r < item.row + h; r++)
         for (let c = item.col; c < item.col + w; c++) this.blocked.add(`${c},${r}`);
     }
+    const workerIds = new Set<string>();
+    let moraleSum = 0;
+    for (const data of snapshot.state.workers) {
+      workerIds.add(data.id);
+      moraleSum += data.morale;
+    }
+    this.averageMorale = snapshot.state.workers.length
+      ? moraleSum / snapshot.state.workers.length
+      : 60;
     for (const [id, actor] of this.workers)
-      if (!snapshot.state.workers.some((w) => w.id === id)) {
+      if (!workerIds.has(id)) {
         this.world.remove(actor.root);
         this.workers.delete(id);
       }
@@ -1529,11 +1648,19 @@ export class StudioScene {
         actor.wait = 0;
       }
     }
+    this.liveProjectsById.clear();
+    for (const p of snapshot.state.projects)
+      if (p.status === 'active' || p.status === 'review') this.liveProjectsById.set(p.id, p);
+    this.liveProjectSignature = this.computeLiveProjectSignature();
     if (layoutChanged) {
       this.sessionSlots.clear();
       this.storyStages.clear();
     }
     this.syncStories();
+    this.rebuildActiveSessions();
+    this.rebuildWorkingDesks();
+    for (const actor of this.workers.values()) this.routeWorker(actor);
+    this.routingDirty = false;
     this.updateAtmosphere(this.time);
     this.updateSelection();
   }
@@ -1640,6 +1767,8 @@ export class StudioScene {
       sessionArrivalBy: 0,
       sessionRouteSpeed: 1,
       phase: (seed % 100) / 13,
+      seed,
+      routineBucket: -1,
     };
   }
   private free(cell: Cell) {
@@ -1755,15 +1884,7 @@ export class StudioScene {
     return { cell, point, face, sit: canSit };
   }
   private activeSession(workerId: string): StudioSession | null {
-    const state = this.snapshot?.state;
-    if (!state) return null;
-    const now = (state.day - 1) * 480 + state.minute;
-    return (
-      state.life?.sessions.find(
-        (session) =>
-          session.workerIds.includes(workerId) && session.starts <= now && session.ends > now,
-      ) ?? null
-    );
+    return this.activeSessionByWorker.get(workerId) ?? null;
   }
   private mediationSlots(session: StudioSession, item: StudioFurniture): Cell[] {
     const cached = this.sessionSlots.get(session.id);
@@ -1861,19 +1982,18 @@ export class StudioScene {
   }
   private routeWorker(actor: WorkerVisual, simulationSpeed = 1) {
     if (!this.snapshot) return;
-    const story = this.storyForWorker(actor.data.id);
-    if (story && this.routeStory(actor, story)) return;
-    actor.story = null;
     const state = this.snapshot.state,
       data = actor.data,
-      seed = hash(data.id);
+      seed = actor.seed;
     const routine = Math.floor((state.minute + (seed % 31)) / 27) % 5;
+    actor.routineBucket = routine;
+    const story = this.storyForWorker(data.id);
+    if (story && this.routeStory(actor, story)) return;
+    actor.story = null;
     let activity = 'Thinking',
       target: StudioFurniture | undefined,
       atBoard = false;
-    const project = state.projects.find(
-      (p) => p.id === data.projectId && (p.status === 'active' || p.status === 'review'),
-    );
+    const project = data.projectId ? this.liveProjectsById.get(data.projectId) : undefined;
     const stage = project?.production?.stages.find(
       (stage) => stage.status === 'working' || stage.status === 'approval',
     );
@@ -1883,28 +2003,27 @@ export class StudioScene {
     actor.working = false;
     actor.holding = false;
     if (session?.kind === 'training') {
-      target = state.furniture.find((f) => f.id === data.deskId);
+      target = data.deskId ? this.furnitureById.get(data.deskId) : undefined;
       activity = `Practicing ${session.skill ?? 'skills'}`;
     } else if (session?.kind === 'mediation') {
-      target = state.furniture.find((f) => f.kind === 'meeting');
+      target = this.furnitureByKind.get('meeting');
       activity = 'Team conversation';
     } else if (session?.kind === 'project-review') {
-      target = state.furniture.find((f) => f.kind === 'meeting');
+      target = this.furnitureByKind.get('meeting');
       atBoard = !target;
-      const reviewing = state.projects
-        .find((project) => project.id === session.projectId)
-        ?.production?.stages.find((stage) => stage.id === session.stageId);
+      const reviewing = (
+        session.projectId
+          ? (this.liveProjectsById.get(session.projectId) ??
+            state.projects.find((project) => project.id === session.projectId))
+          : undefined
+      )?.production?.stages.find((stage) => stage.id === session.stageId);
       activity = `Reviewing ${reviewing?.title.toLowerCase() ?? 'commission'}`;
       actor.holding = true;
     } else if (session?.kind === 'client-care') {
-      target =
-        state.furniture.find((f) => f.kind === 'coffee') ??
-        state.furniture.find((f) => f.kind === 'lounge');
+      target = this.furnitureByKind.get('coffee') ?? this.furnitureByKind.get('lounge');
       activity = `Calling ${session.client ?? 'a client'}`;
     } else if (data.onBreak) {
-      target =
-        state.furniture.find((f) => f.kind === 'lounge') ??
-        state.furniture.find((f) => f.kind === 'coffee');
+      target = this.furnitureByKind.get('lounge') ?? this.furnitureByKind.get('coffee');
       activity = 'Taking a break';
     } else if (project && !this.workAvailable(project)) {
       atBoard = true;
@@ -1916,21 +2035,21 @@ export class StudioScene {
             ? `${stage.title} ready for review`
             : 'Ready to deliver';
     } else if (project && data.deskId) {
-      target = state.furniture.find((f) => f.id === data.deskId);
+      target = this.furnitureById.get(data.deskId);
       actor.working = true;
       activity = stage
         ? `${stage.skill[0].toUpperCase() + stage.skill.slice(1)} · ${stage.title}`
         : 'Working';
     } else if (routine === 0) {
-      target = state.furniture.find((f) => f.kind === 'coffee');
+      target = this.furnitureByKind.get('coffee');
       activity = 'Coffee break';
     } else if (routine === 1) {
-      target = state.furniture.find((f) => f.kind === 'meeting');
+      target = this.furnitureByKind.get('meeting');
       activity = 'Sketching ideas';
     } else {
       target =
-        state.furniture.find((f) => f.id === data.deskId) ??
-        state.furniture.find((f) => f.kind === 'lounge');
+        (data.deskId ? this.furnitureById.get(data.deskId) : undefined) ??
+        this.furnitureByKind.get('lounge');
       activity = 'Planning';
     }
     const destination = `${target?.id ?? (atBoard ? 'production-board' : 'idle')}:${session?.id ?? activity}`;
@@ -1939,7 +2058,7 @@ export class StudioScene {
     const exit: THREE.Vector3[] = [];
     if (!this.free(start)) {
       // A worker seated inside their own desk footprint first retraces to its open front aisle.
-      const previous = state.furniture.find((f) => f.id === actor.destination.split(':')[0]);
+      const previous = this.furnitureById.get(actor.destination.split(':')[0]);
       const access = previous ? this.furnitureAccess(previous, this.nearestFree(start)) : null;
       const free = access?.cell ?? this.nearestFree(start);
       exit.push(new THREE.Vector3(xOf(free.col), 0.055, zOf(free.row)));
@@ -2038,13 +2157,44 @@ export class StudioScene {
         this.updateCamera();
       }
     }
-    const actors = [...this.workers.values()];
-    if (this.visitor) actors.push(this.visitor);
-    for (const actor of actors) {
+    const state = this.snapshot?.state;
+    let dynamicChanged = this.routingDirty;
+    if (state) {
+      const now = (state.day - 1) * 480 + state.minute;
+      const moments = state.stories?.moments;
+      const momentCount = moments?.length ?? 0;
+      const momentId = moments?.[0]?.id ?? '';
+      if (
+        momentCount !== this.lastMomentCount ||
+        momentId !== this.lastMomentId ||
+        now >= this.nextStoryEventAt
+      ) {
+        this.syncStories();
+        dynamicChanged = true;
+      }
+      if (this.rebuildActiveSessions()) dynamicChanged = true;
+      if (this.liveProjectsById.size) {
+        const projSig = this.computeLiveProjectSignature();
+        if (projSig !== this.liveProjectSignature) {
+          this.liveProjectSignature = projSig;
+          dynamicChanged = true;
+        }
+      }
+      if (dynamicChanged) {
+        this.rebuildWorkingDesks();
+        this.routingDirty = false;
+      }
+    }
+    const animateActor = (actor: WorkerVisual) => {
       actor.wait -= dt;
-      if (actor === this.visitor && actor.story)
-        this.routeStory(actor, actor.story, actor.story.workerIds.length);
-      else this.routeWorker(actor, simulationSpeed);
+      if (actor === this.visitor) {
+        if (dynamicChanged && actor.story)
+          this.routeStory(actor, actor.story, actor.story.workerIds.length);
+      } else if (state) {
+        const routine = Math.floor((state.minute + (actor.seed % 31)) / 27) % 5;
+        if (dynamicChanged || routine !== actor.routineBucket)
+          this.routeWorker(actor, simulationSpeed);
+      }
       const walking = actor.path.length > 0;
       if (walking) {
         let step = (actor.data.onBreak ? 0.92 : 1.16) * dt;
@@ -2165,45 +2315,32 @@ export class StudioScene {
       actor.portfolio.visible = actor.holding;
       actor.phone.visible = calling;
       actor.cup.visible = !walking && actor.activity.includes('Coffee');
-    }
-    const plants = this.snapshot?.state.furniture.filter((f) => f.kind === 'plant').length ?? 0;
-    const morale =
-      (this.snapshot?.state.workers.reduce((sum, w) => sum + w.morale, 0) ?? 60) /
-      (this.snapshot?.state.workers.length || 1);
-    for (const visual of this.furniture.values()) {
-      const working = this.snapshot?.state.workers.some((worker) => {
-        const project = this.snapshot?.state.projects.find(
-          (project) => project.id === worker.projectId,
-        );
-        return (
-          worker.deskId === visual.data.id &&
-          !worker.onBreak &&
-          !this.activeSession(worker.id) &&
-          !this.storyForWorker(worker.id) &&
-          !!project &&
-          this.workAvailable(project)
-        );
-      });
+    };
+    for (const actor of this.workers.values()) animateActor(actor);
+    if (this.visitor) animateActor(this.visitor);
+    const deskActiveColor = this.atmosphere.period === 'evening' ? '#edcf9d' : '#a0d4c5';
+    for (const visual of this.screenFurniture) {
+      const isServer = visual.data.kind === 'server';
+      const working = !isServer && this.workingDeskIds.has(visual.data.id);
       for (let i = 0; i < visual.screens.length; i++) {
         const screen = visual.screens[i];
         screen.material = this.material(
-          visual.data.kind === 'server'
+          isServer
             ? this.reducedMotion || Math.sin(time * 3 + i * 2) > 0.25
               ? '#c9ed8b'
               : '#729996'
             : working
-              ? this.atmosphere.period === 'evening'
-                ? '#edcf9d'
-                : '#a0d4c5'
+              ? deskActiveColor
               : '#688e92',
           true,
         );
       }
+    }
+    const leafBase = -(this.averageMorale < 30 ? 0.21 : 0) + (this.plantCount > 3 ? 0.04 : 0);
+    for (const visual of this.leafFurniture) {
       for (let i = 0; i < visual.leaves.length; i++)
         visual.leaves[i].rotation.z =
-          (this.reducedMotion ? 0 : Math.sin(time * 1.1 + i) * 0.038) -
-          (morale < 30 ? 0.21 : 0) +
-          (plants > 3 ? 0.04 : 0);
+          (this.reducedMotion ? 0 : Math.sin(time * 1.1 + i) * 0.038) + leafBase;
     }
     if (this.selection.visible)
       this.selection.position.y = 0.05 + (this.reducedMotion ? 0 : Math.sin(time * 3) * 0.015);
@@ -2302,7 +2439,10 @@ export class StudioScene {
         actor.root.position.y + 1.8,
         actor.root.position.z,
       );
-      const project = this.snapshot?.state.projects.find((p) => p.id === actor.data.projectId);
+      const project = actor.data.projectId
+        ? (this.liveProjectsById.get(actor.data.projectId) ??
+          this.snapshot?.state.projects.find((p) => p.id === actor.data.projectId))
+        : undefined;
       const session = actor.session,
         now = this.snapshot ? (this.snapshot.state.day - 1) * 480 + this.snapshot.state.minute : 0;
       const stage = project?.production?.stages.find(
@@ -2456,17 +2596,19 @@ export class StudioScene {
       geometries.add(g);
     for (const mat of this.materials.values()) materials.add(mat);
     materials.add(this.ghostMaterial);
-    geometries.forEach((g) => {
-      g.dispose();
-    });
-    materials.forEach((m) => {
-      m.dispose();
-    });
-    this.textures.forEach((t) => {
-      t.dispose();
-    });
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of this.textures) t.dispose();
     this.renderer.dispose();
     this.furniture.clear();
+    this.furnitureById.clear();
+    this.furnitureByKind.clear();
+    this.screenFurniture.length = 0;
+    this.leafFurniture.length = 0;
+    this.liveProjectsById.clear();
+    this.activeSessionByWorker.clear();
+    this.storyByWorker.clear();
+    this.workingDeskIds.clear();
     this.workers.clear();
     this.scene.clear();
   }

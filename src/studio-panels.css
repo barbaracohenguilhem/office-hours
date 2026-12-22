@@ -26,7 +26,7 @@
 .studio-panels p {
   margin: 0 0 14px;
 }
-.studio-panels h3 {
+.studio-panels h2 {
   font:
     700 clamp(20px, 2.4vw, 25px) / 1.18 "Avenir Next",
     "Trebuchet MS",
@@ -35,7 +35,7 @@
   color: var(--stp-ink);
   margin: 6px 0 10px;
 }
-.studio-panels h4 {
+.studio-panels h3 {
   margin: 4px 0 10px;
   font-size: 19px;
   line-height: 1.25;
@@ -101,7 +101,7 @@
 .studio-panels .stp-row > div {
   min-width: 0;
 }
-.studio-panels .stp-row > h3 {
+.studio-panels .stp-row > h2 {
   margin-bottom: 12px;
 }
 .studio-panels .stp-stack {
@@ -119,7 +119,7 @@
   padding-top: 20px;
   border-top: 1px solid var(--stp-ink);
 }
-.studio-panels .stp-section > h3 {
+.studio-panels .stp-section > h2 {
   margin-top: 0;
   margin-bottom: 16px;
 }
@@ -806,7 +806,7 @@
   letter-spacing: -0.04em;
   color: var(--stp-muted);
 }
-.studio-panels .stp-guide h3 {
+.studio-panels .stp-guide h2 {
   margin-top: 0;
   font-size: 21px;
 }
@@ -1113,7 +1113,7 @@
   padding: 4px 6px;
   min-height: 25px;
 }
-.studio-panels .stp-stage h4 {
+.studio-panels .stp-stage h3 {
   font-size: 18px;
   line-height: 1.25;
   margin: 0 0 7px;
@@ -1193,7 +1193,7 @@
   border-top: 2px solid var(--stp-ink);
   padding-top: 14px;
 }
-.studio-panels .stp-scope-choices h4 {
+.studio-panels .stp-scope-choices h3 {
   font-size: 16px;
 }
 .studio-panels .stp-scope-choices p {
@@ -1210,7 +1210,7 @@
   padding: 16px;
   margin: 20px 0;
 }
-.studio-panels .stp-flagship-preview h4 {
+.studio-panels .stp-flagship-preview h3 {
   font-size: 17px;
 }
 .studio-panels .stp-flagship-preview ol {
@@ -1256,7 +1256,7 @@
   padding-top: 20px;
   margin-top: 22px;
 }
-.studio-panels .stp-staff-request > .stp-row h4 {
+.studio-panels .stp-staff-request > .stp-row h3 {
   margin: 6px 0 10px;
 }
 .studio-panels .stp-request-deadline {

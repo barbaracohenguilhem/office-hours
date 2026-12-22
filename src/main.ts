@@ -3,6 +3,7 @@ import { modeGuide, mountModeChooser } from './game-mode-ui';
 import { nextGameSpeed, SHARED_UI } from './game-modes';
 import { mountSaveUI } from './save-ui';
 import { lastSaved, officeVault, parseGame } from './save-vault';
+import { aggregateSchedule } from './schedule-aggregator';
 import './mobile-day.css';
 import { latestReaction, reactionWhy } from './world-reactions';
 import './world-reactions.css';
@@ -32,7 +33,6 @@ import './first-day.css';
 import './life-ui.css';
 import { OfficeAudio } from './audio';
 import { FloorEngine } from './floor-engine';
-import { renderFloorBoard } from './floor-ui';
 import { mountFloorWorkbench } from './floor-workbench';
 import type { MinigameKind } from './minigames';
 import { launchMinigame } from './minigames';
@@ -43,17 +43,20 @@ import { CAREERS, COWORKERS, Simulation, UPGRADES } from './simulation';
 import type { Station } from './world';
 import { OfficeWorld, STATIONS } from './world';
 import './floor-ui.css';
+import { renderProgressBar, syncToggleState, updateProgressBar } from './a11y-ui';
 import { AfterHours, type EveningAction, VENUE_NAMES } from './after-hours';
 import type { EveningVenue } from './after-hours-state';
 import { mountAfterHours } from './after-hours-ui';
-import { mountComputer } from './computer';
+import { type ComputerApp, mountComputer } from './computer';
+import { dispatchShortcut, isEditableTarget, renderKeyboardGuide } from './keyboard-shortcuts';
 import { renderCoworkers, renderCustomization, renderDepartments } from './life-ui';
+import { createModalFocusManager } from './modal-focus';
 import type { Department, OfficeAction } from './office-contract';
 import { OfficePolitics } from './office-politics';
 import type { PoliticsEncounter } from './politics-contract';
 import { mountPolitics, renderOverheard } from './politics-ui';
 import type { PressureDifficulty, WorkApproach } from './pressure-contract';
-import { mountPressure } from './pressure-ui';
+import { mountWorkdayDesk, type WorkdayTab } from './workday-desk';
 
 const $ = <T extends HTMLElement = HTMLElement>(q: string, root: ParentNode = document) =>
   root.querySelector<T>(q)!;
@@ -170,7 +173,7 @@ let saveCleanup: (() => void) | null = null;
 let minigameCleanup: (() => void) | null = null;
 let computerCleanup: (() => void) | null = null;
 let politicsCleanup: (() => void) | null = null;
-let pressureCleanup: (() => void) | null = null;
+let workdayCleanup: (() => void) | null = null;
 let eveningCleanup: (() => void) | null = null;
 let photoMode = false;
 let floorWorkbenchCleanup: (() => void) | null = null;
@@ -181,15 +184,15 @@ let floorActionBusy = false;
 let currentActivity: 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' = 'idle';
 let lifeClock = 0;
 let seenJournal = new Set(life.getSnapshot().journal.map((j) => j.id));
-let seenPersonal = new Set(personal.data.memories.map((m) => m.id));
+const seenPersonal = new Set(personal.data.memories.map((m) => m.id));
 let seenPressureJournal = new Set(pressure.getSnapshot().journal.map((j) => j.id));
 let seenEveningMemories = new Set(evenings.getSnapshot().memories.map((m) => m.id));
-let previousFocus: HTMLElement | null = null;
+const modalFocus = createModalFocusManager(modalLayer);
 let pendingStation: Station | null = null,
   pendingAction: string | null = null;
 let nearest: Station | null = null,
   lastPhase = sim.state.phase;
-let keys = new Set<string>();
+const keys = new Set<string>();
 let joystick = { x: 0, y: 0 };
 let prefs = { sound: true, shadows: true };
 try {
@@ -319,10 +322,9 @@ function syncLife(notify = false) {
         seenJournal.add(item.id);
       }
     }
-  } else
-    s.journal.forEach((j) => {
-      seenJournal.add(j.id);
-    });
+  } else {
+    for (const j of s.journal) seenJournal.add(j.id);
+  }
   if (notify && started && !openingActive()) {
     for (const item of pressure.getSnapshot().journal) {
       if (!seenPressureJournal.has(item.id)) {
@@ -376,10 +378,10 @@ function renderTitle() {
   document.body.dataset.screen = 'title';
   world.setHome(false);
   world.resetCamera();
-  app.innerHTML = `<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled ? 'sound' : 'mute')}</button></div>
+  app.innerHTML = `<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound" aria-pressed="${audio.enabled}">${icon(audio.enabled ? 'sound' : 'mute')}</button></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <button class="founder-entry mode-entry" id="title-modes"><span>OFFICE LIFE / INDEPENDENT</span><strong>Two ways to play ${icon('chevron')}</strong><small>A five-day personal story or a twenty-day studio challenge. Separate saves; one world.</small></button>
-  ${saved ? `<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escapeHtml(saved.state.name)} · ${escapeHtml(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>` : `<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555', '#416b84', '#65906a', '#a275a0'].map((c, i) => `<button class="swatch ${i === 0 ? 'selected' : ''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta', 'Blue', 'Green', 'Plum'][i]} outfit" aria-pressed="${i === 0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
+  ${saved ? `<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escapeHtml(saved.state.name)} · ${escapeHtml(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>` : `<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false"/><div class="swatches" role="group" aria-label="Choose an outfit">${['#d87555', '#416b84', '#65906a', '#a275a0'].map((c, i) => `<button class="swatch ${i === 0 ? 'selected' : ''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta', 'Blue', 'Green', 'Plum'][i]} outfit" aria-pressed="${i === 0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
   <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><button class="text-btn" id="title-saves">Saves & recovery</button></div></section>
   <div class="scene-caption"><span class="scene-line"></span><span>MERIDIAN STUDIO<br><small>09:00 AM · MONDAY</small></span></div><p class="title-footer">A living 3D world <span>WORK · CONNECT · MAKE IT YOURS</span></p>`;
   $('.sound-button').onclick = toggleSound;
@@ -590,20 +592,52 @@ function showCameraTools() {
   }
 }
 function showDiary() {
-  const page = sim.state.diary?.find((p) => p.day === sim.state.day) ?? sim.state.diary?.at(-1);
-  const body = openModal(
-    page ? 'What I’m taking home.' : 'A page for tonight.',
-    page ? `MY DIARY · DAY ${page.day}` : 'MY DIARY',
-  );
-  if (!page) {
+  const pages = [...(sim.state.diary ?? [])].sort((a, b) => a.day - b.day);
+  if (!pages.length) {
+    const body = openModal('A page for tonight.', 'MY DIARY');
     body.innerHTML =
       '<p>The page will be here when you clock out. There is still a little of today to live.</p>';
     return;
   }
-  renderDiary(body, page);
+  const todayIdx = pages.findIndex((p) => p.day === sim.state.day);
+  let index = todayIdx >= 0 ? todayIdx : pages.length - 1;
+  const body = openModal('What I’m taking home.', `MY DIARY · DAY ${pages[index].day}`);
+  const kicker = body.closest('.modal')?.querySelector<HTMLElement>('.modal-header .eyebrow');
+  const draw = (focusStep?: number) => {
+    const page = pages[index];
+    if (kicker) kicker.textContent = `MY DIARY · DAY ${page.day}`;
+    renderDiary(body, page, {
+      index,
+      total: pages.length,
+      onStep: (delta) => {
+        const next = Math.max(0, Math.min(pages.length - 1, index + delta));
+        if (next === index) return;
+        index = next;
+        draw(delta);
+      },
+    });
+    if (focusStep !== undefined) {
+      const preferred = body.querySelector<HTMLButtonElement>(`[data-diary-step="${focusStep}"]`);
+      const fallback = body.querySelector<HTMLButtonElement>(`[data-diary-step="${-focusStep}"]`);
+      (preferred && !preferred.disabled ? preferred : fallback)?.focus({ preventScroll: true });
+    }
+  };
+  draw();
 }
-function renderDiary(body: HTMLElement, page: ReturnType<typeof writeDiary>) {
-  body.innerHTML = `<article class="evening-diary"><section><span>ONE THING I DID</span><p>${escapeHtml(page.accomplishment)}</p></section><section><span>WHO STAYED WITH ME</span><p>${escapeHtml(page.connection)}</p></section><section><span>A THREAD FOR TOMORROW</span><p>${escapeHtml(page.tomorrow)}</p></section></article>`;
+function renderDiary(
+  body: HTMLElement,
+  page: ReturnType<typeof writeDiary>,
+  nav?: { index: number; total: number; onStep: (delta: number) => void },
+) {
+  const controls = nav
+    ? `<nav class="diary-nav" aria-label="Diary pages"><button type="button" class="secondary diary-nav-btn" data-diary-step="-1"${nav.index <= 0 ? ' disabled' : ''} aria-label="Previous diary day">← Previous</button><span class="diary-counter" aria-live="polite">Day ${page.day} · Page ${nav.index + 1} of ${nav.total}</span><button type="button" class="secondary diary-nav-btn" data-diary-step="1"${nav.index >= nav.total - 1 ? ' disabled' : ''} aria-label="Next diary day">Next →</button></nav>`
+    : '';
+  body.innerHTML = `${controls}<article class="evening-diary"><section><span>ONE THING I DID</span><p>${escapeHtml(page.accomplishment)}</p></section><section><span>WHO STAYED WITH ME</span><p>${escapeHtml(page.connection)}</p></section><section><span>A THREAD FOR TOMORROW</span><p>${escapeHtml(page.tomorrow)}</p></section></article>`;
+  if (nav) {
+    body.querySelectorAll<HTMLButtonElement>('[data-diary-step]').forEach((btn) => {
+      btn.onclick = () => nav.onStep(Number(btn.dataset.diaryStep));
+    });
+  }
 }
 function mobileAction() {
   const discovery = nextDiscovery(sim.state),
@@ -734,14 +768,14 @@ function showWelcome() {
   };
 }
 function renderHUD() {
-  app.innerHTML = `<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="Change game speed">1×</button></div></header>
+  app.innerHTML = `<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="1× · Change game speed">1×</button></div></header>
   <div class="hud-person"><button class="career-chip" id="career-button"><span class="profile-initial" id="profile-initial"></span><span><strong id="player-label"></strong><small id="career-label"></small></span></button><span class="money-chip">${icon('money')}<strong id="money-label"></strong></span><button class="icon-btn" id="pause-button" aria-label="Pause game">${icon('pause')}</button></div>
   <button class="objective" id="objective-button"><span class="objective-icon">${icon('tasks')}</span><span><small id="objective-meta">TODAY’S LITTLE AMBITIONS</small><strong id="objective-text"></strong></span>${icon('chevron')}</button>
   <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Office</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Your life</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
   <div id="station-hover" class="station-hover" hidden></div>
-  <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="Switch to follow camera">3D</button></div>
-  <div class="needs-tray" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[
+  <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="3D · Switch to follow camera">3D</button></div>
+  <div class="needs-tray" role="region" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[
     ['energy', 'energy', 'Energy'],
     ['hunger', 'food', 'Fullness'],
     ['stress', 'sun', 'Calm'],
@@ -749,12 +783,14 @@ function renderHUD() {
   ]
     .map(
       ([key, ico, label]) =>
-        `<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div><div class="need-track"><i id="bar-${key}"></i></div></div>`,
+        `<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div>${renderProgressBar({ label, value: 0, className: 'need-track', id: `track-${key}`, fillId: `bar-${key}` })}</div>`,
     )
-    .join('')}</div></div>
+    .join(
+      '',
+    )}</div><button type="button" class="fatigue-chip" id="fatigue-chip" hidden><span class="fatigue-chip-main"><strong>Fatigue</strong><b id="fatigue-value">0 / 100</b></span><small id="fatigue-penalty">No quality penalty</small></button></div>
   <nav class="game-dock" aria-label="Game menus"><button id="tasks-button">${icon('tasks')}<span>Tasks</span><i id="task-count"></i></button><button id="places-button">${icon('map')}<span>Places</span></button><button id="people-button">${icon('people')}<span>People</span></button><button id="shop-button">${icon('shop')}<span>Shop</span></button><button id="computer-button">${icon('computer')}<span>Computer</span><i id="mail-count"></i></button></nav>
   <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">Click to walk <b>·</b> WASD to move <b>·</b> E to interact</span></div>
-  <div class="touch-joystick" id="joystick" aria-label="Drag to move"><div id="joystick-knob"></div></div>
+  <div class="touch-joystick" id="joystick" role="application" aria-label="Drag to move"><div id="joystick-knob"></div></div>
   <span class="autosave-label" id="save-label">${icon('check')} Saved on this device</span>`;
   $('#tasks-button').onclick = showTasks;
   $('#places-button').onclick = showPlaces;
@@ -792,6 +828,7 @@ function renderHUD() {
   $('#listen-button').onclick = listenNearby;
   $('#promotion-button').onclick = () => showPolitics();
   $('#projects-button').onclick = () => showProjects();
+  $('#fatigue-chip').onclick = () => showProjects();
   $('#interact-button').onclick = () => {
     if (nearFloorStep()) {
       performFloorStep();
@@ -854,7 +891,6 @@ function renderHUD() {
   const reaction = document.createElement('button');
   reaction.id = 'world-reaction';
   reaction.hidden = true;
-  reaction.setAttribute('aria-label', 'A remembered moment nearby');
   app.append(reaction);
   const modeButton = document.createElement('button');
   modeButton.id = 'office-mode-button';
@@ -921,7 +957,9 @@ function updateHUD() {
         : evening.area === 'neighborhood'
           ? 'THE NEIGHBORHOOD'
           : 'HOME / OFF THE CLOCK';
-  $('#speed-button').textContent = `${speed}×`;
+  const speedButton = $('#speed-button');
+  speedButton.textContent = `${speed}×`;
+  speedButton.setAttribute('aria-label', `${speed}× · Change game speed`);
   $('#player-label').textContent = s.name;
   $('#profile-initial').textContent = s.name.slice(0, 1).toUpperCase();
   $('#profile-initial').style.background = s.characterColor;
@@ -978,8 +1016,26 @@ function updateHUD() {
   for (const key of ['energy', 'hunger', 'stress', 'social'] as const) {
     const val = Math.round(key === 'stress' ? 100 - s.stress : s[key]);
     $(`#value-${key}`).textContent = String(val);
-    $(`#bar-${key}`).style.width = `${val}%`;
+    updateProgressBar($(`#track-${key}`), val, { fill: $(`#bar-${key}`), valueText: `${val}%` });
     $(`#need-${key}`).classList.toggle('low', val < 25);
+  }
+  const fatigueChip = document.querySelector<HTMLButtonElement>('#fatigue-chip');
+  if (fatigueChip) {
+    const showFatigue = workload.active;
+    fatigueChip.hidden = !showFatigue;
+    if (showFatigue) {
+      const f = Math.round(workload.fatigue),
+        pts = Math.round(workload.qualityPenalty * 100);
+      fatigueChip.classList.toggle('is-warning', workload.qualityPenalty > 0);
+      $('#fatigue-value').textContent = `${f} / 100`;
+      $('#fatigue-penalty').textContent = pts > 0 ? `−${pts} pts quality` : 'No quality penalty';
+      fatigueChip.setAttribute(
+        'aria-label',
+        pts > 0
+          ? `Fatigue ${f} out of 100, minus ${pts} points quality penalty`
+          : `Fatigue ${f} out of 100, no quality penalty`,
+      );
+    }
   }
   const pauseIcon = paused ? 'play' : 'pause',
     pauseButton = $('#pause-button');
@@ -987,6 +1043,7 @@ function updateHUD() {
     pauseButton.dataset.icon = pauseIcon;
     pauseButton.innerHTML = icon(pauseIcon);
   }
+  pauseButton.setAttribute('aria-label', paused ? 'Resume game' : 'Pause game');
   $('#save-label').textContent = lastSaved({
     ...officeVault.info(),
     ok: sim.state.storageAvailable && officeVault.info().ok,
@@ -1012,9 +1069,9 @@ function openModal(title: string, kicker = '', closable = true, wide = false) {
     eveningCleanup();
     eveningCleanup = null;
   }
-  if (pressureCleanup) {
-    pressureCleanup();
-    pressureCleanup = null;
+  if (workdayCleanup) {
+    workdayCleanup();
+    workdayCleanup = null;
   }
   if (politicsCleanup) {
     politicsCleanup();
@@ -1028,7 +1085,7 @@ function openModal(title: string, kicker = '', closable = true, wide = false) {
     minigameCleanup();
     minigameCleanup = null;
   }
-  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  modalFocus.onOpen();
   modalOpen = true;
   modalCanClose = closable;
   world.stop();
@@ -1051,7 +1108,6 @@ function openModal(title: string, kicker = '', closable = true, wide = false) {
     };
   }
   updateHUD();
-  setTimeout(() => $('.modal button, .modal input')?.focus(), 30);
   return $('.modal-body');
 }
 function closeModal() {
@@ -1078,9 +1134,9 @@ function closeModal() {
     eveningCleanup();
     eveningCleanup = null;
   }
-  if (pressureCleanup) {
-    pressureCleanup();
-    pressureCleanup = null;
+  if (workdayCleanup) {
+    workdayCleanup();
+    workdayCleanup = null;
   }
   if (politicsCleanup) {
     politicsCleanup();
@@ -1102,7 +1158,7 @@ function closeModal() {
   modalOpen = false;
   app.removeAttribute('inert');
   canvas.removeAttribute('inert');
-  previousFocus?.isConnected && previousFocus.focus();
+  modalFocus.onClose();
   if (started) $('#movement-hint').textContent = 'Click to walk · WASD to move · E to interact';
   updateHUD();
 }
@@ -1111,20 +1167,33 @@ function showTasks() {
     showHome();
     return;
   }
-  const body = openModal('A little ambition.', 'YOUR DAILY PLAN');
-  const delegated = new Set(
-    life
-      .getSnapshot()
-      .tasks.filter((t) => t.delegated)
-      .map((t) => t.id),
+  showWorkdayDesk('queue');
+}
+function showWorkdayDesk(initialTab: WorkdayTab = 'queue') {
+  const body = openModal('Workday Desk', 'WORKDAY DESK', true, true);
+  workdayCleanup = mountWorkdayDesk(
+    body,
+    {
+      office: life,
+      pressure,
+      floor,
+      getState: () => sim.state,
+      getActionCost: (action) => sim.getActionCost(action),
+    },
+    {
+      initialTab,
+      onResult: result,
+      onClose: closeModal,
+      onWorkDaily: (station, action) => {
+        closeModal();
+        travelTo(station, action);
+      },
+      onWorkProject: beginProjectStage,
+      onGoFloor: goFloorStep,
+      onTravelDepartment: changeDepartment,
+      onOpenChat: (npcId) => showComputer('chat', npcId),
+    },
   );
-  body.innerHTML = `<p class="modal-intro">Make progress at your own pace. Your daily salary arrives when you clock out; completed tasks earn extra cash and experience.</p><div class="task-list">${sim.state.tasks.map((t) => `<article class="task-item ${t.done ? 'done' : ''}"><span class="task-check">${icon(t.done ? 'check' : 'tasks')}</span><div><h3>${escapeHtml(t.title)}</h3><p>${escapeHtml(t.description)}</p><small>${escapeHtml(STATIONS.find((s) => s.id === t.station)?.name || t.station)} <b>·</b> up to ${money(t.reward)}</small></div>${t.done ? `<span class="task-done">DONE</span>` : delegated.has(t.id) ? '<span class="task-delegated">WITH YOUR TEAM</span>' : `<button class="small-button go-task" data-station="${escapeHtml(t.station)}" data-action="${escapeHtml(t.action)}">Go ${icon('chevron')}</button>`}</article>`).join('')}</div><div class="note-strip">${icon('sun')} A full task list is only one kind of good day.</div>`;
-  body.querySelectorAll<HTMLButtonElement>('.go-task').forEach((b) => {
-    b.onclick = () => {
-      closeModal();
-      travelTo(b.dataset.station!, b.dataset.action);
-    };
-  });
 }
 function showPlaces() {
   if (sim.state.phase === 'home') {
@@ -1175,7 +1244,7 @@ function toggleCamera() {
     b.textContent = mode === 'follow' ? 'TOP' : '3D';
     b.setAttribute(
       'aria-label',
-      mode === 'follow' ? 'Switch to overhead camera' : 'Switch to follow camera',
+      mode === 'follow' ? 'TOP · Switch to overhead camera' : '3D · Switch to follow camera',
     );
   }
   if (started)
@@ -1186,7 +1255,6 @@ function toggleCamera() {
         : 'Click the floor or a station to find your way.',
     );
 }
-type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
 function useComputer(initialApp: ComputerApp = 'mail') {
   if (sim.state.phase !== 'office') {
     showCustomize();
@@ -1206,7 +1274,7 @@ function useComputer(initialApp: ComputerApp = 'mail') {
     travelTo('desk', `computer:${initialApp}`);
   }
 }
-function showComputer(initialApp: ComputerApp = 'mail') {
+function showComputer(initialApp: ComputerApp = 'mail', initialChannel?: string) {
   const body = openModal(
     'Meridian OS',
     sim.state.phase === 'home' ? 'YOUR NOTEBOOK · OFF THE CLOCK' : 'YOUR DESKTOP · YOUR WORKDAY',
@@ -1216,18 +1284,33 @@ function showComputer(initialApp: ComputerApp = 'mail') {
   body.closest('.modal')?.classList.add('computer-modal');
   currentActivity = 'typing';
   world.setPlayerActivity('typing');
+  const getSchedule = () => {
+    const gates = {
+      contracts: featureKnown(sim.state, 'contracts'),
+      elections: featureKnown(sim.state, 'elections'),
+      equipment: featureKnown(sim.state, 'equipment'),
+      ambitions: featureKnown(sim.state, 'ambitions'),
+    };
+    return aggregateSchedule({
+      office: life.getSnapshot(),
+      pressure: gates.contracts ? pressure.getSnapshot() : null,
+      politics: gates.elections ? politics.getSnapshot() : null,
+      floor: gates.equipment ? floor.getSnapshot() : null,
+      evening: gates.ambitions ? evenings.getSnapshot() : null,
+      gates,
+    });
+  };
   computerCleanup = mountComputer(body, life, {
     initialApp,
+    initialChannel,
+    getSchedule,
+    onWorkdayDesk: (tab) => showWorkdayDesk(tab || 'queue'),
     onProjects: featureKnown(sim.state, 'contracts') ? () => showProjects() : undefined,
     onPolitics: featureKnown(sim.state, 'elections') ? () => showPolitics() : undefined,
+    onFloor: featureKnown(sim.state, 'equipment') ? () => showFloorBoard() : undefined,
+    onEvening: featureKnown(sim.state, 'ambitions') ? () => showEvening() : undefined,
     onResult: result,
     onClose: closeModal,
-    onWork: (kind) => {
-      closeModal();
-      if (['inbox', 'report'].includes(kind)) playActivity(kind);
-      else travelTo(kind, kind);
-    },
-    onTravel: changeDepartment,
   });
 }
 function showFloorBoard() {
@@ -1236,20 +1319,7 @@ function showFloorBoard() {
     toast('Back tomorrow', 'The office floor is quiet after your shift.');
     return;
   }
-  const body = openModal(
-    'The office has a life of its own.',
-    'LIVE FLOOR · PEOPLE & EQUIPMENT',
-    true,
-    true,
-  );
-  renderFloorBoard(body, floor, {
-    onGo: () => {
-      closeModal();
-      goFloorStep();
-    },
-    onResult: result,
-    onRefresh: showFloorBoard,
-  });
+  showWorkdayDesk('queue');
 }
 function nearFloorStep() {
   if (sim.state.phase !== 'office' || world.getDepartment() !== 'studio') return false;
@@ -1715,19 +1785,7 @@ function currentWorkDifficulty(): PressureDifficulty {
   return pressure.getSnapshot().active ? pressure.getSnapshot().difficulty : 'standard';
 }
 function showProjects() {
-  if (showDiscovery('contracts')) return;
-  const body = openModal(
-    'The promises you make.',
-    'PROJECTS · PRESSURE · YOUR CAPACITY',
-    true,
-    true,
-  );
-  body.closest('.modal')?.classList.add('pressure-modal');
-  pressureCleanup = mountPressure(body, pressure, {
-    onResult: result,
-    onWork: beginProjectStage,
-    onClose: closeModal,
-  });
+  showWorkdayDesk('queue');
 }
 function beginProjectStage(projectId: string, stageId: string, approach: WorkApproach) {
   const p = pressure.getSnapshot().projects.find((p) => p.id === projectId),
@@ -1881,7 +1939,7 @@ function interactDepartment(id: string) {
     return;
   }
   if (id === 'ops-review') {
-    showComputer('work');
+    showWorkdayDesk('queue');
     return;
   }
   const isCoffee = id.includes('coffee'),
@@ -1904,7 +1962,7 @@ function interactDepartment(id: string) {
     b.disabled = true;
     $('strong', b).textContent = 'Delivered for today';
   }
-  $('#ops-casebook').onclick = () => showComputer('work');
+  $('#ops-casebook').onclick = () => showWorkdayDesk('queue');
   $('#take-elevator').onclick = showPlaces;
 }
 function sleepAndContinue() {
@@ -2212,7 +2270,7 @@ function interact(station: Station) {
         return;
       }
       if (id === 'team') {
-        showComputer('team');
+        showWorkdayDesk('team');
         return;
       }
       if (id === 'packet') {
@@ -2421,7 +2479,7 @@ function showCareer() {
   }<p class="small-note">Good work earns experience. Choices, relationships and balance shape the story you take home.</p>`;
   $('#career-selection').hidden = !featureKnown(sim.state, 'elections');
   $('#career-selection').onclick = () => showPolitics();
-  $('#career-management').onclick = () => useComputer('team');
+  $('#career-management').onclick = () => showWorkdayDesk('team');
 }
 function confirmLeave() {
   const remaining = sim.state.tasks.filter((t) => !t.done).length;
@@ -2623,7 +2681,7 @@ function showNeeds() {
 }
 function showHelp() {
   const body = openModal(SHARED_UI.help, 'OFFICE HOURS / OFFICE LIFE');
-  body.innerHTML = `<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. You can also use WASD, arrow keys or the touch joystick.</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. Switch camera views with C or the 3D button. At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div><div class="keyboard-guide"><span><kbd>E</kbd> Interact</span><span><kbd>F</kbd> Listen nearby</span><span><kbd>L</kbd> Your life</span><span><kbd>H</kbd> Photo mode</span><span><kbd>B</kbd> Projects</span><span><kbd>V</kbd> Director selection</span><span><kbd>Space</kbd> Pause</span><span><kbd>J</kbd> Tasks</span><span><kbd>P</kbd> Computer</span><span><kbd>C</kbd> Camera mode</span><span><kbd>Q</kbd><kbd>R</kbd> Rotate</span><span><kbd>Scroll</kbd> Zoom</span><span><kbd>Esc</kbd> Close</span></div><p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
+  body.innerHTML = `<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. You can also use WASD, arrow keys or the touch joystick.</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. Switch camera views with C or the 3D button. At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div>${renderKeyboardGuide('office')}<p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
   body.insertAdjacentHTML('afterbegin', modeGuide('office'));
 }
 function toggleSound() {
@@ -2634,12 +2692,13 @@ function toggleSound() {
   } catch {}
   document.querySelectorAll('.sound-button').forEach((b) => {
     b.innerHTML = icon(prefs.sound ? 'sound' : 'mute');
+    syncToggleState(b, prefs.sound);
   });
 }
 function showPause() {
   paused = true;
   const body = openModal(SHARED_UI.pauseTitle, SHARED_UI.pauseLabel);
-  body.innerHTML = `<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Sound</span><b>${prefs.sound ? 'ON' : 'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows ? 'ON' : 'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-modes"><span>Two ways to play</span></button><button id="pause-saves"><span>Saves & recovery</span></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
+  body.innerHTML = `<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound" aria-pressed="${prefs.sound}"><span>${icon('sound')} Sound</span><b>${prefs.sound ? 'ON' : 'OFF'}</b></button><button id="toggle-shadows" aria-pressed="${prefs.shadows}"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows ? 'ON' : 'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-modes"><span>Two ways to play</span></button><button id="pause-saves"><span>Saves & recovery</span></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
   $('#resume-game').onclick = () => {
     paused = false;
     closeModal();
@@ -2647,6 +2706,7 @@ function showPause() {
   $('#toggle-sound').onclick = () => {
     toggleSound();
     $('#toggle-sound b').textContent = prefs.sound ? 'ON' : 'OFF';
+    syncToggleState($('#toggle-sound'), prefs.sound);
   };
   $('#toggle-shadows').onclick = () => {
     prefs.shadows = !prefs.shadows;
@@ -2655,13 +2715,14 @@ function showPause() {
       world.renderer.shadowMap.needsUpdate = true;
     }
     $('#toggle-shadows b').textContent = prefs.shadows ? 'ON' : 'OFF';
+    syncToggleState($('#toggle-shadows'), prefs.shadows);
     try {
       localStorage.setItem('office-hours-preferences', JSON.stringify(prefs));
     } catch {}
   };
   $('#pause-difficulty').onclick = () => {
     paused = false;
-    showProjects();
+    showWorkdayDesk('capacity');
   };
   $('#save-game').onclick = () => {
     persist(true);
@@ -2752,23 +2813,7 @@ function installJoystick() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab' && modalOpen) {
-    const all = Array.from(
-      modalLayer.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input, select, [tabindex="0"]',
-      ),
-    ).filter((e) => e.offsetParent !== null);
-    if (all.length) {
-      if (e.shiftKey && document.activeElement === all[0]) {
-        e.preventDefault();
-        all.at(-1)?.focus();
-      } else if (!e.shiftKey && document.activeElement === all.at(-1)) {
-        e.preventDefault();
-        all[0].focus();
-      }
-    }
-    return;
-  }
+  if (modalFocus.handleKeydown(e)) return;
   if (e.key === 'Escape') {
     if (homeScene) {
       clearHomeScene();
@@ -2789,60 +2834,59 @@ document.addEventListener('keydown', (e) => {
     } else if (started && !modalOpen) showPause();
     return;
   }
-  if (
-    e.target instanceof HTMLInputElement ||
-    e.target instanceof HTMLSelectElement ||
-    e.target instanceof HTMLTextAreaElement
-  )
-    return;
   if (modalOpen || !started) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
   const key = e.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
     e.preventDefault();
     keys.add(key);
-  }
-  if (openingActive()) {
-    if (e.repeat) return;
-    if (key === 'e') openingAction();
-    if (key === 'c') toggleCamera();
-    if (key === 'q') world.rotate(-Math.PI / 4);
-    if (key === 'r') world.rotate(Math.PI / 4);
-    if (key === ' ') showPause();
     return;
   }
-  if (e.repeat) return;
-  if (key === 'h') {
-    togglePhoto(!photoMode);
+  if (openingActive()) {
+    dispatchShortcut('office', e, {
+      interact: () => openingAction(),
+      camera: () => toggleCamera(),
+      'rotate-left': () => world.rotate(-Math.PI / 4),
+      'rotate-right': () => world.rotate(Math.PI / 4),
+      pause: () => showPause(),
+    });
     return;
   }
   if (photoMode) {
-    if (key === 'q') world.rotate(-Math.PI / 4);
-    if (key === 'r') world.rotate(Math.PI / 4);
+    dispatchShortcut('office', e, {
+      'photo-mode': () => togglePhoto(false),
+      'rotate-left': () => world.rotate(-Math.PI / 4),
+      'rotate-right': () => world.rotate(Math.PI / 4),
+    });
     return;
   }
-  if (key === 'o') showFloorBoard();
-  if (key === 'l') showPersonal();
-  if (key === 'b') showProjects();
-  if (key === 'f') listenNearby();
-  if (key === 'v') showPolitics();
-  if (key === 'e') {
-    if (nearFloorStep()) {
-      performFloorStep();
-      return;
-    }
-    if (nearest) interact(nearest);
-    else if (sim.state.phase === 'home') {
-      if (sim.state.afterHours?.area === 'neighborhood') showEvening();
-      else showHome();
-    }
-  }
-  if (key === 'c') toggleCamera();
-  if (key === 'p') useComputer();
-  if (key === 'j') showTasks();
-  if (key === 'm') showPlaces();
-  if (key === 'q') world.rotate(-Math.PI / 4);
-  if (key === 'r') world.rotate(Math.PI / 4);
-  if (key === ' ') showPause();
+  dispatchShortcut('office', e, {
+    'photo-mode': () => togglePhoto(true),
+    'floor-board': () => showFloorBoard(),
+    'personal-life': () => showPersonal(),
+    projects: () => showProjects(),
+    journal: () => showComputer('journal'),
+    listen: () => listenNearby(),
+    'director-selection': () => showPolitics(),
+    interact: () => {
+      if (nearFloorStep()) {
+        performFloorStep();
+        return;
+      }
+      if (nearest) interact(nearest);
+      else if (sim.state.phase === 'home') {
+        if (sim.state.afterHours?.area === 'neighborhood') showEvening();
+        else showHome();
+      }
+    },
+    camera: () => toggleCamera(),
+    computer: () => useComputer(),
+    tasks: () => showTasks(),
+    places: () => showPlaces(),
+    'rotate-left': () => world.rotate(-Math.PI / 4),
+    'rotate-right': () => world.rotate(Math.PI / 4),
+    pause: () => showPause(),
+  });
 });
 document.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => {
@@ -3044,11 +3088,11 @@ function frame(now: number) {
     !photoMode &&
     (sim.state.phase === 'office' || sim.state.phase === 'home');
   if (active) {
-    let dx =
+    const dx =
       (keys.has('d') || keys.has('arrowright') ? 1 : 0) -
       (keys.has('a') || keys.has('arrowleft') ? 1 : 0) +
       joystick.x;
-    let dz =
+    const dz =
       (keys.has('s') || keys.has('arrowdown') ? 1 : 0) -
       (keys.has('w') || keys.has('arrowup') ? 1 : 0) +
       joystick.y;

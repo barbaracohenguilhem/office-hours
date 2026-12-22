@@ -11,7 +11,6 @@
 .first-day #floor-marker,
 .first-day #floor-speech,
 .first-day #photo-button,
-.first-day #pause-difficulty,
 .first-day #pause-help {
   display: none !important;
 }

@@ -277,6 +277,10 @@ export class OfficePressure implements PressureBridge {
       const s = this.s,
         d = this.data;
       if (!featureKnown(s, 'contracts')) {
+        if (d.day !== s.day && d.pendingDifficulty) {
+          d.difficulty = d.pendingDifficulty;
+          d.pendingDifficulty = null;
+        }
         d.day = s.day;
         d.phase = s.phase;
         d.lastMinute = s.minute;
@@ -812,11 +816,6 @@ export class OfficePressure implements PressureBridge {
     };
   }
   act(action: PressureAction): ActionResult {
-    if (!featureKnown(this.s, 'contracts'))
-      return fail(
-        'Talk with Morgan first',
-        'No client deadline is running until you look through the brief together.',
-      );
     this.sync();
     const s = this.s,
       d = this.data;
@@ -832,6 +831,11 @@ export class OfficePressure implements PressureBridge {
           : 'Your current pace will continue.',
       };
     }
+    if (!featureKnown(this.s, 'contracts'))
+      return fail(
+        'Talk with Morgan first',
+        'No client deadline is running until you look through the brief together.',
+      );
     if (action.type === 'acceptStretch') {
       const offer = this.getSnapshot().stretchOffer;
       if (!offer.available) return fail('No extra commitment right now', offer.reason);
@@ -911,7 +915,7 @@ export class OfficePressure implements PressureBridge {
         );
       }
       if (
-        !Object.prototype.hasOwnProperty.call(APPROACH, action.approach) ||
+        !Object.hasOwn(APPROACH, action.approach) ||
         typeof action.quality !== 'number' ||
         !Number.isFinite(action.quality) ||
         action.quality < 0 ||

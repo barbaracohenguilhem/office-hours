@@ -1,3 +1,4 @@
+import { srOnly } from './a11y-ui';
 import type { WorkbenchDifficulty, WorkbenchKind } from './floor-workbench-model';
 import {
   circuitErrors,
@@ -45,10 +46,10 @@ export function mountFloorWorkbench(
   const circuit = makeCircuit(options.seed, options.difficulty);
   const sequence = makeSequence(options.seed, options.difficulty);
   const signal = makeSignal(options.seed, options.difficulty);
-  let order = sequence.cards.map((card) => card.id);
+  const order = sequence.cards.map((card) => card.id);
   const connections: Record<string, string> = {};
   let selectedPlug: string | null = null;
-  let values = [...signal.initial];
+  const values = [...signal.initial];
   let mistakes = 0;
   let completed = false;
   let disposed = false;
@@ -104,7 +105,7 @@ export function mountFloorWorkbench(
     return `<div class="fw-deck-layout"><aside class="fw-production-notes"><strong>Production notes</strong><ul>${sequence.clues.map((clue) => `<li>${escapeHtml(clue)}</li>`).join('')}</ul></aside><ol class="fw-deck" aria-label="Presentation order">${order
       .map((id, index) => {
         const card = sequence.cards.find((item) => item.id === id)!;
-        return `<li class="fw-slide" data-card="${id}"><span class="fw-slide-position" aria-label="Position ${index + 1}">${String(index + 1).padStart(2, '0')}</span><button type="button" class="fw-grip" data-drag="${id}" aria-label="Move ${escapeHtml(card.title)}. Use arrow up and arrow down to reorder." title="Drag, or use arrow keys">${icon('drag')}</button>${slideArt(card.art)}<span class="fw-slide-copy"><b>${escapeHtml(card.title)}</b><span>${escapeHtml(card.detail)}</span></span><span class="fw-slide-moves"><button type="button" data-move="up" data-id="${id}" aria-label="Move ${escapeHtml(card.title)} earlier" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button><button type="button" data-move="down" data-id="${id}" aria-label="Move ${escapeHtml(card.title)} later" ${index === order.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span></li>`;
+        return `<li class="fw-slide" data-card="${id}"><span class="fw-slide-position">${srOnly(`Position ${index + 1}`)}<span aria-hidden="true">${String(index + 1).padStart(2, '0')}</span></span><button type="button" class="fw-grip" data-drag="${id}" aria-label="Move ${escapeHtml(card.title)}. Use arrow up and arrow down to reorder." title="Drag, or use arrow keys">${icon('drag')}</button>${slideArt(card.art)}<span class="fw-slide-copy"><b>${escapeHtml(card.title)}</b><span>${escapeHtml(card.detail)}</span></span><span class="fw-slide-moves"><button type="button" data-move="up" data-id="${id}" aria-label="Move ${escapeHtml(card.title)} earlier" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button><button type="button" data-move="down" data-id="${id}" aria-label="Move ${escapeHtml(card.title)} later" ${index === order.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span></li>`;
       })
       .join('')}</ol></div>`;
   }

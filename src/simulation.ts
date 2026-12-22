@@ -522,8 +522,7 @@ const listOf = (value: unknown, allowed: readonly string[]): string[] =>
         ...new Set(value.filter((v): v is string => typeof v === 'string' && allowed.includes(v))),
       ].slice(0, allowed.length)
     : [];
-const workAction = (value: string): value is WorkAction =>
-  Object.prototype.hasOwnProperty.call(WORK, value);
+const workAction = (value: string): value is WorkAction => Object.hasOwn(WORK, value);
 
 function tasksFor(day: number, seed: number): Task[] {
   const index = (day - 1) % DAY_TASKS.length;

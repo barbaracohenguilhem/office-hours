@@ -910,6 +910,46 @@
   padding-top: 10px;
   color: #5a7550;
 }
+.mos-calendar-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+.mos-day-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 46px;
+  min-width: 92px;
+  padding: 8px 13px;
+  background: #f0f3e8;
+  border: 1px solid #d5decb !important;
+  border-radius: 6px;
+  text-align: left;
+}
+.mos-day-tab strong {
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.mos-day-tab span {
+  font-size: 9px;
+  color: #6c7b64;
+  line-height: 1.3;
+}
+.mos-day-tab.is-active {
+  background: #315745;
+  border-color: #315745 !important;
+  color: #f8fbf1;
+}
+.mos-day-tab.is-active span {
+  color: #d7e5d7;
+}
+.mos-day-tab.is-active:hover:not(:disabled) {
+  background: #3b6752;
+}
 .mos-calendar-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 265px;
@@ -921,8 +961,8 @@
   min-height: 121px;
 }
 .mos-event-time {
-  width: 51px;
-  flex: 0 0 51px;
+  width: 56px;
+  flex: 0 0 56px;
   text-align: right;
   padding-top: 1px;
   font-variant-numeric: tabular-nums;
@@ -965,6 +1005,29 @@
   border-radius: 50%;
   margin-top: 4px;
 }
+.mos-event-projects .mos-event-track > i {
+  border-color: #4e7660;
+  background: #e4efe8;
+}
+.mos-event-politics .mos-event-track > i {
+  border-color: #9e7647;
+  background: #f7efe4;
+}
+.mos-event-floor .mos-event-track > i {
+  border-color: #b66a44;
+  background: #f8e8de;
+}
+.mos-event-evening .mos-event-track > i {
+  border-color: #4a6f75;
+  background: #e3eff0;
+}
+.mos-event.is-urgent .mos-event-track > i {
+  border-color: #b65233;
+  background: #d96d49;
+}
+.mos-event.is-urgent .mos-kicker {
+  color: #a44d30;
+}
 .mos-event:last-child .mos-event-track:after {
   display: none;
 }
@@ -981,6 +1044,19 @@
   font-size: 11px;
   line-height: 1.8;
   color: #728168;
+}
+.mos-event-jump {
+  margin-top: 10px;
+  min-height: 34px;
+  padding: 6px 11px;
+  gap: 6px;
+  background: #edf2e5;
+  border-color: #cbd7c0 !important;
+}
+.mos-event-jump .mos-icon {
+  width: 13px;
+  height: 13px;
+  flex-basis: 13px;
 }
 .mos-focus-card {
   background: #edf2e4;

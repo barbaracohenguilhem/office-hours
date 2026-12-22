@@ -104,7 +104,7 @@ export function renderCustomization(
 ) {
   const draw = () => {
     const s = life.getSnapshot();
-    host.innerHTML = `<p class="modal-intro">Make a space that feels like you. Rearranging and styling are free. Furniture upgrades are in the catalogue.</p><div class="room-preview ${s.room.palette} ${s.room.layout}" aria-label="Room arrangement preview"><span class="room-bed"></span><span class="room-sofa"></span><span class="room-rug"></span><span class="room-table"></span><span class="room-window"></span></div><div class="decor-section"><h3>Your apartment layout</h3><div class="preset-options">${(
+    host.innerHTML = `<p class="modal-intro">Make a space that feels like you. Rearranging and styling are free. Furniture upgrades are in the catalogue.</p><div class="room-preview ${s.room.palette} ${s.room.layout}" role="img" aria-label="Room arrangement preview"><span class="room-bed"></span><span class="room-sofa"></span><span class="room-rug"></span><span class="room-table"></span><span class="room-window"></span></div><div class="decor-section"><h3>Your apartment layout</h3><div class="preset-options">${(
       [
         ['classic', 'A familiar rhythm', 'Classic layout'],
         ['window', 'Chase the light', 'Bed by the window'],

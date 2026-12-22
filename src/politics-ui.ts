@@ -1,3 +1,4 @@
+import { createLiveRegion } from './a11y-ui';
 import type { OfficeChoice, OfficePolicy } from './office-contract';
 import type {
   PoliticsAction,
@@ -89,6 +90,7 @@ export function mountPolitics(
   root.setAttribute('aria-label', 'Career and office notebook');
   container.replaceChildren(root);
   container.classList.add('po-host');
+  const liveRegion = createLiveRegion(container);
   const modal = container.closest('.modal');
   modal?.classList.add('po-modal');
   let disposed = false;
@@ -210,7 +212,7 @@ export function mountPolitics(
       ['notes', 'Field notes', String(snapshot.clues.length)],
       ['results', 'The record', ''],
     ];
-    root.innerHTML = `<nav class="po-tabs" role="tablist" aria-label="Career notebook">${tabs.map(([id, label, count]) => `<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active === id}" tabindex="${active === id ? 0 : -1}" data-po-tab="${id}" data-po-focus="tab-${id}" class="${active === id ? 'is-active' : ''}">${esc(label)}${count ? `<span>${count}</span>` : ''}</button>`).join('')}</nav>${notice ? `<div class="po-notice ${noticeBad ? 'is-warning' : ''}" role="status">${glyph(noticeBad ? 'clock' : 'check')}<span>${esc(notice)}</span><button type="button" data-po-dismiss data-po-focus="dismiss-notice" aria-label="Dismiss update">×</button></div>` : ''}<div class="po-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active === 'promotion' ? promotion() : active === 'notes' ? notes() : results()}</div>`;
+    root.innerHTML = `<nav class="po-tabs" role="tablist" aria-label="Career notebook">${tabs.map(([id, label, count]) => `<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active === id}" tabindex="${active === id ? 0 : -1}" data-po-tab="${id}" data-po-focus="tab-${id}" class="${active === id ? 'is-active' : ''}">${esc(label)}${count ? `<span>${count}</span>` : ''}</button>`).join('')}</nav>${notice ? `<div class="po-notice ${noticeBad ? 'is-warning' : ''}">${glyph(noticeBad ? 'clock' : 'check')}<span>${esc(notice)}</span><button type="button" data-po-dismiss data-po-focus="dismiss-notice" aria-label="Dismiss update">×</button></div>` : ''}<div class="po-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active === 'promotion' ? promotion() : active === 'notes' ? notes() : results()}</div>`;
     container.scrollTop = scroll;
     if (savedFocus) {
       const focusable = [...root.querySelectorAll<HTMLElement>('[data-po-focus]')].find(
@@ -228,12 +230,14 @@ export function mountPolitics(
     if (buttonEl.dataset.poTab) {
       active = buttonEl.dataset.poTab as PoliticsTab;
       notice = '';
+      liveRegion.clear();
       container.scrollTop = 0;
       render(`tab-${active}`);
       return;
     }
     if (buttonEl.hasAttribute('data-po-dismiss')) {
       notice = '';
+      liveRegion.clear();
       render(`tab-${active}`);
       return;
     }
@@ -247,6 +251,7 @@ export function mountPolitics(
     const result = bridge.act(action);
     notice = result.message || result.title;
     noticeBad = !result.ok;
+    liveRegion.announce(notice);
     options.onResult(result);
     if (!disposed && container.isConnected) render(buttonEl.dataset.poFocus);
   }
@@ -269,6 +274,7 @@ export function mountPolitics(
           ? tabs[2]
           : tabs[(current + (event.key === 'ArrowRight' ? 1 : 2)) % 3];
     notice = '';
+    liveRegion.clear();
     container.scrollTop = 0;
     render(`tab-${active}`);
   }
@@ -278,6 +284,7 @@ export function mountPolitics(
   return () => {
     if (disposed) return;
     disposed = true;
+    liveRegion.destroy();
     root.removeEventListener('click', onClick);
     root.removeEventListener('keydown', onKeydown);
     container.classList.remove('po-host');
@@ -302,6 +309,7 @@ export function renderOverheard(
   root.className = 'po po-heard';
   root.setAttribute('aria-label', 'Overheard conversation');
   container.replaceChildren(root);
+  const liveRegion = createLiveRegion(container);
   let disposed = false;
   let notice = '';
   let noticeBad = false;
@@ -311,7 +319,7 @@ export function renderOverheard(
       root.innerHTML = `<div class="po-empty"><span>${glyph('ear')}</span><h3>A conversation out of reach.</h3><p>Walk closer and use the Listen prompt to discover what is being said.</p>${options.onClose ? '<button type="button" class="po-button secondary" data-po-close>Back to the office</button>' : ''}</div>`;
       return;
     }
-    root.innerHTML = `<header class="po-heard-heading"><span class="po-kicker">Day ${safeNumber(clue.heardDay)} · ${esc(clue.location)}</span><span class="po-heard-symbol">${glyph('ear')}</span><h3>${esc(clue.title)}</h3><p>${clue.speakers.map(esc).join(' & ')}</p></header><div class="po-heard-transcript">${transcript(clue)}</div><p class="po-saved-note">${glyph('note')}Added to your field notes.</p>${notice ? `<div class="po-notice ${noticeBad ? 'is-warning' : ''}" role="status">${esc(notice)}</div>` : ''}${clue.consequence ? `<div class="po-consequence">${glyph('check')}<div><strong>What happened next</strong><p>${esc(clue.consequence)}</p></div></div>` : ''}${!clue.resolved ? `<section class="po-heard-decisions"><span class="po-kicker">What you do with it is up to you</span><div class="po-clue-choices">${clue.choices.map((c, i) => choiceMarkup(c, String(i), uid)).join('')}</div></section>` : ''}<div class="po-heard-footer">${options.onNotebook ? '<button type="button" class="po-text-button" data-po-notebook>Open field notes ' + glyph('arrow') + '</button>' : ''}${options.onClose ? `<button type="button" class="po-button secondary" data-po-close>${clue.resolved ? 'Back to the office' : 'Think about it later'} ${glyph('arrow')}</button>` : ''}</div>`;
+    root.innerHTML = `<header class="po-heard-heading"><span class="po-kicker">Day ${safeNumber(clue.heardDay)} · ${esc(clue.location)}</span><span class="po-heard-symbol">${glyph('ear')}</span><h3>${esc(clue.title)}</h3><p>${clue.speakers.map(esc).join(' & ')}</p></header><div class="po-heard-transcript">${transcript(clue)}</div><p class="po-saved-note">${glyph('note')}Added to your field notes.</p>${notice ? `<div class="po-notice ${noticeBad ? 'is-warning' : ''}">${esc(notice)}</div>` : ''}${clue.consequence ? `<div class="po-consequence">${glyph('check')}<div><strong>What happened next</strong><p>${esc(clue.consequence)}</p></div></div>` : ''}${!clue.resolved ? `<section class="po-heard-decisions"><span class="po-kicker">What you do with it is up to you</span><div class="po-clue-choices">${clue.choices.map((c, i) => choiceMarkup(c, String(i), uid)).join('')}</div></section>` : ''}<div class="po-heard-footer">${options.onNotebook ? '<button type="button" class="po-text-button" data-po-notebook>Open field notes ' + glyph('arrow') + '</button>' : ''}${options.onClose ? `<button type="button" class="po-button secondary" data-po-close>${clue.resolved ? 'Back to the office' : 'Think about it later'} ${glyph('arrow')}</button>` : ''}</div>`;
   }
   const onClick = (event: MouseEvent): void => {
     const button = (event.target as Element)?.closest<HTMLButtonElement>('button');
@@ -332,6 +340,7 @@ export function renderOverheard(
     const r = bridge.act({ type: 'clue', id: clue.id, choice: choice.id });
     notice = r.message || r.title;
     noticeBad = !r.ok;
+    liveRegion.announce(notice);
     options.onResult(r);
     if (!disposed && container.isConnected) {
       render();
@@ -345,6 +354,7 @@ export function renderOverheard(
   return () => {
     if (disposed) return;
     disposed = true;
+    liveRegion.destroy();
     root.removeEventListener('click', onClick);
     root.remove();
   };

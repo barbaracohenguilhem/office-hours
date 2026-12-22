@@ -1,4 +1,5 @@
-import { AfterHours, type EveningAction, VENUE_NAMES } from './after-hours';
+import { createLiveRegion } from './a11y-ui';
+import { type AfterHours, type EveningAction, VENUE_NAMES } from './after-hours';
 import type { AmbitionId, EveningVenue } from './after-hours-state';
 import './after-hours.css';
 
@@ -27,6 +28,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
   container.classList.add('evening-host');
   const modal = container.closest('.modal');
   modal?.classList.add('evening-modal');
+  const liveRegion = createLiveRegion(container);
   let tab: Tab = options.initialTab || 'tonight',
     disposed = false,
     notice = '';
@@ -42,6 +44,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
   const act = (a: EveningAction) => {
     const r = bridge.act(a);
     notice = r.message;
+    liveRegion.announce(notice);
     options.onResult(r);
     if (!disposed) render();
   };
@@ -115,7 +118,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
       )
       .join(
         '',
-      )}</nav>${notice ? `<p class="ev-notice" role="status">${esc(notice)}</p>` : ''}<div class="ev-body" role="tabpanel" tabindex="0" aria-label="${tab === 'tonight' ? 'Tonight' : tab === 'ambitions' ? 'Your life' : 'Memories'}">${tab === 'tonight' ? tonight() : tab === 'ambitions' ? ambitions() : memories()}</div>`;
+      )}</nav>${notice ? `<p class="ev-notice">${esc(notice)}</p>` : ''}<div class="ev-body" role="tabpanel" tabindex="0" aria-label="${tab === 'tonight' ? 'Tonight' : tab === 'ambitions' ? 'Your life' : 'Memories'}">${tab === 'tonight' ? tonight() : tab === 'ambitions' ? ambitions() : memories()}</div>`;
     container.scrollTop = scroll;
   }
   function click(e: MouseEvent) {
@@ -124,6 +127,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
     if (b.dataset.evTab) {
       tab = b.dataset.evTab as Tab;
       notice = '';
+      liveRegion.clear();
       render();
       root.querySelector<HTMLButtonElement>(`[data-ev-tab="${tab}"]`)?.focus();
       container.scrollTop = 0;
@@ -145,6 +149,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
           ? 'memories'
           : tabs[(tabs.indexOf(tab) + (e.key === 'ArrowLeft' ? 2 : 1)) % 3];
     notice = '';
+    liveRegion.clear();
     render();
     root.querySelector<HTMLButtonElement>(`[data-ev-tab="${tab}"]`)?.focus();
   }
@@ -153,6 +158,7 @@ export function mountAfterHours(container: HTMLElement, bridge: AfterHours, opti
   render();
   return () => {
     disposed = true;
+    liveRegion.destroy();
     root.removeEventListener('click', click);
     root.removeEventListener('keydown', key);
     container.classList.remove('evening-host');

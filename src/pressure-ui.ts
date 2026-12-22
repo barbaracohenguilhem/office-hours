@@ -1,3 +1,4 @@
+import { createLiveRegion } from './a11y-ui';
 import type {
   PressureAction,
   PressureApproach,
@@ -85,6 +86,7 @@ export function mountPressure(
   root.setAttribute('aria-label', 'Projects and working pace');
   container.replaceChildren(root);
   container.classList.add('pr-host');
+  const liveRegion = createLiveRegion(container);
   const modal = container.closest('.modal');
   modal?.classList.add('pr-modal');
   let disposed = false;
@@ -107,6 +109,7 @@ export function mountPressure(
     const result = bridge.act(action);
     notice = result.message || result.title;
     noticeBad = !result.ok;
+    liveRegion.announce(notice);
     options.onResult(result);
     if (!disposed && container.isConnected) render(focusKey);
   }
@@ -313,7 +316,7 @@ export function mountPressure(
       ['pace', 'People & pace'],
       ['record', 'The record'],
     ];
-    root.innerHTML = `<nav class="pr-tabs" role="tablist" aria-label="Project desk">${tabs.map(([id, label]) => `<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active === id}" tabindex="${active === id ? 0 : -1}" class="${active === id ? 'is-active' : ''}" data-pr-tab="${id}" ${focusData(`tab-${id}`)}>${esc(label)}${id === 'work' && snapshot.projects.some((p) => p.status === 'active') ? `<span class="pr-tab-count">${snapshot.projects.filter((p) => p.status === 'active').length}</span>` : ''}</button>`).join('')}</nav>${notice ? `<div class="pr-notice ${noticeBad ? 'is-warning' : ''}" role="status">${glyph(noticeBad ? 'clock' : 'check')}<span>${esc(notice)}</span><button type="button" data-pr-dismiss ${focusData('dismiss-notice')} aria-label="Dismiss update">×</button></div>` : ''}<div class="pr-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active === 'work' ? work() : active === 'pace' ? pace() : record()}</div>`;
+    root.innerHTML = `<nav class="pr-tabs" role="tablist" aria-label="Project desk">${tabs.map(([id, label]) => `<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active === id}" tabindex="${active === id ? 0 : -1}" class="${active === id ? 'is-active' : ''}" data-pr-tab="${id}" ${focusData(`tab-${id}`)}>${esc(label)}${id === 'work' && snapshot.projects.some((p) => p.status === 'active') ? `<span class="pr-tab-count">${snapshot.projects.filter((p) => p.status === 'active').length}</span>` : ''}</button>`).join('')}</nav>${notice ? `<div class="pr-notice ${noticeBad ? 'is-warning' : ''}">${glyph(noticeBad ? 'clock' : 'check')}<span>${esc(notice)}</span><button type="button" data-pr-dismiss ${focusData('dismiss-notice')} aria-label="Dismiss update">×</button></div>` : ''}<div class="pr-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active === 'work' ? work() : active === 'pace' ? pace() : record()}</div>`;
     container.scrollTop = scroll;
     if (previousFocus) {
       const el = [...root.querySelectorAll<HTMLElement>('[data-pr-focus]')].find(
@@ -331,12 +334,14 @@ export function mountPressure(
     if (button.dataset.prTab) {
       active = button.dataset.prTab as PressureTab;
       notice = '';
+      liveRegion.clear();
       container.scrollTop = 0;
       render(`tab-${active}`);
       return;
     }
     if (button.hasAttribute('data-pr-dismiss')) {
       notice = '';
+      liveRegion.clear();
       render(`tab-${active}`);
       return;
     }
@@ -359,6 +364,7 @@ export function mountPressure(
           ? 'record'
           : tabs[(current + (event.key === 'ArrowRight' ? 1 : 2)) % tabs.length];
     notice = '';
+    liveRegion.clear();
     container.scrollTop = 0;
     render(`tab-${active}`);
   }
@@ -369,6 +375,7 @@ export function mountPressure(
   return () => {
     if (disposed) return;
     disposed = true;
+    liveRegion.destroy();
     root.removeEventListener('click', onClick);
     root.removeEventListener('keydown', onKeydown);
     container.classList.remove('pr-host');

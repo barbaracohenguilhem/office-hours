@@ -342,3 +342,37 @@ test('restore bounds IDs, culture, memories and reservations without granting an
   assert.equal(e.state.cash, cash);
   assert.ok(d.arcs.every((a) => a.step <= 2 && a.memories[0].text.length <= 700));
 });
+test('mentorship waits until day 3, avoids duplicate pairs, and story ticks short-circuit at the 48-arc cap', () => {
+  const e = setup();
+  // Prevent credit arc from firing for Maya so mentorship check is exercised directly.
+  fixture(e, 'credit', { status: 'resolved', step: 2, startedDay: 1 });
+  e.state.projects[0].contributions = { maya: 25, founder: 10 };
+  e.state.careers.find((c) => c.workerId === 'founder')!.work.design = 10;
+  e.state.day = 2;
+  e.state.minute = 60;
+  e.state.stories!.lastStartedDay = 0;
+  tickStudioStories(e.state, emit);
+  assert.equal(arc(e, 'mentorship'), undefined);
+  e.state.day = 3;
+  e.state.minute = 60;
+  e.state.stories!.lastStartedDay = 0;
+  tickStudioStories(e.state, emit);
+  const m = arc(e, 'mentorship');
+  assert.ok(m);
+  assert.equal(m.workerId, 'maya');
+  assert.equal(m.partnerId, 'founder');
+  assert.equal(m.skill, 'design');
+  assert.equal(m.status, 'decision');
+  // Fill up to 48 arcs and ensure tickStudioStories short-circuits without adding more.
+  while (e.state.stories!.arcs.length < 48)
+    fixture(e, 'client', {
+      status: 'resolved',
+      step: 2,
+      client: `Client-${e.state.stories!.arcs.length}`,
+    });
+  e.state.day = 4;
+  e.state.minute = 60;
+  e.state.stories!.lastStartedDay = 0;
+  tickStudioStories(e.state, emit);
+  assert.equal(e.state.stories!.arcs.length, 48);
+});

@@ -80,7 +80,7 @@ test('rushed work needs an actual revision and process review', () => {
   const g = game(),
     id = core(g).id;
   assert.equal(work(g, id, 'stage-1', 'rush', 0.9).ok, true);
-  let stage = core(g).stages[0];
+  const stage = core(g).stages[0];
   assert.equal(stage.status, 'rework');
   assert.equal(stage.quality, 0.72);
   assert.equal(core(g).debt, 3);

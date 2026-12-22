@@ -1,9 +1,10 @@
+import { createLiveRegion } from './a11y-ui';
 import {
   LIFE_ACTIONS,
   NPC_LIVES,
   PEOPLE,
   type PersonalAction,
-  PersonalLife,
+  type PersonalLife,
   PROJECTS,
   type Pursuit,
   VALUES,
@@ -34,6 +35,7 @@ export function mountPersonalLife(
   const root = document.createElement('section');
   root.className = 'personal-book';
   host.replaceChildren(root);
+  const liveRegion = createLiveRegion(host);
   const bind = (fn: () => void) => {
     const id = String(++index);
     handlers.set(id, fn);
@@ -45,6 +47,7 @@ export function mountPersonalLife(
     if (perform?.(action)) return;
     const r = life.act(action);
     notice = r.message;
+    liveRegion.announce(notice);
     onResult(r);
     if (!disposed) draw();
   };
@@ -153,7 +156,7 @@ export function mountPersonalLife(
       )
       .join(
         '',
-      )}</nav>${notice ? `<p class="personal-notice" role="status">${esc(notice)}</p>` : ''}${tab === 'today' ? today() : tab === 'pursuits' ? pursuits() : tab === 'people' ? people() : memories()}`;
+      )}</nav>${notice ? `<p class="personal-notice">${esc(notice)}</p>` : ''}${tab === 'today' ? today() : tab === 'pursuits' ? pursuits() : tab === 'people' ? people() : memories()}`;
     host.scrollTop = scroll;
   }
   function click(e: MouseEvent) {
@@ -162,6 +165,7 @@ export function mountPersonalLife(
     if (b.dataset.tab) {
       tab = b.dataset.tab as Tab;
       notice = '';
+      liveRegion.clear();
       draw();
       root.querySelector<HTMLButtonElement>(`[data-tab="${tab}"]`)?.focus();
       host.scrollTop = 0;
@@ -171,6 +175,7 @@ export function mountPersonalLife(
   draw();
   return () => {
     disposed = true;
+    liveRegion.destroy();
     root.removeEventListener('click', click);
     root.remove();
   };

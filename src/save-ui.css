@@ -84,6 +84,32 @@
   outline: 3px solid #df714a;
   outline-offset: 3px;
 }
+.diary-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 0 14px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #d9dece;
+}
+.diary-nav-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.diary-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.diary-counter {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f6457;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .evening-diary section {
   padding: 15px 0;
 }
@@ -136,5 +162,19 @@
   }
   .evening-diary span {
     font-size: 12px;
+  }
+  .diary-nav {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .diary-counter {
+    order: -1;
+    width: 100%;
+    font-size: 13px;
+  }
+  .diary-nav-btn {
+    flex: 1;
+    min-height: 44px;
+    font-size: 14px;
   }
 }

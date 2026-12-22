@@ -1,4 +1,4 @@
-import { exportGame, lastSaved, parseGame, SaveVault } from './save-vault';
+import { exportGame, lastSaved, parseGame, type SaveVault } from './save-vault';
 import './save-ui.css';
 
 const esc = (v: unknown) =>

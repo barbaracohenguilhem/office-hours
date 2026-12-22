@@ -13,6 +13,7 @@ import type {
   StudioBidPreview,
   StudioBond,
   StudioBrief,
+  StudioCareer,
   StudioCatalogItem,
   StudioClient,
   StudioData,
@@ -705,8 +706,23 @@ export class StudioEngine implements StudioEngineAPI {
   }
   private completeSessions() {
     const s = this.state;
-    const finished = s.life.sessions.filter((x) => x.ends <= now(s) + 1e-7);
-    s.life.sessions = s.life.sessions.filter((x) => x.ends > now(s) + 1e-7);
+    if (!s.life.sessions.length) return;
+    const cutoff = now(s) + 1e-7;
+    let hasFinished = false;
+    for (const x of s.life.sessions) {
+      if (x.ends <= cutoff) {
+        hasFinished = true;
+        break;
+      }
+    }
+    if (!hasFinished) return;
+    const finished: StudioSession[] = [],
+      remaining: StudioSession[] = [];
+    for (const x of s.life.sessions) {
+      if (x.ends <= cutoff) finished.push(x);
+      else remaining.push(x);
+    }
+    s.life.sessions = remaining;
     for (const session of finished) {
       const people = session.workerIds
         .map((id) => s.workers.find((w) => w.id === id))
@@ -811,6 +827,7 @@ export class StudioEngine implements StudioEngineAPI {
     amount: number,
     quality: number,
     stageId?: string,
+    careers?: Map<string, StudioCareer>,
   ): number {
     if (!this.acceptsWork(p)) return 0;
     const stage = this.currentStage(p);
@@ -822,11 +839,9 @@ export class StudioEngine implements StudioEngineAPI {
     target.workDone += amount;
     target.qualitySum += quality * amount;
     target.qualityWeight += amount;
-    if (!p.contributions) {
-      p.contributions = {};
-    }
+    if (!p.contributions) p.contributions = {};
     p.contributions[w.id] = (p.contributions[w.id] ?? 0) + amount;
-    recordCareerWork(this.state, w, skill, amount, this.careerLog);
+    recordCareerWork(this.state, w, skill, amount, this.careerLog, careers);
     if (target.workDone >= target.workTotal - 1e-7) {
       target.workDone = target.workTotal;
       if (stage) {
@@ -1220,12 +1235,58 @@ export class StudioEngine implements StudioEngineAPI {
     const s = this.state;
     if (s.phase !== 'playing' || !Number.isFinite(minutes) || minutes <= 0) return;
     let remaining = Math.min(minutes, DAY - s.minute);
+    syncCareers(s);
+    const careers = new Map<string, StudioCareer>();
+    for (const c of s.careers) careers.set(c.workerId, c);
+    let hasLounge = false,
+      hasServer = false,
+      hasMeeting = false,
+      hasCoffee = false,
+      plantCount = 0;
+    for (const f of s.furniture) {
+      if (f.kind === 'lounge') hasLounge = true;
+      else if (f.kind === 'server') hasServer = true;
+      else if (f.kind === 'meeting') hasMeeting = true;
+      else if (f.kind === 'coffee') hasCoffee = true;
+      else if (f.kind === 'plant') plantCount++;
+    }
+    const bonds = new Map<string, Map<string, StudioBond>>();
+    for (const b of s.life.bonds) {
+      let aMap = bonds.get(b.a);
+      if (!aMap) {
+        aMap = new Map();
+        bonds.set(b.a, aMap);
+      }
+      aMap.set(b.b, b);
+      let bMap = bonds.get(b.b);
+      if (!bMap) {
+        bMap = new Map();
+        bonds.set(b.b, bMap);
+      }
+      bMap.set(b.a, b);
+    }
+    const tickCtx = {
+      hasLounge,
+      hasServer,
+      hasMeeting,
+      hasCoffee,
+      plants: Math.min(3, plantCount),
+      careers,
+      bonds,
+    };
+    const incidentLogId = `incident-day-${s.day}`;
+    let incidentLogged = s.day < 2 || s.logs.some((x) => x.id === incidentLogId);
     while (remaining > 1e-8 && s.phase === 'playing') {
-      const end = s.life.sessions.length
-        ? Math.min(...s.life.sessions.map((x) => x.ends - now(s)))
-        : Infinity;
+      let end = Infinity;
+      if (s.life.sessions.length) {
+        const t = now(s);
+        for (const x of s.life.sessions) {
+          const rem = x.ends - t;
+          if (rem < end) end = rem;
+        }
+      }
       const dt = Math.min(1, remaining, Math.max(1e-8, end));
-      this.work(dt);
+      this.work(dt, tickCtx);
       s.minute = Math.min(DAY, s.minute + dt);
       remaining -= dt;
       if (remaining <= 1e-8 && onFinish) {
@@ -1235,14 +1296,10 @@ export class StudioEngine implements StudioEngineAPI {
       this.completeSessions();
       this.expireProjects();
       tickStudioStories(s, this.careerLog);
-      if (
-        s.day >= 2 &&
-        s.minute >= 120 &&
-        !s.incident &&
-        !studioStoryDecisionToday(s) &&
-        !s.logs.some((x) => x.id === `incident-day-${s.day}`)
-      )
+      if (!incidentLogged && s.minute >= 120 && !s.incident && !studioStoryDecisionToday(s)) {
         this.spawnIncident();
+        incidentLogged = true;
+      }
       if (s.incident && now(s) >= s.incident.expires) this.resolveIncident('ignore', true);
       if (s.minute >= DAY) this.endDay();
     }
@@ -1256,56 +1313,110 @@ export class StudioEngine implements StudioEngineAPI {
       this.endDay();
     }
   }
-  private work(minutes: number) {
+  private work(
+    minutes: number,
+    ctx: {
+      hasLounge: boolean;
+      hasServer: boolean;
+      hasMeeting: boolean;
+      hasCoffee: boolean;
+      plants: number;
+      careers: Map<string, StudioCareer>;
+      bonds: Map<string, Map<string, StudioBond>>;
+    },
+  ) {
     const s = this.state,
       hours = minutes / 60,
-      plants = Math.min(3, this.count('plant'));
-    const working = s.workers.filter(
-      (w) =>
-        !this.busy(w.id) &&
-        !w.onBreak &&
-        w.deskId &&
-        s.projects.some((p) => p.id === w.projectId && this.acceptsWork(p)),
-    );
-    for (const w of s.workers)
-      if (!working.includes(w) && !this.busy(w.id)) {
-        w.fatigue = clamp(w.fatigue - hours * (w.onBreak ? (this.has('lounge') ? 14 : 10) : 3));
-        if (w.onBreak) {
-          w.morale = clamp(w.morale + hours * 1.7);
-          recordCareerRest(s, w, minutes, this.careerLog);
+      t = now(s);
+    const busyWorkers = new Set<string>();
+    for (const session of s.life.sessions) for (const id of session.workerIds) busyWorkers.add(id);
+    if (s.stories) {
+      for (const m of s.stories.moments)
+        if (m.starts <= t && m.ends > t) for (const id of m.workerIds) busyWorkers.add(id);
+      for (const a of s.stories.arcs) {
+        if (a.step === 1 && a.status === 'waiting' && a.nextAt > t) {
+          if (
+            a.kind === 'mentorship' &&
+            a.path.includes('protect-time') &&
+            !a.path.includes('lesson-complete')
+          ) {
+            busyWorkers.add(a.workerId);
+            if (a.partnerId) busyWorkers.add(a.partnerId);
+          } else if (
+            a.kind === 'client' &&
+            a.path.includes('audit-running') &&
+            !a.path.includes('audit-complete')
+          )
+            busyWorkers.add(a.workerId);
         }
       }
-    for (const p of s.projects.filter((p) => this.acceptsWork(p))) {
-      const team = working.filter((w) => w.projectId === p.id);
+    }
+    const activeProjects: StudioProject[] = [];
+    const teamsByProject = new Map<string, StudioWorker[]>();
+    for (const p of s.projects) {
+      if (this.acceptsWork(p)) {
+        activeProjects.push(p);
+        teamsByProject.set(p.id, []);
+      }
+    }
+    for (const w of s.workers) {
+      if (busyWorkers.has(w.id)) continue;
+      const team =
+        !w.onBreak && w.deskId && w.projectId ? teamsByProject.get(w.projectId) : undefined;
+      if (team) {
+        team.push(w);
+      } else {
+        w.fatigue = clamp(w.fatigue - hours * (w.onBreak ? (ctx.hasLounge ? 14 : 10) : 3));
+        if (w.onBreak) {
+          w.morale = clamp(w.morale + hours * 1.7);
+          recordCareerRest(s, w, minutes, this.careerLog, ctx.careers);
+        }
+      }
+    }
+    const policySpeed = s.policy === 'crunch' ? 1.32 : s.policy === 'craft' ? 0.8 : 1;
+    const policyQuality = s.policy === 'craft' ? 8 : s.policy === 'crunch' ? -8 : 0;
+    const policyFatigue =
+      (s.policy === 'crunch' ? 6 : s.policy === 'craft' ? 2.5 : 3.2) * (ctx.hasCoffee ? 0.85 : 1);
+    const bondDeltaRate = s.policy === 'crunch' ? -0.9 : 0.5;
+    for (const p of activeProjects) {
+      const team = teamsByProject.get(p.id)!;
       if (!team.length) continue;
       const stage = this.currentStage(p),
         target = stage ?? p,
         workSkill = stage?.skill ?? p.brief.skill;
-      const output = team.map((w) => {
-        const others = team.filter((x) => x.id !== w.id),
-          trust = others.length
-            ? others.reduce((sum, x) => sum + (this.bond(w.id, x.id)?.trust ?? 50), 0) /
-              others.length
-            : 50;
-        const skill = w.skills[workSkill],
-          policySpeed = s.policy === 'crunch' ? 1.32 : s.policy === 'craft' ? 0.8 : 1;
+      const serverSpeed = workSkill === 'engineering' && ctx.hasServer ? 1.15 : 1;
+      const furnitureQuality =
+        (ctx.hasMeeting && (workSkill === 'analysis' || workSkill === 'people') ? 5 : 0) +
+        (ctx.hasServer && workSkill === 'engineering' ? 6 : 0) +
+        ctx.plants;
+      const output = new Array<{ w: StudioWorker; speed: number; quality: number; amount: number }>(
+        team.length,
+      );
+      let total = 0;
+      for (let i = 0; i < team.length; i++) {
+        const w = team[i];
+        let trust = 50;
+        if (team.length > 1) {
+          const wBonds = ctx.bonds.get(w.id);
+          let sum = 0;
+          for (let j = 0; j < team.length; j++)
+            if (j !== i) sum += wBonds?.get(team[j].id)?.trust ?? 50;
+          trust = sum / (team.length - 1);
+        }
+        const skill = w.skills[workSkill];
         const speed =
           skill *
           1.55 *
           policySpeed *
           Math.max(0.42, 1 - Math.max(0, w.fatigue - 35) * 0.008) *
           (w.morale < 30 ? 0.78 : 1) *
-          (workSkill === 'engineering' && this.has('server') ? 1.15 : 1) *
+          serverSpeed *
           clamp(1 + (trust - 50) * 0.004, 0.88, 1.1);
-        const furnitureQuality =
-          (this.has('meeting') && ['analysis', 'people'].includes(workSkill) ? 5 : 0) +
-          (this.has('server') && workSkill === 'engineering' ? 6 : 0) +
-          plants;
         const quality = clamp(
           55 +
             skill * 5 -
             Math.max(0, w.fatigue - 25) * 0.33 +
-            (s.policy === 'craft' ? 8 : s.policy === 'crunch' ? -8 : 0) +
+            policyQuality +
             furnitureQuality +
             (w.trait === 'Perfectionist' ? 3 : 0) +
             (w.trait === 'Steady' ? 2 : 0) +
@@ -1313,58 +1424,58 @@ export class StudioEngine implements StudioEngineAPI {
           20,
           99,
         );
-        return { w, speed, quality, amount: speed * hours };
-      });
-      const total = output.reduce((sum, x) => sum + x.amount, 0),
-        scale = Math.min(1, (target.workTotal - target.workDone) / total);
+        const amount = speed * hours;
+        total += amount;
+        output[i] = { w, speed, quality, amount };
+      }
+      const scale = Math.min(1, (target.workTotal - target.workDone) / total);
       if (!Number.isFinite(scale) || scale <= 0) continue;
       for (const x of output) {
         const amount = x.amount * scale;
         if (amount <= 0) continue;
-        this.creditWork(p, x.w, amount, x.quality, stage?.id);
+        this.creditWork(p, x.w, amount, x.quality, stage?.id, ctx.careers);
         x.w.fatigue = clamp(
-          x.w.fatigue +
-            hours *
-              scale *
-              (s.policy === 'crunch' ? 6 : s.policy === 'craft' ? 2.5 : 3.2) *
-              (this.has('coffee') ? 0.85 : 1) *
-              (x.w.trait === 'Resilient' ? 0.72 : 1),
+          x.w.fatigue + hours * scale * policyFatigue * (x.w.trait === 'Resilient' ? 0.72 : 1),
         );
         if (x.w.fatigue > 80) x.w.morale = clamp(x.w.morale - hours * scale * 1.3);
       }
-      for (let i = 0; i < output.length; i++)
+      for (let i = 0; i < output.length; i++) {
+        if (output[i].amount <= 0) continue;
+        const iBonds = ctx.bonds.get(output[i].w.id);
         for (let j = i + 1; j < output.length; j++) {
-          if (output[i].amount <= 0 || output[j].amount <= 0) continue;
-          const b = this.bond(output[i].w.id, output[j].w.id);
+          if (output[j].amount <= 0) continue;
+          const b = iBonds?.get(output[j].w.id);
           if (b) {
             b.sharedMinutes += minutes * scale;
-            b.trust = clamp(b.trust + hours * scale * (s.policy === 'crunch' ? -0.9 : 0.5));
+            b.trust = clamp(b.trust + hours * scale * bondDeltaRate);
           }
         }
+      }
     }
   }
   private expireProjects() {
-    const s = this.state;
-    for (const p of s.projects.filter(live)) {
-      if (now(s) >= p.deadline) {
-        p.status = 'lost';
+    const s = this.state,
+      t = now(s);
+    for (const p of s.projects) {
+      if (!live(p) || t < p.deadline) continue;
+      p.status = 'lost';
+      if (s.life.sessions.length)
         s.life.sessions = s.life.sessions.filter((x) => x.projectId !== p.id);
-        const client = this.client(p.brief.client);
-        if (client) {
-          client.trust = clamp(client.trust - 14);
-          client.lost++;
-        }
-        this.projectBonds(p, -6);
-        s.missed++;
-        s.reputation = clamp(s.reputation - 8);
-        this.releaseProject(p.id);
-        for (const w of s.workers) w.morale = clamp(w.morale - 3);
-        this.addLog(
-          'A client walked away',
-          `${p.brief.client} missed its deadline. The outstanding ${money(p.fee - (p.production?.paid ?? 0))} commission is lost; reputation −8.`,
-          'bad',
-        );
+      const client = this.client(p.brief.client);
+      if (client) {
+        client.trust = clamp(client.trust - 14);
+        client.lost++;
       }
+      this.projectBonds(p, -6);
+      s.missed++;
+      s.reputation = clamp(s.reputation - 8);
+      this.releaseProject(p.id);
+      for (const w of s.workers) w.morale = clamp(w.morale - 3);
+      this.addLog(
+        'A client walked away',
+        `${p.brief.client} missed its deadline. The outstanding ${money(p.fee - (p.production?.paid ?? 0))} commission is lost; reputation −8.`,
+        'bad',
+      );
     }
   }
   private releaseProject(id: string) {
