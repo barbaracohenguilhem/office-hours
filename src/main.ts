@@ -1,7 +1,6 @@
 import {SHARED_UI,nextGameSpeed} from './game-modes';
-import {mountModeChooser,modeGuide} from './game-mode-ui';
+import './game-chrome.css';
 import {officeVault,lastSaved,parseGame} from './save-vault';
-import {mountSaveUI} from './save-ui';
 import {writeDiary} from './evening-diary';
 import {aggregateSchedule} from './schedule-aggregator';
 import './mobile-day.css';
@@ -15,12 +14,11 @@ import type { PersonalAction } from './personal-life';
 import { homeSceneFor } from './home-scenes';
 import { CAST, STORIES, type Answer } from './shared-moments';
 import './shared-moments.css';
-import {mountPersonalLife} from './personal-life-ui';
-import '@fontsource/dm-sans/400.css';
-import '@fontsource/dm-sans/500.css';
-import '@fontsource/dm-sans/600.css';
-import '@fontsource/dm-sans/700.css';
-import '@fontsource/libre-caslon-display/400.css';
+import '@fontsource/dm-sans/latin-400.css';
+import '@fontsource/dm-sans/latin-500.css';
+import '@fontsource/dm-sans/latin-600.css';
+import '@fontsource/dm-sans/latin-700.css';
+import '@fontsource/libre-caslon-display/latin-400.css';
 import './style.css';
 import './first-day.css';
 import './life-ui.css';
@@ -28,23 +26,19 @@ import { OfficeWorld, STATIONS } from './world';
 import type { Station } from './world';
 import { Simulation, CAREERS, UPGRADES, COWORKERS } from './simulation';
 import type { ActionResult } from './simulation';
-import { launchMinigame } from './minigames';
 import type { MinigameKind } from './minigames';
 import { OfficeAudio } from './audio';
 import { OfficeLife } from './office-life';
 import { OfficePressure } from './office-pressure';
 import { FloorEngine } from './floor-engine';
-import { mountFloorWorkbench } from './floor-workbench';
 import './floor-ui.css';
 import { AfterHours,VENUE_NAMES,type EveningAction } from './after-hours';
-import { mountAfterHours } from './after-hours-ui';
 import type { EveningVenue } from './after-hours-state';
-import { mountWorkdayDesk, type WorkdayTab } from './workday-desk';
+import type { WorkdayTab } from './workday-desk';
 import type { WorkApproach, PressureDifficulty } from './pressure-contract';
 import { OfficePolitics } from './office-politics';
-import { mountPolitics, renderOverheard } from './politics-ui';
 import type { PoliticsEncounter } from './politics-contract';
-import { mountComputer, type ComputerApp } from './computer';
+import type { ComputerApp } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
 import { renderProgressBar, updateProgressBar, syncToggleState } from './a11y-ui';
@@ -107,7 +101,7 @@ let floor=new FloorEngine(sim);
 sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});
 function resetOfficeSystems(){personal=new PersonalLife(sim);life=new OfficeLife(sim);politics=new OfficePolitics(sim);pressure=new OfficePressure(sim);evenings=new AfterHours(sim);floor=new FloorEngine(sim);seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});}
 
-let started=false, paused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
+let started=false, paused=false, modalOpen=false, modalCanClose=true, modalRequestId=0, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
 let saveCleanup:(()=>void)|null=null;
 let minigameCleanup:(()=>void)|null=null;
 let computerCleanup:(()=>void)|null=null;
@@ -134,8 +128,29 @@ let prefs={sound:true,shadows:true};
 try { prefs={...prefs,...JSON.parse(localStorage.getItem('office-hours-preferences')||'{}')}; } catch{}
 audio.enabled=prefs.sound;
 
-try { world=new OfficeWorld(canvas); world.setPlayerColor(sim.state.characterColor||'#dc785a');world.setDecor(sim.state.inventory); }
-catch(error){ app.innerHTML=`<section class="fallback"><span class="eyebrow">OFFICE HOURS</span><h1>Your office needs a little more graphics power.</h1><p>3D graphics could not start in this browser. Open this game in an up-to-date Safari, Chrome, Firefox or Edge browser with hardware acceleration enabled.</p><button class="primary" onclick="location.reload()">Try again</button></section>`;throw error; }
+function loadModal<T>(body:HTMLElement,loader:()=>Promise<T>,mount:(mod:T)=>void,retry:()=>void){
+  const token=modalRequestId;
+  body.innerHTML='<p class="modal-intro" role="status">Loading…</p>';
+  loader().then(
+    mod=>{
+      if(token!==modalRequestId||!modalOpen||!body.isConnected)return;
+      body.innerHTML='';
+      mount(mod);
+      requestAnimationFrame(()=>{
+        if(token!==modalRequestId||!modalOpen)return;
+        if(!modalLayer.contains(document.activeElement)||document.activeElement===modalLayer.querySelector('.modal-close')){
+          body.querySelector<HTMLElement>('button:not([disabled]), input, select, textarea, [tabindex="0"]')?.focus();
+        }
+      });
+    },
+    ()=>{
+      if(token!==modalRequestId||!modalOpen||!body.isConnected)return;
+      body.innerHTML='<p class="modal-intro" role="alert">This panel could not be loaded right now. Check your connection and try again.</p><div class="button-row"><button class="primary" id="modal-retry">Try again</button></div>';
+      const btn=body.querySelector<HTMLButtonElement>('#modal-retry');
+      if(btn){btn.onclick=retry;btn.focus();}
+    },
+  );
+}
 
 function toast(title:string,message='',tone='good'){
   const el=document.createElement('div');el.className=`toast game-feedback ${tone}`;
@@ -214,7 +229,7 @@ function confirmNewGame(){
 function startGame(resume:boolean,confirmed=false){
   if(!resume&&!confirmed&&officeVault.hasPrimary()&&!saved){const name=$<HTMLInputElement>('#player-name')?.value||'Alex';const body=openModal('Replace the local story?','SAVE SAFETY');body.innerHTML='<p>A local save already exists. You can check recovery copies first. Starting over replaces this mode’s active save.</p><button class="primary full" id="check-recovery">Check saves & recovery</button><button class="secondary full" id="replace-new">Start a new life anyway</button>';$('#check-recovery').onclick=showSaves;$('#replace-new').onclick=()=>{closeModal();renderTitle();$<HTMLInputElement>('#player-name').value=name;startGame(false,true);};return;}
   if(resume){const latest=Simulation.load();if(latest){sim=latest;resetOfficeSystems();seenJournal=new Set();}}
-  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;candidate.state.firstDay={step:'walk'};candidate.state.discovery={unlocked:[],deferred:{}};const previous=officeVault.read(),stored=officeVault.write(candidate.serialize(),{protect:true});if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}candidate.state.storageAvailable=stored.ok;sim=candidate;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
+  if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;candidate.state.firstDay={step:'walk'};candidate.state.discovery={unlocked:[],deferred:{}};const previous=officeVault.read(),stored=officeVault.write(candidate.serialize(),{protect:true});if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}candidate.state.storageAvailable=stored.ok;sim=candidate;resetOfficeSystems();seenJournal=new Set();}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
   if(sim.state.phase==='summary'){persist(true);showSummary();}else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
@@ -222,16 +237,20 @@ function startGame(resume:boolean,confirmed=false){
 }
 function showModes(){
   paused=false;const body=openModal(SHARED_UI.modes,'OFFICE HOURS',true,true);
-  mountModeChooser(body,'office',{beforeSwitch:()=>{if(!started)return true;persist(true);return sim.state.storageAvailable;},onBack:closeModal,onSaves:()=>{paused=false;showSaves();}});
+  loadModal(body,()=>import('./game-mode-ui'),({mountModeChooser})=>{
+    mountModeChooser(body,'office',{beforeSwitch:()=>{if(!started)return true;persist(true);return sim.state.storageAvailable;},onBack:closeModal,onSaves:()=>{paused=false;showSaves();}});
+  },showModes);
 }
 function showSaves(){
   if(started)persist(true);
   const body=openModal('Keep your story safe.','SAVES & RECOVERY',true,true);
-  saveCleanup=mountSaveUI(body,officeVault,()=>started?sim.serialize():saved?saved.serialize():null,value=>new Simulation(value).serialize(),raw=>{
-    closeModal();sim=new Simulation(parseGame(raw,'office'));saved=sim;resetOfficeSystems();seenJournal=new Set();
-    pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
-    toast('Story restored','The previous readable story is in Saves & recovery.');
-  });
+  loadModal(body,()=>import('./save-ui'),({mountSaveUI})=>{
+    saveCleanup=mountSaveUI(body,officeVault,()=>started?sim.serialize():saved?saved.serialize():null,value=>new Simulation(value).serialize(),raw=>{
+      closeModal();sim=new Simulation(parseGame(raw,'office'));saved=sim;resetOfficeSystems();seenJournal=new Set();
+      pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};world.stop();paused=false;startGame(true);
+      toast('Story restored','The previous readable story is in Saves & recovery.');
+    });
+  },showSaves);
 }
 function showMore(){
  const body=openModal('Your day, at your pace.','MORE');
@@ -439,6 +458,7 @@ function updateHUD(){
   $('#save-label').textContent=lastSaved({...officeVault.info(),ok:sim.state.storageAvailable&&officeVault.info().ok});
 }
 function openModal(title:string,kicker='',closable=true,wide=false){
+  modalRequestId++;
   if(saveCleanup){saveCleanup();saveCleanup=null;}
   leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
@@ -456,6 +476,7 @@ function openModal(title:string,kicker='',closable=true,wide=false){
   updateHUD();return $('.modal-body');
 }
 function closeModal(){
+  modalRequestId++;
   if(saveCleanup){saveCleanup();saveCleanup=null;}
   leaveMoment();clearHomeScene();
   if(personalCleanup){personalCleanup();personalCleanup=null;}
@@ -476,20 +497,22 @@ function showTasks(){
 }
 function showWorkdayDesk(initialTab:WorkdayTab='queue'){
   const body=openModal('Workday Desk','WORKDAY DESK',true,true);
-  workdayCleanup=mountWorkdayDesk(
-    body,
-    {office:life,pressure,floor,getState:()=>sim.state,getActionCost:action=>sim.getActionCost(action)},
-    {
-      initialTab,
-      onResult:result,
-      onClose:closeModal,
-      onWorkDaily:(station,action)=>{closeModal();travelTo(station,action);},
-      onWorkProject:beginProjectStage,
-      onGoFloor:goFloorStep,
-      onTravelDepartment:changeDepartment,
-      onOpenChat:npcId=>showComputer('chat',npcId),
-    },
-  );
+  loadModal(body,()=>import('./workday-desk'),({mountWorkdayDesk})=>{
+    workdayCleanup=mountWorkdayDesk(
+      body,
+      {office:life,pressure,floor,getState:()=>sim.state,getActionCost:action=>sim.getActionCost(action)},
+      {
+        initialTab,
+        onResult:result,
+        onClose:closeModal,
+        onWorkDaily:(station,action)=>{closeModal();travelTo(station,action);},
+        onWorkProject:beginProjectStage,
+        onGoFloor:goFloorStep,
+        onTravelDepartment:changeDepartment,
+        onOpenChat:npcId=>showComputer('chat',npcId),
+      },
+    );
+  },()=>showWorkdayDesk(initialTab));
 }
 function showPlaces(){
   if(sim.state.phase==='home'){if(evenings.getSnapshot().area==='home')showHomePlaces();else showEvening();return;}
@@ -534,7 +557,9 @@ function showComputer(initialApp:ComputerApp='mail',initialChannel?:string){
       gates,
     });
   };
-  computerCleanup=mountComputer(body,life,{initialApp,initialChannel,getSchedule,onWorkdayDesk:tab=>showWorkdayDesk(tab||'queue'),onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onFloor:featureKnown(sim.state,'equipment')?()=>showFloorBoard():undefined,onEvening:featureKnown(sim.state,'ambitions')?()=>showEvening():undefined,onResult:result,onClose:closeModal});
+  loadModal(body,()=>import('./computer'),({mountComputer})=>{
+    computerCleanup=mountComputer(body,life,{initialApp,initialChannel,getSchedule,onWorkdayDesk:tab=>showWorkdayDesk(tab||'queue'),onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onFloor:featureKnown(sim.state,'equipment')?()=>showFloorBoard():undefined,onEvening:featureKnown(sim.state,'ambitions')?()=>showEvening():undefined,onResult:result,onClose:closeModal});
+  },()=>showComputer(initialApp,initialChannel));
 }
 function showFloorBoard(){
   if(showDiscovery('equipment'))return;
@@ -559,10 +584,12 @@ function performFloorStep(expectedId?:string){
  if(sim.state.minute+7>=issue.deadline){toast('The window is closing','This repair needs seven minutes before the deadline. You can still continue with your other work.','bad');return;}
  const body=openModal(issue.title,'HANDS ON · THE CLOCK WAITS',true,true);document.body.classList.add('working-floor');
  currentActivity='repair';world.setPlayerActivity('repair');let submitted=false;
- floorWorkbenchCleanup=mountFloorWorkbench(body,{kind:issue.puzzle.kind,seed:issue.puzzle.seed,difficulty:issue.puzzle.difficulty,title:issue.title,onCancel:closeModal,onComplete:quality=>{
-  if(submitted)return;submitted=true;closeModal();
-  const r=floor.act({type:'repair',eventId:issue.id,quality,position:world.getPlayerPosition(),department:world.getDepartment()});result(r);
- }});
+ loadModal(body,()=>import('./floor-workbench'),({mountFloorWorkbench})=>{
+  floorWorkbenchCleanup=mountFloorWorkbench(body,{kind:issue.puzzle.kind,seed:issue.puzzle.seed,difficulty:issue.puzzle.difficulty,title:issue.title,onCancel:closeModal,onComplete:quality=>{
+   if(submitted)return;submitted=true;closeModal();
+   const r=floor.act({type:'repair',eventId:issue.id,quality,position:world.getPlayerPosition(),department:world.getDepartment()});result(r);
+  }});
+ },()=>{closeModal();performFloorStep(issue.id);});
 }
 function updateFloorWorldUI(){
  const marker=$('#floor-marker'),speech=$('#floor-speech');
@@ -580,7 +607,9 @@ function updateFloorWorldUI(){
 function showPersonal(initial:'today'|'pursuits'|'people'|'memories'='today'){
   if(showDiscovery('ambitions'))return;
  const body=openModal('A whole life.','OFFICE HOURS · BEYOND YOUR JOB TITLE',true,true);
- personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial,stageHomeAction);
+ loadModal(body,()=>import('./personal-life-ui'),({mountPersonalLife})=>{
+  personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial,stageHomeAction);
+ },()=>showPersonal(initial));
 }
 function availableMoment(){
  const visit=personal.invitation;if(!visit||sim.state.officeLife?.department!=='studio')return null;
@@ -669,7 +698,9 @@ function addInvitation(host:HTMLElement){
 function showEvening(initialTab:'tonight'|'ambitions'|'memories'='tonight',venue?:EveningVenue){
   if(showDiscovery('ambitions'))return;
   const body=openModal(venue?VENUE_NAMES[venue]:'A life beyond the desk.',venue?'THE NEIGHBORHOOD · YOUR EVENING':'PLANS · PEOPLE · THE THINGS THAT MATTER',true,true);
-  eveningCleanup=mountAfterHours(body,evenings,{initialTab,venue,onResult:result,onVisit:visitVenue,onTravel:area=>changeEveningArea(area,area==='home'),onChoice:(choiceId,place)=>submitEveningAction({type:'choice',choiceId,venue:place},place),onActivity:(id,place)=>submitEveningAction({type:'activity',id,venue:place},place),onClose:closeModal});
+  loadModal(body,()=>import('./after-hours-ui'),({mountAfterHours})=>{
+    eveningCleanup=mountAfterHours(body,evenings,{initialTab,venue,onResult:result,onVisit:visitVenue,onTravel:area=>changeEveningArea(area,area==='home'),onChoice:(choiceId,place)=>submitEveningAction({type:'choice',choiceId,venue:place},place),onActivity:(id,place)=>submitEveningAction({type:'activity',id,venue:place},place),onClose:closeModal});
+  },()=>showEvening(initialTab,venue));
 }
 function changeEveningArea(area:'home'|'neighborhood',openHome=false){
   pendingStation=null;pendingAction=null;world.stop();closeModal();const r=evenings.act({type:'travel',area});result(r);
@@ -711,17 +742,21 @@ function playProjectStage(projectId:string,stageId:string,approach:WorkApproach)
   currentActivity=stage.station==='desk'?'typing':'idle';world.setPlayerActivity(currentActivity);
   let finished=false;
   const seed=Array.from(`${projectId}/${stageId}/${stage.attempts}`).reduce((v,c)=>(Math.imul(v,31)+c.charCodeAt(0))>>>0,sim.state.seed);
-  minigameCleanup=launchMinigame(stage.action,body,quality=>{
-    if(finished)return;finished=true;closeModal();
-    const r=pressure.act({type:'work',projectId,stageId,approach,quality});result(r);
-    if(sim.state.phase==='office')showProjects();
-  },seed,{difficulty:currentWorkDifficulty()});
+  loadModal(body,()=>import('./minigames'),({launchMinigame})=>{
+    minigameCleanup=launchMinigame(stage.action,body,quality=>{
+      if(finished)return;finished=true;closeModal();
+      const r=pressure.act({type:'work',projectId,stageId,approach,quality});result(r);
+      if(sim.state.phase==='office')showProjects();
+    },seed,{difficulty:currentWorkDifficulty()});
+  },()=>playProjectStage(projectId,stageId,approach));
 }
 function showPolitics(initialTab:'promotion'|'notes'|'results'='promotion'){
   if(showDiscovery('elections'))return;
   politics.sync();const body=openModal('One chair. Three candidates.','THE DIRECTOR SELECTION',true,true);
   body.closest('.modal')?.classList.add('politics-modal');
-  politicsCleanup=mountPolitics(body,politics,{initialTab,onResult:result,onFindEncounter:findEncounter});
+  loadModal(body,()=>import('./politics-ui'),({mountPolitics})=>{
+    politicsCleanup=mountPolitics(body,politics,{initialTab,onResult:result,onFindEncounter:findEncounter});
+  },()=>showPolitics(initialTab));
 }
 function findEncounter(encounter:PoliticsEncounter){
   closeModal();
@@ -740,7 +775,10 @@ function listenNearby(){
   if(!r.ok||sim.state.phase!=='office')return;
   const body=openModal('A word in the hallway.','OVERHEARD AT MERIDIAN',true,true);
   body.closest('.modal')?.classList.add('politics-modal');
-  politicsCleanup=renderOverheard(body,politics,nearby.encounterId,{onResult:result,onNotebook:()=>showPolitics('notes'),onClose:closeModal});
+  const encounterId=nearby.encounterId;
+  loadModal(body,()=>import('./politics-ui'),({renderOverheard})=>{
+    politicsCleanup=renderOverheard(body,politics,encounterId,{onResult:result,onNotebook:()=>showPolitics('notes'),onClose:closeModal});
+  },()=>{const retryBody=openModal('A word in the hallway.','OVERHEARD AT MERIDIAN',true,true);retryBody.closest('.modal')?.classList.add('politics-modal');loadModal(retryBody,()=>import('./politics-ui'),({renderOverheard})=>{politicsCleanup=renderOverheard(retryBody,politics,encounterId,{onResult:result,onNotebook:()=>showPolitics('notes'),onClose:closeModal});},()=>showPolitics('notes'));});
 }
 function showCustomize(){
   const body=openModal('Make it yours.','YOUR HOME & DESK');
@@ -847,9 +885,13 @@ function playActivity(kind:MinigameKind){
   const names={inbox:'The inbox',report:'The report',printer:'The printer',meeting:'The meeting',archive:'The archive'};
   const body=openModal(names[kind],`${sim.getActionCost(kind)} MINUTES · WORK ASSIGNMENT`,true,true);
   const session={finished:false};
-  minigameCleanup=launchMinigame(kind,body,quality=>{
-    if(session.finished)return;session.finished=true;closeModal();const r=sim.act(kind,quality);if(r.ok&&kind==='inbox')progressOpening('worked');result(r);
-  },sim.state.day*163+sim.state.completed*31+Math.floor(sim.state.minute),{difficulty:openingActive()&&kind==='inbox'?'relaxed':currentWorkDifficulty()});
+  const seed=sim.state.day*163+sim.state.completed*31+Math.floor(sim.state.minute);
+  const difficulty=openingActive()&&kind==='inbox'?'relaxed':currentWorkDifficulty();
+  loadModal(body,()=>import('./minigames'),({launchMinigame})=>{
+    minigameCleanup=launchMinigame(kind,body,quality=>{
+      if(session.finished)return;session.finished=true;closeModal();const r=sim.act(kind,quality);if(r.ok&&kind==='inbox')progressOpening('worked');result(r);
+    },seed,{difficulty});
+  },()=>playActivity(kind));
 }
 function showPeople(){
   const body=openModal('People, not just coworkers.','THE LIVES AROUND YOU');
@@ -947,8 +989,12 @@ function showNeeds(){
 }
 function showHelp(){
   const body=openModal(SHARED_UI.help,'OFFICE HOURS / OFFICE LIFE');
+  const token=modalRequestId;
   body.innerHTML=`<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. You can also use WASD, arrow keys or the touch joystick.</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. Switch camera views with C or the 3D button. At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div>${renderKeyboardGuide('office')}<p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
-  body.insertAdjacentHTML('afterbegin',modeGuide('office'));
+  import('./game-mode-ui').then(({modeGuide})=>{
+    if(token!==modalRequestId||!modalOpen||!body.isConnected)return;
+    body.insertAdjacentHTML('afterbegin',modeGuide('office'));
+  }).catch(()=>{});
 }
 function toggleSound(){prefs.sound=!prefs.sound;audio.setEnabled(prefs.sound);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{};document.querySelectorAll('.sound-button').forEach(b=>{b.innerHTML=icon(prefs.sound?'sound':'mute');syncToggleState(b,prefs.sound);});}
 function showPause(){
@@ -1043,10 +1089,10 @@ canvas.addEventListener('pointerup',e=>{
   leaveMoment();clearHomeScene();if(p.station){if(openingActive()){openingAction();}else travelTo(p.station.id);}else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
 });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
+canvas.addEventListener('wheel',e=>{if(modalOpen||!world)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();paused=true;toast('The 3D view paused','Your progress is saved. The graphics will recover when available.','bad');persist()});
 canvas.addEventListener('webglcontextrestored',()=>{paused=false;toast('Back in the office.','The 3D view has recovered.')});
-window.addEventListener('resize',()=>world.resize());
+window.addEventListener('resize',()=>world?.resize());
 
 function updateWorldReaction(){
   const button=$<HTMLButtonElement>('#world-reaction');if(!button)return;
@@ -1121,5 +1167,17 @@ function frame(now:number){
     }}
   }
 }
-if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;}
-renderTitle();requestAnimationFrame(frame);
+async function boot(){
+  try {
+    world=await OfficeWorld.create(canvas);
+    world.setPlayerColor(sim.state.characterColor||'#dc785a');
+    world.setDecor(sim.state.inventory);
+    if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;}
+    renderTitle();
+    requestAnimationFrame(frame);
+  } catch(error) {
+    app.innerHTML=`<section class="fallback"><span class="eyebrow">OFFICE HOURS</span><h1>Your office needs a little more graphics power.</h1><p>3D graphics could not start in this browser. Open this game in an up-to-date Safari, Chrome, Firefox or Edge browser with hardware acceleration enabled.</p><button class="primary" onclick="location.reload()">Try again</button></section>`;
+    console.error(error);
+  }
+}
+boot();

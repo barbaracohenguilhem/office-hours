@@ -1,6 +1,7 @@
 import type { StudioData } from './studio-contract';
 import type { StudioStoryKind, StudioStoryMemory, StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews } from './studio-stories';
+import './studio-stories-ui.css';
 
 const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 const initials = (name: string): string => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => Array.from(part)[0] ?? '').join('').toUpperCase();

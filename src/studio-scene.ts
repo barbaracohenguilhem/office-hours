@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SoftwareRenderer } from './software-renderer';
+import type { SoftwareRenderer } from './software-renderer';
 import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract';
 import type { StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories';
@@ -25,6 +25,7 @@ export class StudioScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-16,16,11,-11,.1,180);
   readonly renderer: THREE.WebGLRenderer | SoftwareRenderer;
+  private readonly usingSoftwareRenderer: boolean;
   private world = new THREE.Group();
   private canopy = new THREE.Group();
   private furniture = new Map<string,FurnitureVisual>();
@@ -109,17 +110,31 @@ export class StudioScene {
   private contextLost = (event:Event) => {event.preventDefault();this.canvas.dataset.context='lost';};
   private contextRestored = () => {delete this.canvas.dataset.context;this.resize();};
 
-  constructor(private canvas:HTMLCanvasElement) {
+  static async create(canvas:HTMLCanvasElement):Promise<StudioScene> {
     const attrs:WebGLContextAttributes={antialias:true,alpha:false,powerPreference:'high-performance'};
     let gl:WebGL2RenderingContext|null=null;
     try { gl=canvas.getContext('webgl2',attrs); } catch { /* Canvas rendering remains available. */ }
-    if(gl) this.renderer=new THREE.WebGLRenderer({canvas,context:gl,...attrs});
-    else this.renderer=new SoftwareRenderer(canvas);
+    let renderer:THREE.WebGLRenderer|SoftwareRenderer;
+    let usingSoftware=false;
+    if(gl){
+      try { renderer=new THREE.WebGLRenderer({canvas,context:gl,...attrs}); }
+      catch { const { SoftwareRenderer } = await import('./software-renderer'); renderer=new SoftwareRenderer(canvas); usingSoftware=true; }
+    } else {
+      const { SoftwareRenderer } = await import('./software-renderer');
+      renderer=new SoftwareRenderer(canvas);
+      usingSoftware=true;
+    }
+    return new StudioScene(canvas,renderer,usingSoftware);
+  }
+
+  private constructor(private canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer|SoftwareRenderer,usingSoftwareRenderer:boolean) {
+    this.renderer=renderer;
+    this.usingSoftwareRenderer=usingSoftwareRenderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.15;
-    this.renderer.shadowMap.enabled=!(this.renderer instanceof SoftwareRenderer);
+    this.renderer.shadowMap.enabled=!this.usingSoftwareRenderer;
     this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     this.scene.background=new THREE.Color('#d9e0db');
     this.scene.add(this.hemisphere);
