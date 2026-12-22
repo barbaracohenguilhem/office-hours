@@ -293,3 +293,24 @@
   .studio-panels .stp-request-options > div { grid-template-columns: 1fr; }
   .studio-panels .stp-request-options .stp-button { grid-column: 1; grid-row: auto; justify-self: start; max-width: none; margin-top: 12px; }
 }
+
+/* Inline project staffing roster, readiness strip, and direct fulfillment actions. */
+.studio-panels .stp-roster { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--stp-line); }
+.studio-panels .stp-roster > .stp-kicker { margin-bottom: 8px; }
+.studio-panels .stp-roster-list { display: grid; gap: 6px; }
+.studio-panels .stp-roster-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.studio-panels .stp-roster-meta { font-size: 14px; line-height: 1.4; min-width: 0; color: var(--stp-muted); }
+.studio-panels .stp-roster-meta > strong { color: var(--stp-ink); }
+.studio-panels .stp-roster-promise { color: var(--stp-red); font-weight: 600; }
+.studio-panels .stp-roster-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.studio-panels .stp-roster-btn { min-height: 44px; padding: 8px 14px; font-size: 13px; white-space: nowrap; }
+.studio-panels .stp-link-btn { border: 0; background: transparent; color: var(--stp-muted); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 8px 6px; white-space: nowrap; }
+.studio-panels .stp-link-btn:hover:not(:disabled) { color: var(--stp-ink); }
+.studio-panels .stp-readiness { margin: 14px 0; background: #f3f3ea; padding: 0 12px; border: 1px solid var(--stp-line); }
+.studio-panels .stp-req-item { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio-panels .stp-req-place { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+.studio-panels .stp-promise-actions { margin-top: 12px; margin-bottom: 4px; }
+@media (max-width: 540px) {
+  .studio-panels .stp-roster-row { flex-wrap: wrap; align-items: flex-start; }
+  .studio-panels .stp-roster-actions { width: 100%; justify-content: flex-end; }
+}
