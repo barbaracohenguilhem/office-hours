@@ -3,7 +3,7 @@
 .first-day .objective,.first-day .career-chip,.first-day .money-chip,
 .first-day .interaction-wrap,.first-day #speed-button,.first-day .day-progress,
 .first-day #floor-marker,.first-day #floor-speech,.first-day #photo-button,
-.first-day #pause-difficulty,.first-day #pause-help{display:none!important}
+.first-day #pause-help{display:none!important}
 #first-day-card{position:absolute;left:27px;bottom:38px;width:340px;max-width:calc(100vw - 32px);padding:23px;background:var(--cream);border:1px solid #fff9;border-top:3px solid var(--orange);border-radius:10px;box-shadow:0 8px 36px #18372a24}
 #first-day-progress{font-size:10px;letter-spacing:.12em}
 #first-day-title{font:34px/1.05 var(--display);font-weight:400;margin:12px 0}
