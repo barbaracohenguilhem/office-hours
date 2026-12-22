@@ -1,0 +1,7 @@
+pre-commit:
+  commands:
+    biome:
+      glob: '*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc,css}'
+      exclude:
+        - 'package-lock.json'
+      run: npx --no-install biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
