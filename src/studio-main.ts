@@ -7,6 +7,7 @@ import './studio.css';
 import './studio-living.css';
 import { StudioEngine } from './studio-engine';
 import { StudioScene } from './studio-scene';
+import { bindContextLossGuard, type ContextLossGuard } from './renderer-init';
 import { renderStudioPanel } from './studio-panels';
 import { mountFloorWorkbench } from './floor-workbench';
 import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioStoryBusy } from './studio-stories';
@@ -21,7 +22,9 @@ const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=docu
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const money=(value:number)=>`${value<0?'−':''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;
 const SAVE_KEY='office-hours-independent-v1';
-const app=$('#studio-app'),modal=$('#studio-modal'),labels=$('#studio-labels'),canvas=$<HTMLCanvasElement>('#studio-world');
+const app=$('#studio-app'),modal=$('#studio-modal'),labels=$('#studio-labels');
+let canvas=$<HTMLCanvasElement>('#studio-world');
+let contextGuard:ContextLossGuard|null=null;
 let restored:unknown=null, storageOK=true;
 try{const raw=localStorage.getItem(SAVE_KEY);if(raw)restored=JSON.parse(raw);}catch{storageOK=false;}
 let engine=new StudioEngine(restored);
@@ -226,10 +229,16 @@ function handlePick(clientX:number,clientY:number){
  if(picked.workerId){const story=getStudioStoryViews(engine.state).find(view=>view.status==='decision'&&view.workerIds.includes(picked.workerId!));if(story)showStory(story.id);else showPanel('team');return;}
  if(picked.furnitureId){scene.setSelection(picked.furnitureId);showPanel('furniture',picked.furnitureId);return;}
 }
-canvas.addEventListener('pointerdown',e=>{pointerDown={x:e.clientX,y:e.clientY};});
-canvas.addEventListener('pointerup',e=>{if(pointerDown&&Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y)<10)handlePick(e.clientX,e.clientY);pointerDown=null;});
-canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touch'||modalOpen)return;const pick=scene.pick(e.clientX,e.clientY);if(pick){activeBuild.col=pick.col;activeBuild.row=pick.row;updateGhost();}});
-canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
+function bindCanvasEvents(activeCanvas:HTMLCanvasElement){
+ activeCanvas.addEventListener('pointerdown',e=>{if(contextGuard?.isLost())return;pointerDown={x:e.clientX,y:e.clientY};});
+ activeCanvas.addEventListener('pointerup',e=>{if(!contextGuard?.isLost()&&pointerDown&&Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y)<10)handlePick(e.clientX,e.clientY);pointerDown=null;});
+ activeCanvas.addEventListener('pointermove',e=>{if(contextGuard?.isLost()||!activeBuild||e.pointerType==='touch'||modalOpen)return;const pick=scene.pick(e.clientX,e.clientY);if(pick){activeBuild.col=pick.col;activeBuild.row=pick.row;updateGhost();}});
+ activeCanvas.addEventListener('wheel',e=>{if(contextGuard?.isLost()||modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
+ contextGuard=bindContextLossGuard(activeCanvas,{
+  onLost:()=>{pointerDown=null;if(started)save();updateSound();notify('The 3D view paused','Your progress is saved. The studio will recover when available.',true);},
+  onRestored:()=>{lastFrame=performance.now();scene.resize();updateSound();notify('Back in the studio.','The 3D view has recovered.');},
+ });
+}
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
  if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
@@ -350,16 +359,18 @@ function updateWorkerLabels(){
 }
 function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
- sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
+ sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!contextGuard?.isLost()||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
 document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
 document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
- const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
+ const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;
+ if(contextGuard?.isLost()){requestAnimationFrame(frame);return;}
+ visualTime+=dt;
  if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
  scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;saveClock+=dt;
  if(hudClock>.3){hudClock=0;syncView();updateWorkerLabels();updateSound();if(started&&engine.state.phase!=='playing')checkPhase();}
  if(saveClock>4){saveClock=0;if(started)save();}
  requestAnimationFrame(frame);
 }
-try{scene=new StudioScene(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}
+try{scene=new StudioScene(canvas);canvas=scene.renderer.domElement;bindCanvasEvents(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}

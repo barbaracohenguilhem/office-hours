@@ -13,6 +13,7 @@ import '@fontsource/libre-caslon-display/400.css';
 import './style.css';
 import './life-ui.css';
 import { OfficeWorld, STATIONS } from './world';
+import { bindContextLossGuard } from './renderer-init';
 import type { Station } from './world';
 import { Simulation, CAREERS, UPGRADES, COWORKERS } from './simulation';
 import type { ActionResult } from './simulation';
@@ -78,7 +79,8 @@ const icons:Record<string,string>={
 };
 const icon=(name:string,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.bag}</svg>`;
 const money=(n:number)=>`${n<0?'−':''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
-const app=$('#app'), modalLayer=$('#modal-layer'), canvas=$<HTMLCanvasElement>('#world');
+const app=$('#app'), modalLayer=$('#modal-layer');
+let canvas=$<HTMLCanvasElement>('#world');
 const audio=new OfficeAudio();
 let world:OfficeWorld;
 let saved=Simulation.load();
@@ -121,7 +123,7 @@ let prefs={sound:true,shadows:true};
 try { prefs={...prefs,...JSON.parse(localStorage.getItem('office-hours-preferences')||'{}')}; } catch{}
 audio.enabled=prefs.sound;
 
-try { world=new OfficeWorld(canvas); world.setPlayerColor(sim.state.characterColor||'#dc785a');world.setDecor(sim.state.inventory); }
+try { world=new OfficeWorld(canvas); canvas=world.renderer.domElement; world.setPlayerColor(sim.state.characterColor||'#dc785a');world.setDecor(sim.state.inventory); }
 catch(error){ app.innerHTML=`<section class="fallback"><span class="eyebrow">OFFICE HOURS</span><h1>Your office needs a little more graphics power.</h1><p>3D graphics could not start in this browser. Open this game in an up-to-date Safari, Chrome, Firefox or Edge browser with hardware acceleration enabled.</p><button class="primary" onclick="location.reload()">Try again</button></section>`;throw error; }
 
 function toast(title:string,message='',tone='good'){
@@ -823,7 +825,7 @@ window.addEventListener('beforeunload',persist);
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{
-  if(!started||modalOpen)return;
+  if(!started||modalOpen||contextGuard.isLost())return;
   if(drag){world.rotate((e.clientX-lastX)*.006);lastX=e.clientX;return;}
   const target=world.pick(e.clientX,e.clientY),el=$('#station-hover');
   if(target?.station){el.hidden=false;el.innerHTML=`${icon(stationIcon(target.station.id))}<span>${escape(target.station.name)}</span>`;el.style.left=`${Math.min(innerWidth-190,e.clientX+16)}px`;el.style.top=`${Math.min(innerHeight-100,e.clientY-42)}px`;canvas.style.cursor='pointer'}
@@ -831,19 +833,21 @@ canvas.addEventListener('pointermove',e=>{
 });
 canvas.addEventListener('pointerleave',()=>{if(started)$('#station-hover').hidden=true;drag=false});
 canvas.addEventListener('pointerup',e=>{
-  const wasDrag=drag;drag=false;if(!started||modalOpen||paused||photoMode||wasDrag||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>12)return;
+  const wasDrag=drag;drag=false;if(!started||modalOpen||paused||contextGuard.isLost()||photoMode||wasDrag||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>12)return;
   const p=world.pick(e.clientX,e.clientY);if(!p)return;
   leaveMoment();clearHomeScene();if(p.station)travelTo(p.station.id);else{pendingStation=null;pendingAction=null;releaseSeatedPose();world.goTo(p.x,p.z);$('#movement-hint').textContent='Click a station to see what you can do.'}
 });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();paused=true;toast('The 3D view paused','Your progress is saved. The graphics will recover when available.','bad');persist()});
-canvas.addEventListener('webglcontextrestored',()=>{paused=false;toast('Back in the office.','The 3D view has recovered.')});
+canvas.addEventListener('wheel',e=>{if(modalOpen||contextGuard.isLost())return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
+const contextGuard=bindContextLossGuard(canvas,{
+  onLost:()=>{keys.clear();joystick={x:0,y:0};drag=false;toast('The 3D view paused','Your progress is saved. The graphics will recover when available.','bad');persist();},
+  onRestored:()=>{lastFrame=performance.now();world.resize();toast('Back in the office.','The 3D view has recovered.');},
+});
 window.addEventListener('resize',()=>world.resize());
 
 function frame(now:number){
   requestAnimationFrame(frame);
-  const elapsed=Math.min(.25,(now-lastFrame)/1000),dt=Math.min(.1,elapsed);lastFrame=now;if(document.hidden)return;
+  const elapsed=Math.min(.25,(now-lastFrame)/1000),dt=Math.min(.1,elapsed);lastFrame=now;if(document.hidden||contextGuard.isLost())return;
   worldTime+=dt;
   const active=started&&!modalOpen&&!paused&&!photoMode&&(sim.state.phase==='office'||sim.state.phase==='home');
   if(active){
