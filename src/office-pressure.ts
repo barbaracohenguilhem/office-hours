@@ -74,7 +74,10 @@ export class OfficePressure implements PressureBridge {
   if(this.syncing)return;this.syncing=true;
   try{
    const s=this.s,d=this.data;
-   if(!featureKnown(s,'contracts')){d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;}
+   if(!featureKnown(s,'contracts')){
+    if(d.day!==s.day&&d.pendingDifficulty){d.difficulty=d.pendingDifficulty;d.pendingDifficulty=null;}
+    d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;
+   }
    if(d.day!==s.day){
     // Jobs cannot complete overnight when the player ended the assigned shift early.
     for(const j of d.jobs.filter(j=>j.status==='working'&&j.dueDay<s.day))this.interrupt(j);
@@ -154,13 +157,13 @@ export class OfficePressure implements PressureBridge {
   return{id:p.id,title:p.title,client:p.client,brief:p.brief,stretch:p.stretch,scope:p.scope,status:p.status,deadline:stamp(p.deadlineDay,p.deadlineMinute),deadlineDay:p.deadlineDay,deadlineMinute:p.deadlineMinute,remainingMinutes:Math.round(this.remaining(p)),reward:this.reward(p),standingReward:p.recovery?20:p.scope==='bold'?14:p.scope==='lean'?7:11,estimatedMinutes:this.estimate(p),capacityLabel:`${this.estimate(p)} minutes of focused work and checks remain`,quality:this.projectQuality(p),qualityTarget:target,debt:p.debt,stages,scopeChoices,choices,setback:{title:def.setback,forecast:def.forecast,status:p.setback,detail:p.setback==='forecast'?def.forecast:p.setback==='resolved'?p.recovery?'Recovery briefs avoid uncertain outside dependencies.':`Resolved: ${p.setbackChoice||'agreed scope'}.`:def.detail,choices:[choice('verify','Verify it yourself','40 minutes and 8 energy. Preserves the full promise and client standing.',resolveReason||this.roomFor(40)),choice('specialist','Commission a specialist','5 minutes and $25 team budget, then 2 correction points to review. Preserves scope; does not finish the next stage.',resolveReason||((s.officeLife?.budget??0)<25?'Needs $25 team budget; Morgan can provide support.':this.roomFor(5))),choice('cut','Reduce the promise','10 minutes, −2 client standing and lean-scope payout. Removes uncertainty by committing to less.',resolveReason||this.roomFor(10))]},deliverable:!deliveryReason,deliveryReason,outcome:p.outcome};
  }
  act(action:PressureAction):ActionResult {
-  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   this.sync();const s=this.s,d=this.data;
   if(action.type==='difficulty'){
    if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return fail('Choose a valid pace','Choose relaxed, standard or demanding.');
    d.pendingDifficulty=action.difficulty===d.difficulty?null:action.difficulty;
    return{ok:true,title:d.pendingDifficulty?'Pace set for next shift':'Current pace retained',message:d.pendingDifficulty?`${action.difficulty} begins next shift. Existing contracts keep their original deadlines and quality targets.`:'Your current pace will continue.'};
   }
+  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   if(action.type==='acceptStretch'){
    const offer=this.getSnapshot().stretchOffer;if(!offer.available)return fail('No extra commitment right now',offer.reason);
    this.create(true);return this.finish({ok:true,title:'A second promise is on the board',message:'The stretch brief shares your time and team. Its forecast and deadline are visible before you begin.'},10);
@@ -183,7 +186,7 @@ export class OfficePressure implements PressureBridge {
     d.jobs.push({id:`${p.id}-${stage.id}-job-${count+1}`,projectId:p.id,stageId:stage.id,npcId:action.npcId,day:s.day,dueDay:s.day,dueMinute:s.minute+8+option.minutes,quality:option.quality,status:'working'});
     return this.finish({ok:true,title:`Handed to ${option.name}`,message:`$18 team budget used. Expected ${Math.round(option.quality*100)}% quality at ${time(s.minute+8+option.minutes)}. ${option.quality<this.target(p)?'This forecast is below the required quality; plan a revision.':'The forecast meets the current target.'} Closing the shift before handover interrupts the assignment.`},8);
    }
-   if(!Object.prototype.hasOwnProperty.call(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('A real work result is required','Complete the project minigame and submit its quality.');
+   if(!Object.hasOwn(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('A real work result is required','Complete the project minigame and submit its quality.');
    const approach=APPROACH[action.approach];reason=this.roomFor(approach.minutes);if(reason)return fail('Not enough time',reason);
    const needsPenalty=this.needsPenalty(),quality=clamp(action.quality+approach.modifier-pressureWorkPenalty(d)-needsPenalty,0,1);
    this.recordStage(p,stage,quality,action.approach==='rush');d.fatigue=clamp(d.fatigue+approach.fatigue);
