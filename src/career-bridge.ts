@@ -2,10 +2,10 @@ import { STORIES, CAST } from './shared-moments.ts';
 import type { Person } from './personal-life.ts';
 import type { StudioData, StudioBond } from './studio-contract.ts';
 
-export const OFFICE_SAVE_KEY = 'office-hours-save-v1';
-export const STUDIO_SAVE_KEY = 'office-hours-independent-v1';
+const OFFICE_SAVE_KEY = 'office-hours-save-v1';
+const STUDIO_SAVE_KEY = 'office-hours-independent-v1';
 
-export interface CarriedKeepsake {
+interface CarriedKeepsake {
   person: Person;
   name: string;
   day: number;
@@ -17,7 +17,7 @@ export interface CarriedKeepsake {
   fromHome: string;
 }
 
-export interface CarriedMemory {
+interface CarriedMemory {
   id: string;
   day: number;
   title: string;
@@ -46,7 +46,7 @@ export interface OfficeCareerLegacy {
   syncedAt: number;
 }
 
-export interface StudioCareerLegacy {
+interface StudioCareerLegacy {
   version: 1;
   studioName: string;
   founderName: string;

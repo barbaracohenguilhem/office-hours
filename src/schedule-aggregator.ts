@@ -5,20 +5,20 @@ import type { FloorEngine } from './floor-engine.ts';
 import type { AfterHours } from './after-hours.ts';
 import { VENUE_NAMES } from './after-hours.ts';
 
-export type FloorSnapshot = ReturnType<FloorEngine['getSnapshot']>;
-export type AfterHoursSnapshot = ReturnType<AfterHours['getSnapshot']>;
+type FloorSnapshot = ReturnType<FloorEngine['getSnapshot']>;
+type AfterHoursSnapshot = ReturnType<AfterHours['getSnapshot']>;
 
-export type ScheduleSource = 'office' | 'projects' | 'politics' | 'floor' | 'evening';
-export type ScheduleActionTarget = 'projects' | 'politics' | 'floor' | 'evening';
+type ScheduleSource = 'office' | 'projects' | 'politics' | 'floor' | 'evening';
+type ScheduleActionTarget = 'projects' | 'politics' | 'floor' | 'evening';
 
-export interface ScheduleGates {
+interface ScheduleGates {
   contracts?: boolean;
   elections?: boolean;
   equipment?: boolean;
   ambitions?: boolean;
 }
 
-export interface ScheduleInput {
+interface ScheduleInput {
   office: OfficeSnapshot;
   pressure?: PressureSnapshot | null;
   politics?: PoliticsSnapshot | null;
@@ -27,7 +27,7 @@ export interface ScheduleInput {
   gates?: ScheduleGates;
 }
 
-export interface ScheduleEntry {
+interface ScheduleEntry {
   id: string;
   day: number;
   title: string;
@@ -43,7 +43,7 @@ export interface ScheduleEntry {
   urgent?: boolean;
 }
 
-export interface AggregatedSchedule {
+interface AggregatedSchedule {
   currentDay: number;
   days: number[];
   entries: ScheduleEntry[];
@@ -77,7 +77,7 @@ export function parseClockMinutes(stamp: string): number {
   return hours * 60 + Number(m[2]);
 }
 
-export function formatClockMinutes(minutes: number): string {
+function formatClockMinutes(minutes: number): string {
   const clamped = Math.max(0, Math.floor(minutes));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;

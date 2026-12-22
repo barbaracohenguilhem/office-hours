@@ -3,9 +3,9 @@ import { CASE_DEFINITIONS } from './office-cases.ts';
 import { STORIES } from './shared-moments.ts';
 import type { Person } from './personal-life.ts';
 
-export type VoiceTone = 'warm' | 'guarded' | 'strained' | 'steady';
+type VoiceTone = 'warm' | 'guarded' | 'strained' | 'steady';
 
-export interface OfficeColleagueVoice {
+interface OfficeColleagueVoice {
   npcId: string;
   name: string;
   greeting: string;
@@ -15,12 +15,12 @@ export interface OfficeColleagueVoice {
   promiseNote?: string;
 }
 
-export interface OfficeMoodBadge {
+interface OfficeMoodBadge {
   label: string;
   tone: VoiceTone;
 }
 
-export interface OfficeEmptyDeskStory {
+interface OfficeEmptyDeskStory {
   npcId: string;
   name: string;
   role: string;
@@ -32,14 +32,14 @@ export interface OfficeEmptyDeskStory {
   deskCue: 'tense' | 'warm' | 'busy' | 'steady';
 }
 
-export interface OfficeClientVoice {
+interface OfficeClientVoice {
   speaker: string;
   quote: string;
   reason: string;
   tone: VoiceTone;
 }
 
-export interface OfficeTeamPulse {
+interface OfficeTeamPulse {
   moraleNote: string;
   confidenceNote: string;
 }
@@ -90,7 +90,7 @@ export function officeMoodBadge(voice: OfficeColleagueVoice, rawMood: string): O
   return { label: /preoccupied/i.test(rawMood) ? 'Steady' : rawMood, tone: 'steady' };
 }
 
-export interface ContextualCoffeeInvitation {
+interface ContextualCoffeeInvitation {
   eyebrow: string;
   quote: string;
   tone: VoiceTone;

@@ -20,7 +20,7 @@ import './workday-desk.css';
 
 export type { WorkdayTab };
 
-export interface WorkdayDeskDeps {
+interface WorkdayDeskDeps {
   office: OfficeBridge;
   pressure: PressureBridge;
   floor: FloorEngine;
@@ -28,7 +28,7 @@ export interface WorkdayDeskDeps {
   getActionCost: (action: string) => number;
 }
 
-export interface WorkdayDeskOptions {
+interface WorkdayDeskOptions {
   initialTab?: WorkdayTab;
   onResult: (result: ActionResult) => void;
   onClose: () => void;
@@ -65,7 +65,7 @@ let instanceCounter = 0;
 /**
  * Unified Workday Desk modal combining Today's Queue, Capacity & Pace, and Team & Office.
  */
-export function mountWorkdayDesk(
+function mountWorkdayDesk(
   container: HTMLElement,
   deps: WorkdayDeskDeps,
   options: WorkdayDeskOptions,

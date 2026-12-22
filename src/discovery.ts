@@ -3,7 +3,7 @@ import {firstDayActive} from './first-day.ts';
 import {freshPoliticsCycle} from './politics-state.ts';
 
 export const FEATURES = ['equipment','ambitions','contracts','elections'] as const;
-export type Feature = typeof FEATURES[number];
+type Feature = typeof FEATURES[number];
 export interface Discovery { unlocked: Feature[]; deferred: Partial<Record<Feature,number>> }
 export function restoreDiscovery(value:unknown,day:number):Discovery|undefined {
   if(!value||typeof value!=='object'||!('unlocked' in value)||!Array.isArray(value.unlocked))return;
@@ -48,7 +48,7 @@ export function introduceFeature(s:GameState,id:Feature):boolean {
   }
   return true;
 }
-export const DISCOVERY_STORIES:Record<Feature,{speaker:string;title:string;invitation:string;scene:string;reply:string;action:string;wait:string}>={
+const DISCOVERY_STORIES:Record<Feature,{speaker:string;title:string;invitation:string;scene:string;reply:string;action:string;wait:string}>={
   equipment:{speaker:'Jules',title:'It always picks a Monday.',invitation:'Jules is looking at a crooked printout.',scene:'Jules catches a page before it reaches the floor. “It’s feeding the same sheet twice. I know where the spare cartridge is, but I could use another pair of hands.” They straighten the stack, not quite giving up on it. “Want me to show you? Nothing is waiting on you until you say yes.”',reply:'“We’ll start with a fresh repair window. I’ll mark the supplies when the job comes in. If you get stuck, the Office board keeps the steps together.”',action:'Ask Jules to show me',wait:'After another task or a little time at your desk, Jules may need a hand.'},
   ambitions:{speaker:'A thought at home',title:'Something without a job title.',invitation:'The windowsill has room for something of your own.',scene:'You put your bag down. The apartment is quiet in a way the office never is. There is a blank page by the window, and a pot that could hold something green. For once, the small details can belong to you. Nobody has asked you to make anything tonight. What would you choose for yourself?',reply:'An observation, a few seeds, a call home. None of it needs to become an achievement tonight. Your life notebook will keep a place for it, whenever you want to return.',action:'Keep a little room for myself',wait:'Let the first evening arrive. There is a life waiting outside the office.'},
   contracts:{speaker:'Morgan',title:'Before we promise anything.',invitation:'Morgan brings a thin folder, not a task list.',scene:'Morgan sets a client folder beside your keyboard. “Daily work is one thing. A promise to someone outside this room is another.” The folder stays closed. “We’ll look at the scope, the time and who can actually help. You don’t have to take this on before you understand what it asks.”',reply:'“If it’s still early, we can begin today. Otherwise the first brief starts next shift. Its full deadline begins with it—not with the day I left this folder here. Projects keeps the agreement visible.”',action:'Look through the brief with Morgan',wait:'From your second day, Morgan will make time to talk through a client brief.'},

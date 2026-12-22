@@ -12,11 +12,11 @@ import { sanitizePolitics, type PoliticsData } from './politics-state.ts';
 import { sanitizeOfficeLife, type OfficeLifeData } from './office-life-state.ts';
 export type Phase = 'office' | 'home' | 'summary' | 'ending';
 export type WorkAction = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
-export interface Task {
+interface Task {
   id: string; title: string; description: string; station: string; action: string;
   done: boolean; reward: number; quality?: number; optional?: boolean;
 }
-export interface DaySummary {
+interface DaySummary {
   day: number; earned: number; completed: number; total: number; grade: string;
   headline: string; reputation: number; salary: number; bonus: number; expenses: number;
   net: number; quality: number; reputationChange: number; career: string;
@@ -26,16 +26,16 @@ export interface ActionResult {
   ok: boolean; title: string; message: string; money?: number; xp?: number;
   quality?: number; achievement?: string; summary?: DaySummary; promotion?: string;
 }
-export interface DialogueChoice { label: string; text: string; description?: string }
-export interface Dialogue {
+interface DialogueChoice { label: string; text: string; description?: string }
+interface Dialogue {
   speaker: string; role: string; text: string; choices: DialogueChoice[];
   npcId?: string; relationship?: number; alreadySpoken?: boolean;
 }
-export interface Ending {
+interface Ending {
   title: string; description: string; style: string; score: number;
   career: string; friends: number; averageQuality: number;
 }
-export interface DailyStats {
+interface DailyStats {
   coffee: number; water: number; lunch: number; relax: number;
   chatted: string[]; bonusMoney: number; qualityTotal: number; qualityCount: number;
   reputationStart: number; homeActivities: string[]; support: number;

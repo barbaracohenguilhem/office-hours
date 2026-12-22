@@ -1,10 +1,10 @@
 /** Original, authored evening stories. This module deliberately has no engine imports. */
 import type { CoworkerId } from './office-contract.ts';
-export type EveningCoworker = CoworkerId;
+type EveningCoworker = CoworkerId;
 export type EveningVenue = 'cafe' | 'park' | 'bookshop';
-export type PersonalAmbition = 'craft' | 'connection' | 'independence';
+type PersonalAmbition = 'craft' | 'connection' | 'independence';
 
-export interface EveningChoice {
+interface EveningChoice {
   id: string;
   label: string;
   /** The player sees the exact time and price, plus the social tradeoff, before choosing. */
@@ -19,7 +19,7 @@ export interface EveningChoice {
   memory: string;
 }
 
-export interface EveningChapter {
+interface EveningChapter {
   id: `${EveningCoworker}-${0 | 1 | 2}`;
   npcId: EveningCoworker;
   chapter: 0 | 1 | 2;
@@ -31,7 +31,7 @@ export interface EveningChapter {
   followup: string;
 }
 
-export interface AmbitionDefinition {
+interface AmbitionDefinition {
   id: PersonalAmbition;
   title: string;
   description: string;

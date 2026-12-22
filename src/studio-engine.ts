@@ -13,7 +13,7 @@ function newLife():StudioLife {
 const SKILLS: StudioSkill[] = ['design','analysis','engineering','people'];
 const GOAL = {revenue:8000,reputation:65,delivered:8};
 const GRID = [[6,5],[8,6],[10,8]] as const;
-export const STUDIO_CATALOG: StudioCatalogItem[] = [
+const STUDIO_CATALOG: StudioCatalogItem[] = [
   {kind:'desk',name:'Workstation',price:240,width:2,height:1,description:'A seat for one person. Every hire needs a workstation.'},
   {kind:'meeting',name:'Meeting table',price:390,width:2,height:2,description:'+5 quality on analysis and people projects. Opens workshop contracts.'},
   {kind:'server',name:'Build server',price:460,width:1,height:1,description:'+6 quality and 15% speed on engineering work. Opens software contracts; costs $8/day.'},

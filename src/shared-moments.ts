@@ -4,11 +4,11 @@ import type { Person } from './personal-life.ts';
 
 export type Answer = 'listen' | 'share';
 export interface Encounter { day:number; person:Person; beat:number; answer:Answer }
-export interface Keepsake extends Encounter { used:number }
+interface Keepsake extends Encounter { used:number }
 export interface MomentHistory { offeredDay:number; visits:Record<Person,number>; latest:Partial<Record<Person,Encounter>>; shelf:Partial<Record<Person,Keepsake>> }
 interface Exchange { label:string; reply:string; tomorrow:string }
 interface Beat { title:string; opening:string; listen:Exchange; share:Exchange }
-export interface Story { name:string; station:'coffee'|'lounge'; place:string; invite:string; item:string; stillLife:string; use:string; evening:string; fromHome:string; afterListen:string; afterShare:string; again:string; beats:readonly Beat[] }
+interface Story { name:string; station:'coffee'|'lounge'; place:string; invite:string; item:string; stillLife:string; use:string; evening:string; fromHome:string; afterListen:string; afterShare:string; again:string; beats:readonly Beat[] }
 export const CAST = ['maya','theo','jules','leon'] as const;
 export const STORIES:Record<Person,Story> = {
  maya:{

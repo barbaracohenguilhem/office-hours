@@ -2,10 +2,10 @@ import './minigames.css';
 import type { WorkAction } from './simulation';
 
 export type MinigameKind = WorkAction;
-export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
+type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
 
 type Choice = { label: string; detail?: string; score: number; feedback: string };
-export type Round = {
+type Round = {
   tag: string;
   title: string;
   body: string;
@@ -368,8 +368,8 @@ export function createMinigameRounds(kind: MinigameKind, seed: number, options: 
 }
 
 /** A self-contained playable activity. Cancel by invoking the returned cleanup. */
-export type PrinterMode = 'timed' | 'untimed';
-export type PrinterZone = 'approaching' | 'inside' | 'passed';
+type PrinterMode = 'timed' | 'untimed';
+type PrinterZone = 'approaching' | 'inside' | 'passed';
 
 export const PRINTER_COPY = {
   standardInstructions: META.printer.instructions,
@@ -381,7 +381,7 @@ export const PRINTER_COPY = {
   insideFeedback: (distance: number, score: number) => `Inside the hatched target zone. You stopped ${distance.toFixed(1)} units from the target center notch — ${Math.round(score * 100)}% alignment accuracy.`,
 };
 
-export const PRINTER_AXES = ['Horizontal registration', 'Vertical registration', 'Final color alignment'] as const;
+const PRINTER_AXES = ['Horizontal registration', 'Vertical registration', 'Final color alignment'] as const;
 
 export function getPrinterBandWidth(roundIndex: number, demanding = false): number {
   return (demanding ? 18 : 22) - roundIndex * 2;
@@ -417,7 +417,7 @@ export function getPrinterZone(position: number, bandStart: number, bandEnd: num
   return position > bandEnd ? 'approaching' : 'passed';
 }
 
-export function formatPrinterZoneLabel(zone: PrinterZone): string {
+function formatPrinterZoneLabel(zone: PrinterZone): string {
   if (zone === 'inside') return 'Inside target zone';
   if (zone === 'approaching') return 'Approaching target zone';
   return 'Passed target zone';

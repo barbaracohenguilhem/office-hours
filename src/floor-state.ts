@@ -1,21 +1,21 @@
 import { COWORKER_IDS, type CoworkerId } from './office-contract.ts';
-export type FloorPhase='office'|'home'|'summary'|'ending';
+type FloorPhase='office'|'home'|'summary'|'ending';
 export type FloorPerson=CoworkerId;
 export type FloorScenario='projector'|'printer'|'client-pack'|'archive'|'water'|'coffee';
 export type FloorUpgrade='print-care'|'safe-backup'|'utility-kit';
 export type FloorStation='desk'|'printer'|'archive'|'meeting'|'water'|'coffee';
 export type FloorPuzzle='circuit'|'sequence'|'signal';
-export interface FloorAssistant {npcId:FloorPerson;mode:'carry'|'extend';due:number;step:number;station:FloorStation;payment:'budget'|'favor'|'initiative'}
+interface FloorAssistant {npcId:FloorPerson;mode:'carry'|'extend';due:number;step:number;station:FloorStation;payment:'budget'|'favor'|'initiative'}
 export interface FloorEvent {id:string;day:number;scenario:FloorScenario;started:number;deadline:number;step:0|1|2;attempts:number;helpUsed:boolean;assistant:FloorAssistant|null;seed:number}
-export interface FloorNotice {id:string;day:number;minute:number;title:string;body:string}
-export interface FloorHistory {id:string;day:number;scenario:FloorScenario;outcome:'resolved'|'missed';attempts:number;quality:number}
+interface FloorNotice {id:string;day:number;minute:number;title:string;body:string}
+interface FloorHistory {id:string;day:number;scenario:FloorScenario;outcome:'resolved'|'missed';attempts:number;quality:number}
 export interface FloorData {
  version:1;day:number;phase:FloorPhase;lastMinute:number;nextSpawn:number;spawned:number;serial:number;
  active:FloorEvent|null;seenToday:FloorScenario[];successes:number;misses:number;serviceHealth:number;servicePoints:number;
  upgrades:FloorUpgrade[];notices:FloorNotice[];history:FloorHistory[];
 }
-export const FLOOR_SCENARIOS:FloorScenario[]=['projector','printer','client-pack','archive','water','coffee'];
-export const FLOOR_UPGRADE_IDS:FloorUpgrade[]=['print-care','safe-backup','utility-kit'];
+const FLOOR_SCENARIOS:FloorScenario[]=['projector','printer','client-pack','archive','water','coffee'];
+const FLOOR_UPGRADE_IDS:FloorUpgrade[]=['print-care','safe-backup','utility-kit'];
 const STATIONS:FloorStation[]=['desk','printer','archive','meeting','water','coffee'];
 const clamp=(v:number,min=0,max=100)=>Math.max(min,Math.min(max,v));
 const rec=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};

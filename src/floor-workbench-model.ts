@@ -1,11 +1,11 @@
 export type WorkbenchKind = 'circuit' | 'sequence' | 'signal';
 export type WorkbenchDifficulty = 'relaxed' | 'standard' | 'demanding';
-export type CircuitPlug = { id: string; name: string; channel: string; frequency: number };
-export type CircuitPort = { id: string; label: string; channel: string; min: number; max: number };
-export type SequenceCard = { id: string; title: string; detail: string; art: number };
-export type SignalReadings = [number, number, number];
+type CircuitPlug = { id: string; name: string; channel: string; frequency: number };
+type CircuitPort = { id: string; label: string; channel: string; min: number; max: number };
+type SequenceCard = { id: string; title: string; detail: string; art: number };
+type SignalReadings = [number, number, number];
 
-export function workbenchRandom(seed: number) {
+function workbenchRandom(seed: number) {
   let value = (Number.isFinite(seed) ? Math.trunc(seed) : 1) >>> 0;
   return () => { value += 0x6d2b79f5; let t = value; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }

@@ -1,7 +1,7 @@
 /** Only new stories opt in. Missing state means an existing player, not a restart. */
-export type FirstDayStep = 'walk' | 'work' | 'coffee' | 'ready' | 'complete' | 'skipped';
+type FirstDayStep = 'walk' | 'work' | 'coffee' | 'ready' | 'complete' | 'skipped';
 export interface FirstDay { step: FirstDayStep }
-export type FirstDayEvent = 'arrived' | 'worked' | 'shared' | 'finish' | 'skip';
+type FirstDayEvent = 'arrived' | 'worked' | 'shared' | 'finish' | 'skip';
 const STEPS: readonly FirstDayStep[] = ['walk', 'work', 'coffee', 'ready', 'complete', 'skipped'];
 export function restoreFirstDay(value: unknown): FirstDay | undefined {
   if (!value || typeof value !== 'object' || !('step' in value)) return;
@@ -21,7 +21,7 @@ export function advanceFirstDay(value: FirstDay | undefined, event: FirstDayEven
   value.step = event === 'skip' ? 'skipped' : transition![1];
   return true;
 }
-export const FIRST_DAY_COPY = {
+const FIRST_DAY_COPY = {
   walk: { number: 1, title: 'A desk with your name on it.', detail: 'Click the floor or use WASD / arrow keys to explore. When you’re ready, walk to your desk.', action: 'Walk to my desk' },
   work: { number: 2, title: 'One small thing, done well.', detail: 'Five messages. Decide what needs your reply, belongs to someone else, or can be put away. No timer, and mistakes are okay.', action: 'Sort my first inbox' },
   coffee: { number: 3, title: 'Someone saved you a cup.', detail: '“I poured two by accident. Coffee?” Maya is waiting. Your work can wait eight minutes.', action: 'Join Maya for coffee' },

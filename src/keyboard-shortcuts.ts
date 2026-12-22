@@ -1,7 +1,7 @@
-export type ShortcutMode = 'office' | 'studio';
-export type ShortcutScope = 'gameplay' | 'build';
+type ShortcutMode = 'office' | 'studio';
+type ShortcutScope = 'gameplay' | 'build';
 
-export type ShortcutActionId =
+type ShortcutActionId =
   | 'projects'
   | 'journal'
   | 'rotate-left'
@@ -29,7 +29,7 @@ export type ShortcutActionId =
   | 'build-confirm'
   | 'build-cancel';
 
-export interface ShortcutBinding {
+interface ShortcutBinding {
   /** Unique action identifier shared across modes when the action is shared. */
   readonly id: ShortcutActionId;
   /** Lowercased KeyboardEvent.key value (e.g. 'p', ' ', 'escape', 'arrowup'). */
@@ -55,7 +55,7 @@ export interface ShortcutBinding {
   readonly guideOnly?: boolean;
 }
 
-export interface GuideOnlyHint {
+interface GuideOnlyHint {
   readonly keyLabels: readonly string[];
   readonly label: string;
   readonly modes: readonly ShortcutMode[];
@@ -184,7 +184,7 @@ export interface ShortcutEventLike {
 
 export type ShortcutHandlers = Partial<Record<ShortcutActionId, (event: ShortcutEventLike) => void>>;
 
-export interface DispatchShortcutOptions {
+interface DispatchShortcutOptions {
   scope?: ShortcutScope;
 }
 

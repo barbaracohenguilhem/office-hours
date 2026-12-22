@@ -6,7 +6,7 @@ import './computer.css';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
 type WorkKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
-export interface ComputerOptions {
+interface ComputerOptions {
   onResult:(result:ActionResult)=>void;
   onClose:()=>void;
   onWork:(kind:WorkKind)=>void;

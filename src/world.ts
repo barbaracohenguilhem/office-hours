@@ -23,13 +23,12 @@ export const STATIONS: Station[] = [
   { id: 'exit', name: 'Head home', x: 0, z: 7.7, color: '#91b4a0', hint: 'Call it a day' },
 ];
 
-export type CameraMode = 'overhead' | 'follow';
-export type { Department };
-export type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' | HomePose;
-export type RoomStyle = { layout: 'classic' | 'window' | 'social'; palette: 'sage' | 'clay' | 'ink'; desk: 'minimal' | 'creative' | 'focused' };
-export type CoworkerRoutine = { id: string; station: string; activity: string; mood: string | number };
+type CameraMode = 'overhead' | 'follow';
+type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' | HomePose;
+type RoomStyle = { layout: 'classic' | 'window' | 'social'; palette: 'sage' | 'clay' | 'ink'; desk: 'minimal' | 'creative' | 'focused' };
+type CoworkerRoutine = { id: string; station: string; activity: string; mood: string | number };
 /** Presentation only. The simulation owns encounter timing, discoveries and consequences. */
-export type OverheardScene = { id: string; station: string; participants: string[] };
+type OverheardScene = { id: string; station: string; participants: string[] };
 const STUDIO_ELEVATOR: Station = { id: 'department-exit', name: 'Elevator', x: 10.65, z: 3.15, color: '#91b4a0', hint: 'Studio, operations & rooftop' };
 const DEPARTMENT_STATIONS: Record<'operations' | 'terrace', Station[]> = {
   operations: [

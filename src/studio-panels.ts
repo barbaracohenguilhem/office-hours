@@ -3,8 +3,8 @@ import './studio-panels.css';
 import { studioStoryActivity, studioStoryCandidateReason } from './studio-stories';
 import { studioBondStory, studioClientPromiseQuote, studioEmptyDeskStory, studioWorkerStatusTag, studioWorkerVoice } from './studio-world-voice';
 
-export type StudioPanel = 'projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
-export interface StudioPanelOptions {
+type StudioPanel = 'projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
+interface StudioPanelOptions {
   onAction: (action:StudioAction)=>void;
   onRefresh: ()=>void;
   onBuild: (kind:StudioFurnitureKind)=>void;

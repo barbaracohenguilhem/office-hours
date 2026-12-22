@@ -1,8 +1,8 @@
 import type { StudioCareer, StudioData, StudioProject, StudioWorker } from './studio-contract.ts';
 
-export type StudioVoiceTone = 'warm' | 'guarded' | 'strained' | 'steady';
+type StudioVoiceTone = 'warm' | 'guarded' | 'strained' | 'steady';
 
-export interface StudioWorkerVoice {
+interface StudioWorkerVoice {
   workerId: string;
   greeting: string;
   moraleReason: string;
@@ -11,7 +11,7 @@ export interface StudioWorkerVoice {
   echo?: string;
 }
 
-export interface StudioStatusTag {
+interface StudioStatusTag {
   label: string;
   toneClass: string;
 }
@@ -36,7 +36,7 @@ export function studioWorkerStatusTag(
   return { label: baseLabel, toneClass: '' };
 }
 
-export interface StudioEmptyDeskStory {
+interface StudioEmptyDeskStory {
   deskId: string;
   occupiedBy?: string;
   visualKind: 'occupied' | 'resigned' | 'rival' | 'dismissed' | 'spare';
@@ -46,7 +46,7 @@ export interface StudioEmptyDeskStory {
   detail: string;
 }
 
-export interface StudioClientVoice {
+interface StudioClientVoice {
   clientName: string;
   quote: string;
   reason: string;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 type Block = { x: number; z: number; w: number; d: number };
 type NeighborhoodStation = { id: string; name: string; x: number; z: number; color: string; hint: string };
-export type Neighborhood = {
+type Neighborhood = {
   group: THREE.Group;
   obstacles: Block[];
   stations: NeighborhoodStation[];

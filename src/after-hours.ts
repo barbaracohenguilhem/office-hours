@@ -3,7 +3,7 @@ import {EVENING_CHAPTERS,AMBITIONS} from './after-hours-content.ts';
 import {sanitizeAfterHours,EVENING_PEOPLE,type EveningPerson,type EveningVenue,type AmbitionId,type EveningAppointment} from './after-hours-state.ts';
 
 export const VENUE_NAMES:Record<EveningVenue,string>={cafe:'Café Afterglow',park:'Willow Square',bookshop:'Second Chapter'};
-export const EVENING_ACTIVITIES=[
+const EVENING_ACTIVITIES=[
  {id:'practice',venue:'bookshop' as EveningVenue,title:'Make something of your own',description:'Use the bookshop’s open studio table. A page, a sketch, a small beginning.',minutes:60,cost:6,energy:-5,stress:-10,social:0,fulfillment:9,fatigue:-3},
  {id:'cafe',venue:'cafe' as EveningVenue,title:'Dinner with the city',description:'A hot plate, a window seat and no laptop. The café stays open until 23:00.',minutes:45,cost:10,energy:8,stress:-9,social:5,fulfillment:5,fatigue:-3},
  {id:'park',venue:'park' as EveningVenue,title:'Take the long way',description:'Walk around the fountain and let the unfinished things wait. Free, once each evening.',minutes:40,cost:0,energy:-3,stress:-14,social:0,fulfillment:6,fatigue:-7},

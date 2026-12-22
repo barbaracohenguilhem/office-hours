@@ -6,13 +6,13 @@ import type {
 } from './politics-contract';
 import './politics-ui.css';
 
-export type PoliticsTab = 'promotion' | 'notes' | 'results';
-export interface PoliticsOptions {
+type PoliticsTab = 'promotion' | 'notes' | 'results';
+interface PoliticsOptions {
   onResult: (result:ActionResult) => void;
   onFindEncounter?: (encounter:PoliticsEncounter) => void;
   initialTab?: PoliticsTab;
 }
-export interface OverheardOptions {
+interface OverheardOptions {
   onResult: (result:ActionResult) => void;
   onNotebook?: () => void;
   onClose?: () => void;
