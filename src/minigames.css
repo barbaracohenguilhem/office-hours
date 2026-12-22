@@ -1,4 +1,4 @@
-.mg-root{--mg-ink:#203f36;--mg-muted:#637169;--mg-paper:#fbf8f0;--mg-line:#dddcd0;--mg-orange:#ed6a3e;--mg-gold:#ecc25e;color:var(--mg-ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;width:100%;max-width:620px;margin:0 auto;padding:4px 0 2px;box-sizing:border-box;text-align:left;font-size:14px;line-height:1.5}
+.mg-root{--mg-ink:var(--color-text-primary);--mg-muted:var(--color-text-muted);--mg-paper:var(--surface-office-cream);--mg-line:#dddcd0;--mg-orange:#ed6a3e;--mg-gold:#ecc25e;color:var(--mg-ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;width:100%;max-width:620px;margin:0 auto;padding:4px 0 2px;box-sizing:border-box;text-align:left;font-size:14px;line-height:1.5}
 .mg-root *{box-sizing:border-box}
 .mg-root button{font:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer;min-height:44px}
 .mg-root button:focus-visible,.mg-root summary:focus-visible{outline:3px solid var(--mg-orange);outline-offset:3px}
@@ -31,7 +31,7 @@
 .mg-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .mg-choice{display:flex;position:relative;align-items:flex-start;gap:9px;border:1px solid var(--mg-line);background:#fffef9;color:var(--mg-ink);border-radius:10px;padding:13px 11px;text-align:left;transition:background .12s,border-color .12s,transform .12s;min-width:0}
 .mg-choice:not(:disabled):hover{background:#f0f1e8;border-color:#8c9e8e;transform:translateY(-1px)}
-.mg-choice-letter{display:none;font-weight:750;color:#718177;font-size:10px;line-height:22px;flex:0 0 22px;width:22px;height:22px;border-radius:5px;background:#eeefe6;text-align:center}
+.mg-choice-letter{display:none;font-weight:750;color:var(--color-text-subtle);font-size:10px;line-height:22px;flex:0 0 22px;width:22px;height:22px;border-radius:5px;background:#eeefe6;text-align:center}
 .mg-choice-text{display:block;flex:1;min-width:0}
 .mg-choice-text strong{display:block;font-size:12px;line-height:1.4;font-weight:750;overflow-wrap:anywhere}
 .mg-choice-text small{display:block;font-size:10px;line-height:1.5;margin-top:5px;color:var(--mg-muted);font-weight:400}
@@ -78,7 +78,7 @@
 .mg-result{text-align:center;padding:18px 5px 2px}
 .mg-result>.mg-eyebrow{margin-bottom:4px}
 .mg-result-number{font-family:Georgia,"Times New Roman",serif;font-size:94px;line-height:1.1;letter-spacing:-.075em;font-variant-numeric:lining-nums;color:var(--mg-ink)}
-.mg-result-number span{font-size:34px;letter-spacing:-.05em;margin-left:3px;color:#708575}
+.mg-result-number span{font-size:34px;letter-spacing:-.05em;margin-left:3px;color:var(--color-display-sage)}
 .mg-result h3{font-family:Georgia,"Times New Roman",serif;font-size:27px;font-weight:400;letter-spacing:-.04em;margin:8px 0}
 .mg-result>p:not(.mg-eyebrow):not(.mg-result-note){max-width:43ch;font-size:13px;line-height:1.7;color:var(--mg-muted);margin:0 auto 22px}
 .mg-result-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:6px;padding:16px 0;border-top:1px solid var(--mg-line);border-bottom:1px solid var(--mg-line);margin-bottom:21px}
@@ -96,8 +96,8 @@
 .mg-print-swatches b{height:20px;flex:1;background:var(--mg-ink)}
 .mg-print-swatches b:nth-child(2){background:var(--mg-orange)}
 .mg-print-swatches b:nth-child(3){background:var(--mg-gold)}
-.mg-calibration-stamp{color:#7d8d71;font-family:Georgia,serif;font-size:47px;line-height:1;text-align:center}
-.mg-calibration-stamp small{display:block;font-family:ui-sans-serif,system-ui,sans-serif;font-size:8px;letter-spacing:.18em;margin-top:7px}
+.mg-calibration-stamp{color:var(--color-display-sage);font-family:Georgia,serif;font-size:47px;line-height:1;text-align:center}
+.mg-calibration-stamp small{display:block;font-family:ui-sans-serif,system-ui,sans-serif;font-size:8px;letter-spacing:.18em;margin-top:7px;color:var(--color-text-subtle)}
 .mg-calibration-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .mg-control-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1 1 160px;min-height:44px;padding:9px 13px;border:2px solid #5b695e;border-radius:9px;background:#fffef9;color:var(--mg-ink);font-size:12px;font-weight:750;transition:background .12s,border-color .12s}
 .mg-control-btn:not(:disabled):hover{background:#eef1e8;border-color:var(--mg-ink)}
