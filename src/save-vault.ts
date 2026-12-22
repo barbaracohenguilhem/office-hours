@@ -1,4 +1,5 @@
-export type SaveMode='office'|'studio';
+import type { GameMode } from './game-modes.ts';
+export type SaveMode = GameMode;
 export type SlotId=1|2|3|4|5;
 export const MAX_SLOTS=5;
 export const SLOT_IDS:readonly SlotId[]=[1,2,3,4,5];

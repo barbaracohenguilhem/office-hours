@@ -1,6 +1,7 @@
 import './minigames.css';
+import type { WorkAction } from './simulation';
 
-export type MinigameKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
+export type MinigameKind = WorkAction;
 export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
 
 type Choice = { label: string; detail?: string; score: number; feedback: string };
@@ -17,7 +18,7 @@ type DocumentCard = { title: string; type: string; text: string; category: strin
 const META: Record<MinigameKind, { title: string; label: string; instructions: string; rounds: number }> = {
   inbox: { title: 'The morning inbox', label: 'DESK / EMAIL', instructions: 'Read each message and choose who should handle it. Use the routing guide below. Five messages, one decision each.', rounds: 5 },
   report: { title: 'Make the numbers add up', label: 'DESK / ANALYSIS', instructions: 'Check four small sections of the weekly report. All the information you need is on the page. Choose one answer per section.', rounds: 4 },
-  printer: { title: 'A little precision', label: 'PRINT ROOM / CALIBRATION', instructions: 'Start the scan, then lock the moving marker as close to the orange center line as possible. Complete three alignments. There is no time limit to press.', rounds: 3 },
+  printer: { title: 'A little precision', label: 'PRINT ROOM / CALIBRATION', instructions: 'Align the marker with the target center notch inside the hatched target zone. Use timed scan mode with Pause, or switch to untimed slider mode. Complete three alignments.', rounds: 3 },
   meeting: { title: 'Read the room', label: 'MEETING ROOM / TEAMWORK', instructions: 'Consider what your coworker needs, then choose a response. Clear, considerate, realistic decisions earn the strongest work quality.', rounds: 3 },
   archive: { title: 'A place for everything', label: 'ARCHIVE / FILING', instructions: 'Read five document summaries and file each under its primary purpose. The filing guide explains where every document belongs.', rounds: 5 },
 };
@@ -367,6 +368,178 @@ export function createMinigameRounds(kind: MinigameKind, seed: number, options: 
 }
 
 /** A self-contained playable activity. Cancel by invoking the returned cleanup. */
+export type PrinterMode = 'timed' | 'untimed';
+export type PrinterZone = 'approaching' | 'inside' | 'passed';
+
+export const PRINTER_COPY = {
+  standardInstructions: META.printer.instructions,
+  demandingInstructions: 'Complete three precise alignments. The hatched target zones are narrower; align with the target center notch using timed scan mode with Pause, or switch to untimed slider mode.',
+  context: 'The notched center line is the ideal position. The hatched band is your target zone; closer to the target center notch earns more points.',
+  scanningStatus: 'Scanning. Lock the marker near the target center notch inside the hatched target zone.',
+  untimedReadyStatus: 'Untimed slider mode active. Move the slider or use −1 / +1 to align with the target center notch.',
+  outsideFeedback: (distance: number) => `You stopped ${distance.toFixed(1)} units from the target center notch. Aim for the hatched target zone and center notch on your next alignment, or switch to untimed slider mode.`,
+  insideFeedback: (distance: number, score: number) => `Inside the hatched target zone. You stopped ${distance.toFixed(1)} units from the target center notch — ${Math.round(score * 100)}% alignment accuracy.`,
+};
+
+export const PRINTER_AXES = ['Horizontal registration', 'Vertical registration', 'Final color alignment'] as const;
+
+export function getPrinterBandWidth(roundIndex: number, demanding = false): number {
+  return (demanding ? 18 : 22) - roundIndex * 2;
+}
+
+export function createPrinterRoundConfig(roundIndex: number, random: () => number, demanding = false) {
+  const center = Math.round(35 + random() * 30);
+  const bandWidth = getPrinterBandWidth(roundIndex, demanding);
+  const bandStart = center - bandWidth / 2;
+  const bandEnd = center + bandWidth / 2;
+  const phase = random() * 180;
+  const initialPosition = phase > 100 ? 200 - phase : phase;
+  return {
+    axis: PRINTER_AXES[roundIndex] ?? PRINTER_AXES[0],
+    center,
+    bandWidth,
+    bandStart,
+    bandEnd,
+    phase,
+    initialPosition,
+  };
+}
+
+export function scorePrinterAlignment(position: number, center: number, bandWidth: number) {
+  const distance = Math.abs(position - center);
+  const score = clamp(1 - distance / (bandWidth * 1.65));
+  return { distance, score, inBand: distance <= bandWidth / 2 };
+}
+
+export function getPrinterZone(position: number, bandStart: number, bandEnd: number, direction: 1 | -1 = 1): PrinterZone {
+  if (position >= bandStart && position <= bandEnd) return 'inside';
+  if (direction >= 0) return position < bandStart ? 'approaching' : 'passed';
+  return position > bandEnd ? 'approaching' : 'passed';
+}
+
+export function formatPrinterZoneLabel(zone: PrinterZone): string {
+  if (zone === 'inside') return 'Inside target zone';
+  if (zone === 'approaching') return 'Approaching target zone';
+  return 'Passed target zone';
+}
+
+export function formatPrinterValueText(position: number, center: number, bandStart: number, bandEnd: number): string {
+  const rounded = Math.round(position);
+  const relation = rounded < bandStart ? 'Left of hatched target zone' : rounded > bandEnd ? 'Right of hatched target zone' : 'Inside hatched target zone';
+  return `Position ${rounded} of 100. Hatched target zone ${bandStart} to ${bandEnd}, target center notch ${center}. ${relation}.`;
+}
+
+export function createPrinterCalibrationController(config: {
+  center: number;
+  bandWidth: number;
+  phase: number;
+  speed: number;
+  initialMode?: PrinterMode;
+}) {
+  const bandStart = config.center - config.bandWidth / 2;
+  const bandEnd = config.center + config.bandWidth / 2;
+  let mode: PrinterMode = config.initialMode ?? 'timed';
+  let started = false;
+  let paused = false;
+  let locked = false;
+  let startedAt = 0;
+  let savedTraveled = ((config.phase % 200) + 200) % 200;
+  let position = savedTraveled > 100 ? 200 - savedTraveled : savedTraveled;
+  let direction: 1 | -1 = savedTraveled > 100 ? -1 : 1;
+  let lastZone: PrinterZone | null = null;
+
+  if (mode === 'untimed') {
+    position = Math.round(position);
+    savedTraveled = position;
+    direction = 1;
+  }
+
+  const traveledAt = (now: number) => (savedTraveled + Math.max(0, now - startedAt) * config.speed) % 200;
+  const positionFromTraveled = (traveled: number) => (traveled > 100 ? 200 - traveled : traveled);
+  const directionFromTraveled = (traveled: number): 1 | -1 => (traveled > 100 ? -1 : 1);
+
+  return {
+    getState() {
+      return { mode, started, paused, locked, position, direction, bandStart, bandEnd, center: config.center, bandWidth: config.bandWidth };
+    },
+    start(now: number) {
+      if (locked || mode !== 'timed' || started) return false;
+      started = true;
+      paused = false;
+      startedAt = now;
+      lastZone = null;
+      return true;
+    },
+    tick(now: number): { position: number; zoneAnnouncement: string | null } {
+      if (locked || mode !== 'timed' || !started || paused) {
+        return { position, zoneAnnouncement: null };
+      }
+      const traveled = traveledAt(now);
+      position = positionFromTraveled(traveled);
+      direction = directionFromTraveled(traveled);
+      const zone = getPrinterZone(position, bandStart, bandEnd, direction);
+      let zoneAnnouncement: string | null = null;
+      if (zone !== lastZone) {
+        lastZone = zone;
+        zoneAnnouncement = `${formatPrinterZoneLabel(zone)}.`;
+      }
+      return { position, zoneAnnouncement };
+    },
+    pause(now: number): string | null {
+      if (locked || mode !== 'timed' || !started || paused) return null;
+      savedTraveled = traveledAt(now);
+      position = positionFromTraveled(savedTraveled);
+      direction = directionFromTraveled(savedTraveled);
+      paused = true;
+      return `Paused at ${Math.round(position)}. Hatched target zone: ${bandStart}–${bandEnd}, center notch ${config.center}.`;
+    },
+    resume(now: number): string | null {
+      if (locked || mode !== 'timed' || !started || !paused) return null;
+      paused = false;
+      startedAt = now;
+      lastZone = null;
+      return `Resumed from ${Math.round(position)}.`;
+    },
+    setMode(nextMode: PrinterMode, now: number) {
+      if (locked || mode === nextMode) return false;
+      if (mode === 'timed' && started && !paused) {
+        savedTraveled = traveledAt(now);
+        position = positionFromTraveled(savedTraveled);
+        direction = directionFromTraveled(savedTraveled);
+        paused = true;
+      }
+      mode = nextMode;
+      if (mode === 'untimed') {
+        position = clamp(Math.round(position), 0, 100);
+        savedTraveled = position;
+        direction = 1;
+      }
+      lastZone = null;
+      return true;
+    },
+    setPosition(nextPosition: number) {
+      if (locked) return position;
+      position = clamp(Math.round(nextPosition), 0, 100);
+      savedTraveled = position;
+      direction = 1;
+      return position;
+    },
+    step(delta: number) {
+      return this.setPosition(position + delta);
+    },
+    lock(now: number) {
+      if (locked) return null;
+      if (mode === 'timed' && started && !paused) {
+        savedTraveled = traveledAt(now);
+        position = positionFromTraveled(savedTraveled);
+        direction = directionFromTraveled(savedTraveled);
+      }
+      locked = true;
+      return { position, ...scorePrinterAlignment(position, config.center, config.bandWidth) };
+    },
+  };
+}
+
 export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFinish: (quality: number) => void, seed = Date.now(), options: MinigameOptions = {}): () => void {
   const demanding = options.difficulty === 'demanding';
   const meta = demanding ? { ...META[kind], instructions: {
@@ -374,7 +547,7 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
     report: 'Check denominators, combined progress, contracted cash and capacity. All source figures and assumptions are shown. Take as long as you need; four decisions, no speed bonus.',
     meeting: 'Use the stated deadline, capacity, authority and evidence to choose the strongest feasible plan. Sensible but incomplete plans earn partial credit. Three decisions; no speed bonus.',
     archive: 'Each record contains several themes. File by the decision it actually authorizes or records, using the guide below. Five documents; context alone does not determine the folder.',
-    printer: 'Complete three precise alignments. The target zones are narrower; the marker moves at the usual speed. You may let it make any number of passes before locking.',
+    printer: PRINTER_COPY.demandingInstructions,
   }[kind] } : META[kind];
   if (!meta) throw new Error(`Unknown minigame: ${kind}`);
   const random = rngFor(seed + ['inbox', 'report', 'printer', 'meeting', 'archive'].indexOf(kind) * 1009);
@@ -423,7 +596,7 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
     const rating = quality >= 0.9 ? 'Excellent work.' : quality >= 0.7 ? 'A solid result.' : quality >= 0.4 ? 'Room to improve.' : 'A learning experience.';
     const summary = quality >= 0.9 ? 'Careful decisions paid off. Your work is ready for the team.' : quality >= 0.7 ? 'You handled most of the important details. A few small checks would make it stronger.' : quality >= 0.4 ? 'Some details need attention. The review notes show what to look for next time.' : 'Use the review notes on your next attempt. Every task is a chance to get better.';
     updateStatus(true);
-    stage.innerHTML = `<div class="mg-result"><p class="mg-eyebrow">WORK QUALITY</p><div class="mg-result-number">${percent}<span>%</span></div><h3 tabindex="-1">${escape(rating)}</h3><p>${escape(summary)}</p><div class="mg-result-breakdown" role="group" aria-label="Score by round">${scores.map((score, i) => `<div><span>Round ${i + 1}</span><strong>${Math.round(score * 100)}<small> / 100</small></strong></div>`).join('')}</div><button type="button" class="mg-primary mg-submit">Submit work <span aria-hidden="true">↗</span></button><p class="mg-result-note">Submitting applies this result to your workday.</p></div>`;
+    stage.innerHTML = `<div class="mg-result"><p class="mg-eyebrow">WORK QUALITY</p><div class="mg-result-number">${percent}<span>%</span></div><h3 tabindex="-1">${escape(rating)}</h3><p>${escape(summary)}</p><div class="mg-result-breakdown" aria-label="Score by round">${scores.map((score, i) => `<div><span>Round ${i + 1}</span><strong>${Math.round(score * 100)}<small> / 100</small></strong></div>`).join('')}</div><button type="button" class="mg-primary mg-submit">Submit work <span aria-hidden="true">↗</span></button><p class="mg-result-note">Submitting applies this result to your workday.</p></div>`;
     stage.querySelector<HTMLElement>('h3')!.focus({ preventScroll: true });
     onClick(stage.querySelector<HTMLButtonElement>('.mg-submit')!, () => {
       if (submitted || scores.length !== meta.rounds) return;
@@ -466,53 +639,152 @@ export function launchMinigame(kind: MinigameKind, container: HTMLElement, onFin
     });
   };
 
+  const prefersReducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let printerMode: PrinterMode = prefersReducedMotion ? 'untimed' : 'timed';
+
   const renderPrinter = () => {
-    const center = Math.round(35 + random() * 30);
-    const bandWidth = (demanding ? 18 : 22) - roundIndex * 2;
-    const phase = random() * 180;
-    const speed = (0.041 + roundIndex * 0.006) * (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.6 : 1);
-    let started = false;
-    let locked = false;
-    let startedAt = 0;
-    let position = phase > 100 ? 200 - phase : phase;
-    const axes = ['Horizontal registration', 'Vertical registration', 'Final color alignment'];
-    stage.innerHTML = `<article class="mg-card"><p class="mg-card-tag">ALIGNMENT ${roundIndex + 1} / 3</p><h3 tabindex="-1">${axes[roundIndex]}</h3><p class="mg-context">The orange line is the ideal position. The green zone is your target area; closer to the center earns more points.</p><div class="mg-print-preview" aria-hidden="true"><div class="mg-print-sheet"><span>OFFICE HOURS</span><i></i><i></i><div class="mg-print-swatches"><b></b><b></b><b></b></div></div><div class="mg-calibration-stamp">${String(roundIndex + 1).padStart(2, '0')}<small>ALIGN</small></div></div><div class="mg-calibration"><div class="mg-calibration-track" role="img" aria-label="Calibration track. Lock the moving marker close to the target center."><div class="mg-target-band" style="left:${center - bandWidth / 2}%;width:${bandWidth}%"></div><div class="mg-target-center" style="left:${center}%"></div><div class="mg-marker" style="left:${position}%"></div></div><div class="mg-track-labels"><span>0</span><span>Target: ${center}</span><span>100</span></div></div><button type="button" class="mg-primary mg-lock">Begin alignment <span aria-hidden="true">→</span></button><p class="mg-keyboard-hint">Click, tap, or use Enter / Space on the button.</p><p class="mg-scan-status" role="status" aria-live="polite">Ready when you are.</p></article><div class="mg-feedback" role="status" aria-live="polite" aria-atomic="true"></div>`;
+    const config = createPrinterRoundConfig(roundIndex, random, demanding);
+    const { axis, center, bandWidth, bandStart, bandEnd, phase } = config;
+    const speed = (0.041 + roundIndex * 0.006) * (prefersReducedMotion ? 0.6 : 1);
+    const controller = createPrinterCalibrationController({ center, bandWidth, phase, speed, initialMode: printerMode });
+    const sliderId = `mg-printer-slider-${roundIndex}`;
+    const initialState = controller.getState();
+    stage.innerHTML = `<article class="mg-card"><p class="mg-card-tag">ALIGNMENT ${roundIndex + 1} / 3</p><h3 tabindex="-1">${escape(axis)}</h3><p class="mg-context">${escape(PRINTER_COPY.context)}</p><div class="mg-print-preview" aria-hidden="true"><div class="mg-print-sheet"><span>OFFICE HOURS</span><i></i><i></i><div class="mg-print-swatches"><b></b><b></b><b></b></div></div><div class="mg-calibration-stamp">${String(roundIndex + 1).padStart(2, '0')}<small>ALIGN</small></div></div><div class="mg-calibration-toolbar"><button type="button" class="mg-control-btn mg-mode-toggle" aria-pressed="${initialState.mode === 'untimed' ? 'true' : 'false'}"><span class="mg-toggle-check" aria-hidden="true">${initialState.mode === 'untimed' ? '✓' : ''}</span>Untimed slider mode</button><button type="button" class="mg-control-btn mg-pause-btn"${initialState.mode === 'untimed' ? ' hidden' : ''} disabled>Pause scan</button></div><div class="mg-readout" aria-live="off"><span>Marker: <strong class="mg-readout-pos">${Math.round(initialState.position)}</strong></span><span>Target zone: <strong>${bandStart}–${bandEnd}</strong></span><span>Center notch: <strong>${center}</strong></span></div><div class="mg-calibration"><div class="mg-calibration-track" role="img" aria-label="Calibration track from 0 to 100. Hatched target zone is ${bandStart} to ${bandEnd} with target center notch at ${center}."><div class="mg-target-band" style="left:${bandStart}%;width:${bandWidth}%"></div><div class="mg-target-center" style="left:${center}%"></div><div class="mg-marker" style="left:${initialState.position}%"></div></div><div class="mg-track-labels"><span>0</span><span>Hatched zone: ${bandStart}–${bandEnd} · Notch: ${center}</span><span>100</span></div></div><div class="mg-slider-controls"${initialState.mode === 'untimed' ? '' : ' hidden'}><label class="mg-slider-label" for="${sliderId}">Marker position (0 to 100)</label><div class="mg-slider-row"><button type="button" class="mg-step-btn mg-step-down" aria-label="Move marker left by 1">−1</button><input type="range" id="${sliderId}" class="mg-slider" min="0" max="100" step="1" value="${Math.round(initialState.position)}" aria-valuetext="${escape(formatPrinterValueText(initialState.position, center, bandStart, bandEnd))}"><button type="button" class="mg-step-btn mg-step-up" aria-label="Move marker right by 1">+1</button></div></div><button type="button" class="mg-primary mg-lock">${initialState.mode === 'untimed' ? 'Lock alignment <span aria-hidden="true">↓</span>' : 'Begin alignment <span aria-hidden="true">→</span>'}</button><p class="mg-keyboard-hint">${initialState.mode === 'untimed' ? 'Use the slider, arrow keys, or −1 / +1 buttons, then lock alignment.' : 'Click, tap, or use Enter / Space. Use Pause scan or switch to untimed slider mode anytime.'}</p><p class="mg-scan-status" role="status" aria-live="polite">${initialState.mode === 'untimed' ? escape(PRINTER_COPY.untimedReadyStatus) : 'Ready when you are.'}</p></article><div class="mg-feedback" role="status" aria-live="polite" aria-atomic="true"></div>`;
     stage.querySelector<HTMLElement>('h3')!.focus({ preventScroll: true });
     const marker = stage.querySelector<HTMLElement>('.mg-marker')!;
     const lockButton = stage.querySelector<HTMLButtonElement>('.mg-lock')!;
+    const modeToggle = stage.querySelector<HTMLButtonElement>('.mg-mode-toggle')!;
+    const pauseButton = stage.querySelector<HTMLButtonElement>('.mg-pause-btn')!;
+    const sliderControls = stage.querySelector<HTMLElement>('.mg-slider-controls')!;
+    const slider = stage.querySelector<HTMLInputElement>('.mg-slider')!;
+    const stepDown = stage.querySelector<HTMLButtonElement>('.mg-step-down')!;
+    const stepUp = stage.querySelector<HTMLButtonElement>('.mg-step-up')!;
+    const readoutPos = stage.querySelector<HTMLElement>('.mg-readout-pos')!;
+    const keyboardHint = stage.querySelector<HTMLElement>('.mg-keyboard-hint')!;
     const status = stage.querySelector<HTMLElement>('.mg-scan-status')!;
-    const positionAt = (now: number) => {
-      const traveled = ((now - startedAt) * speed + phase) % 200;
-      return traveled > 100 ? 200 - traveled : traveled;
+
+    const syncVisuals = () => {
+      const state = controller.getState();
+      const rounded = Math.round(state.position);
+      marker.style.left = `${state.position}%`;
+      readoutPos.textContent = String(rounded);
+      slider.value = String(rounded);
+      slider.setAttribute('aria-valuetext', formatPrinterValueText(state.position, center, bandStart, bandEnd));
     };
+
+    const syncControls = () => {
+      const state = controller.getState();
+      const isUntimed = state.mode === 'untimed';
+      modeToggle.setAttribute('aria-pressed', isUntimed ? 'true' : 'false');
+      modeToggle.innerHTML = `<span class="mg-toggle-check" aria-hidden="true">${isUntimed ? '✓' : ''}</span>Untimed slider mode`;
+      sliderControls.hidden = !isUntimed;
+      pauseButton.hidden = isUntimed;
+      pauseButton.disabled = state.locked || isUntimed || !state.started;
+      pauseButton.textContent = state.paused ? 'Resume scan' : 'Pause scan';
+      modeToggle.disabled = state.locked;
+      slider.disabled = state.locked;
+      stepDown.disabled = state.locked;
+      stepUp.disabled = state.locked;
+      lockButton.disabled = state.locked;
+      if (state.locked) {
+        lockButton.textContent = 'Alignment locked';
+      } else if (isUntimed || state.started) {
+        lockButton.innerHTML = 'Lock alignment <span aria-hidden="true">↓</span>';
+      } else {
+        lockButton.innerHTML = 'Begin alignment <span aria-hidden="true">→</span>';
+      }
+      keyboardHint.textContent = isUntimed
+        ? 'Use the slider, arrow keys, or −1 / +1 buttons, then lock alignment.'
+        : 'Click, tap, or use Enter / Space. Use Pause scan or switch to untimed slider mode anytime.';
+    };
+
+    const stopAnimation = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+
     const animate = (now: number) => {
-      if (!alive || locked) return;
-      position = positionAt(now);
-      marker.style.left = `${position}%`;
+      const state = controller.getState();
+      if (!alive || state.locked || state.mode !== 'timed' || !state.started || state.paused) {
+        frame = 0;
+        return;
+      }
+      const { zoneAnnouncement } = controller.tick(now);
+      syncVisuals();
+      if (zoneAnnouncement) status.textContent = zoneAnnouncement;
       frame = requestAnimationFrame(animate);
     };
+
+    onClick(modeToggle, () => {
+      const state = controller.getState();
+      if (state.locked) return;
+      stopAnimation();
+      const nextMode: PrinterMode = state.mode === 'untimed' ? 'timed' : 'untimed';
+      controller.setMode(nextMode, performance.now());
+      printerMode = nextMode;
+      syncVisuals();
+      syncControls();
+      const updated = controller.getState();
+      status.textContent = nextMode === 'untimed'
+        ? `Untimed slider mode at ${Math.round(updated.position)}. Hatched target zone: ${bandStart}–${bandEnd}, center notch ${center}.`
+        : updated.started
+          ? `Timed scan mode paused at ${Math.round(updated.position)}. Choose Resume scan or Lock alignment.`
+          : `Timed scan mode ready at ${Math.round(updated.position)}.`;
+    });
+
+    onClick(pauseButton, () => {
+      const state = controller.getState();
+      if (state.locked || state.mode !== 'timed' || !state.started) return;
+      if (!state.paused) {
+        stopAnimation();
+        const message = controller.pause(performance.now());
+        syncVisuals();
+        syncControls();
+        if (message) status.textContent = message;
+      } else {
+        const message = controller.resume(performance.now());
+        syncControls();
+        if (message) status.textContent = message;
+        frame = requestAnimationFrame(animate);
+      }
+    });
+
+    const handleUntimedChange = (nextPosition: number) => {
+      const state = controller.getState();
+      if (state.locked || state.mode !== 'untimed') return;
+      controller.setPosition(nextPosition);
+      syncVisuals();
+      const rounded = Math.round(controller.getState().position);
+      const zone = getPrinterZone(rounded, bandStart, bandEnd, 1);
+      status.textContent = `Marker at ${rounded}. ${zone === 'inside' ? 'Inside target zone' : rounded < bandStart ? 'Left of target zone' : 'Right of target zone'}.`;
+    };
+
+    slider.addEventListener('input', () => {
+      if (alive) handleUntimedChange(Number(slider.value));
+    }, { signal: listeners.signal });
+    onClick(stepDown, () => handleUntimedChange(controller.getState().position - 1));
+    onClick(stepUp, () => handleUntimedChange(controller.getState().position + 1));
+
     onClick(lockButton, () => {
-      if (locked) return;
-      if (!started) {
-        started = true;
-        startedAt = performance.now();
-        lockButton.innerHTML = 'Lock alignment <span aria-hidden="true">↓</span>';
-        status.textContent = 'Scanning. Lock the marker near the orange center line.';
+      const state = controller.getState();
+      if (state.locked) return;
+      if (state.mode === 'timed' && !state.started) {
+        controller.start(performance.now());
+        syncControls();
+        status.textContent = PRINTER_COPY.scanningStatus;
         frame = requestAnimationFrame(animate);
         return;
       }
-      locked = true;
-      cancelAnimationFrame(frame);
-      position = positionAt(performance.now());
-      marker.style.left = `${position}%`;
+      stopAnimation();
+      const lockedResult = controller.lock(performance.now());
+      if (!lockedResult) return;
+      syncVisuals();
       marker.classList.add('mg-marker-locked');
-      lockButton.disabled = true;
-      lockButton.textContent = 'Alignment locked';
-      const distance = Math.abs(position - center);
-      const score = clamp(1 - distance / (bandWidth * 1.65));
+      syncControls();
+      const { position, distance, score, inBand } = lockedResult;
       scores.push(score);
-      status.textContent = `Marker stopped at ${Math.round(position)}. Target center: ${center}.`;
-      showFeedback(score, distance <= bandWidth / 2 ? `Inside the target zone. You stopped ${distance.toFixed(1)} units from the center — ${Math.round(score * 100)}% alignment accuracy.` : `You stopped ${distance.toFixed(1)} units from the center. Aim for the orange line on your next alignment; you can let the marker make another pass.`);
+      status.textContent = `Marker locked at ${Math.round(position)}. Target center notch: ${center}.`;
+      showFeedback(score, inBand ? PRINTER_COPY.insideFeedback(distance, score) : PRINTER_COPY.outsideFeedback(distance));
     });
   };
 

@@ -26,3 +26,16 @@ export function switchGameMode(current:GameMode,next:GameMode,save:()=>boolean,n
  if(!save())return false;
  navigate(GAME_MODES[next].path);return true;
 }
+
+type KeyboardTarget={tagName?:string;isContentEditable?:boolean;closest?:(selector:string)=>unknown};
+
+/** Yield keyboard events to form fields on any key, and to focused buttons/links on Space or Enter. */
+export function shouldYieldKeyToControl(target:EventTarget|KeyboardTarget|null,key:string):boolean{
+ if(!target||typeof target!=='object')return false;
+ const el=target as KeyboardTarget;
+ const tag=typeof el.tagName==='string'?el.tagName.toUpperCase():'';
+ if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||el.isContentEditable)return true;
+ if(key!==' '&&key!=='Enter')return false;
+ if(typeof el.closest==='function')return Boolean(el.closest('button, a[href], [role="button"]'));
+ return tag==='BUTTON'||tag==='A';
+}
