@@ -1,5 +1,6 @@
 import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
+import {renderStatusCue} from './status-cue';
 import {studioVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
@@ -63,7 +64,7 @@ function showStudioSaves(){
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
- app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
+ app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong>${renderStatusCue({label:'Low cash',tone:'danger',icon:'danger',className:'studio-cash-status',compact:true,inverted:true,id:'studio-cash-status',hidden:true})}<span id="studio-burn"></span></button></header>
  <div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div><button id="studio-pulse" class="studio-pulse" hidden></button></div>
  <button class="studio-alert" id="studio-incident" hidden><span>YOUR CALL</span><strong></strong><small></small></button>
  <div class="studio-camera" aria-label="View controls"><button id="studio-rotate" aria-label="Rotate studio camera">${icon('rotate')}</button><button id="studio-zoom-in" aria-label="Zoom studio in">+</button><button id="studio-zoom-out" aria-label="Zoom studio out">−</button><button id="studio-view-reset" aria-label="Reset studio view">⌖</button></div>
@@ -89,7 +90,7 @@ function syncView(){
  const minutes=Math.floor(s.minute),hour=9+Math.floor(minutes/60);$('#studio-time').textContent=`${String(hour).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;
  $('#studio-day').textContent=`DAY ${String(s.day).padStart(2,'0')}${s.wonCelebrated?' / OPEN ENDED':' / 20'}`;
  $('#studio-speed').textContent=`${speed}×`;const pauseIcon=paused?'play':'pause',pauseButton=$('#studio-pause');if(pauseButton.dataset.icon!==pauseIcon){pauseButton.dataset.icon=pauseIcon;pauseButton.innerHTML=icon(pauseIcon);}pauseButton.setAttribute('aria-label',paused?'Resume game':'Pause game');
- $('#studio-cash').textContent=money(s.cash);$('#studio-cash-button').classList.toggle('danger',s.cash<snap.dailyBurn);$('#studio-burn').textContent=`${money(snap.dailyBurn)} / day`;
+ const lowCash=s.cash<snap.dailyBurn;$('#studio-cash').textContent=money(s.cash);$('#studio-cash-button').classList.toggle('danger',lowCash);$('#studio-cash-status').hidden=!lowCash;$('#studio-burn').textContent=`${money(snap.dailyBurn)} / day`;
  $('#studio-name').textContent=s.name;$('#studio-capacity').textContent=`${s.workers.length} ${s.workers.length===1?'person':'people'} · ${snap.capacity} desks · reputation ${Math.round(s.reputation)}`;
  $('#studio-project-count').textContent=String(snap.activeProjects.length);
  const held=snap.activeProjects.find(p=>p.production?.change?.status==='pending'||p.production?.stages.some(stage=>stage.status==='approval'));

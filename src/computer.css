@@ -8,7 +8,7 @@
 .mos button,.mos input,.mos select{font:inherit;color:inherit}
 .mos button{border:0;cursor:pointer;transition:background .15s,color .15s;touch-action:manipulation}
 .mos button:disabled{cursor:default;opacity:.55}
-.mos button:focus-visible,.mos input:focus-visible,.mos select:focus-visible{outline:3px solid #b66a44;outline-offset:-3px}
+.mos button:focus-visible,.mos input:focus-visible,.mos select:focus-visible{outline:3px solid var(--game-focus-ring);outline-offset:-3px}
 .mos button:hover:not(:disabled){background-color:#e5eadf}
 .mos-icon{width:19px;height:19px;flex:0 0 19px;vertical-align:middle}
 .mos-kicker{display:block;font-size:9px;line-height:1.6;font-weight:650;letter-spacing:.13em;color:var(--mos-muted);text-transform:uppercase}
@@ -117,8 +117,8 @@
 .mos-hash{width:35px;flex:0 0 35px;text-align:center;color:#87977a;font:27px/1 var(--display,Georgia,serif)}
 .mos-channel-caption{display:block;font-size:8px;letter-spacing:.1em;color:#839075;padding:24px 10px 8px}
 .mos-avatar{display:grid;place-items:center;flex:0 0 35px;width:35px;height:35px;border-radius:50%;background:var(--mos-avatar,#758774);color:#fff;border:3px solid #f7f8ef;font-size:14px;font-weight:600;box-shadow:0 0 0 1px #d5ddcc}
-.mos-presence{width:6px;height:6px;border-radius:50%;background:#c9cbbc;flex:0 0 6px}
-.mos-presence.is-available{background:#7a9a6a}
+.mos-presence{flex:0 0 auto;border-color:var(--game-status-neutral-border);background:var(--game-status-neutral-bg);color:var(--game-status-neutral-fg)}
+.mos-presence.is-available{border-color:var(--game-status-good-border);background:var(--game-status-good-bg);color:var(--game-status-good-fg)}
 .mos-chat-detail{display:flex;flex-direction:column;padding:25px 28px}
 .mos-chat-header{display:flex;align-items:center;gap:13px;border-bottom:1px solid var(--mos-border);padding-bottom:21px;flex:0 0 auto}
 .mos-chat-header h2{font-size:17px;font-weight:650;outline:none}
@@ -204,11 +204,12 @@
 .mos-colleague>p{font-size:11px;line-height:1.85;color:#6c7d60}
 .mos-colleague-ambition{font-size:10px;line-height:1.8;color:#7b8870;margin:17px 0}
 .mos-colleague-ambition>span{display:block;font-size:7px;letter-spacing:.13em;color:#95a086;margin-bottom:4px}
-.mos-meter-label{display:flex;justify-content:space-between;font-size:9px;margin-bottom:7px;color:#7a876e}
+.mos-meter-label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:9px;margin-bottom:7px;color:#7a876e}
+.mos-meter-value{display:inline-flex;align-items:center;gap:6px}
 .mos-meter-label strong{font-weight:600;color:#688156}
-.mos-meter{height:4px;background:#e1e7d8;border-radius:4px;overflow:hidden;margin-bottom:14px}
-.mos-meter>i{display:block;height:100%;background:#91a879;border-radius:4px}
-.mos-meter.is-high>i{background:#c18b5d}
+.mos-meter{height:6px;background:var(--game-meter-track);border:1px solid var(--game-meter-track-border);border-radius:4px;overflow:hidden;margin-bottom:14px}
+.mos-meter>i{display:block;height:100%;background:var(--game-meter-fill);border-radius:3px}
+.mos-meter.is-high>i{background:var(--game-meter-warn)}
 .mos-relationship-stats{display:flex;flex-wrap:wrap;gap:8px 14px;border-top:1px solid #e2e7d9;padding-top:12px;font-size:9px;color:#819070}
 .mos-relationship-stats strong{font-weight:650;color:#617a4e;margin-left:3px}
 .mos-colleague>.mos-memory{background:#edf2e3;padding:12px 13px;font-size:10px;font-style:italic;border-radius:5px;margin-top:15px}
@@ -223,7 +224,9 @@
 .mos-management-card h3{font:25px/1.15 var(--display,Georgia,serif);margin:8px 0 13px}
 .mos-management-card>p,.mos-budget>p{font-size:11px;line-height:1.8;color:#728264;margin-bottom:18px}
 .mos-field-label{font-size:9px;font-weight:600;display:block;margin:16px 0 6px;color:#76846a}
-.mos-management-card select{width:100%;padding:12px 10px;border:1px solid #d2dec5;border-radius:5px;background:#fcfdf8;font-size:11px;min-height:43px}
+.mos-management-card select{width:100%;padding:12px 10px;border:1px solid var(--game-border-control);border-radius:5px;background:#fcfdf8;font-size:11px;min-height:43px}
+.mos-management-card select:hover:not(:disabled){border-color:var(--game-border-control-hover)}
+.mos-management-card select:focus-visible{border-color:var(--game-border-active)}
 .mos-delegate-context{padding:14px 0 17px}
 .mos-delegate-context>strong{display:block;font-size:11px;font-weight:550}
 .mos-delegate-context>span{display:block;font-size:9px;color:#7a8a6b;margin-top:5px}
@@ -256,9 +259,10 @@
 .mos-sheet th:nth-child(2){width:44%}
 .mos-sheet td:nth-child(2){font-size:10px;color:#637554;line-height:1.8}
 .mos-sheet th:last-child{width:95px}
-.mos-sheet input{width:100%;min-height:38px;border:1px solid transparent;border-radius:3px;background:#fffef5;padding:6px;font-size:12px;line-height:1.4;color:#476a36;font-variant-numeric:tabular-nums;text-align:right;appearance:textfield;-moz-appearance:textfield}
+.mos-sheet input{width:100%;min-height:38px;border:1px solid var(--game-border-control);border-radius:3px;background:#fffef5;padding:6px;font-size:12px;line-height:1.4;color:#476a36;font-variant-numeric:tabular-nums;text-align:right;appearance:textfield;-moz-appearance:textfield}
 .mos-sheet input::-webkit-inner-spin-button,.mos-sheet input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-.mos-sheet input:hover{border-color:#becfa9}
+.mos-sheet input:hover{border-color:var(--game-border-control-hover)}
+.mos-sheet input:focus-visible{border-color:var(--game-border-active)}
 .mos-formula-cell{text-align:right;font-weight:600;color:#6d8757;font-variant-numeric:tabular-nums;background:#f6f9ee}
 .mos-sheet tfoot td{font-weight:650;background:#eaf2df;color:#5c7a46;font-size:11px}
 .mos-sheet tfoot td:last-child{text-align:right;font-variant-numeric:tabular-nums}

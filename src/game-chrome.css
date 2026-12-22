@@ -1,5 +1,14 @@
 /* One game around two different simulations. Keep scene and specialist panels distinct. */
-:root{--game-ink:#244437;--game-paper:#fbf8f0;--game-green:#244b3b;--game-line:#d9dece;--game-accent:#df714a}
+:root{--game-ink:#244437;--game-paper:#fbf8f0;--game-green:#244b3b;--game-line:#d9dece;--game-accent:#df714a;--game-border-control:#6a7b6e;--game-border-control-hover:#475b4f;--game-border-active:#244b3b;--game-focus-ring:#b6532a;--game-meter-track:#e6ece0;--game-meter-track-border:#687a6b;--game-meter-fill:#3d6b47;--game-meter-fill-neutral:#4f6853;--game-meter-warn:#94571f;--game-meter-danger:#9e3a28;--game-status-good-fg:#1e5638;--game-status-good-bg:#e3f0e5;--game-status-good-border:#3c7250;--game-status-warn-fg:#7a4414;--game-status-warn-bg:#f7ebd9;--game-status-warn-border:#8f541c;--game-status-danger-fg:#8a2b1d;--game-status-danger-bg:#f9e5df;--game-status-danger-border:#9e3a28;--game-status-neutral-fg:#384b44;--game-status-neutral-bg:#e8ece5;--game-status-neutral-border:#5e6f66;--game-status-danger-dark-fg:#6d322c;--game-status-danger-dark-bg:#fff5d6;--game-status-danger-dark-border:#eeae72}
+.game-status-cue{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;border:1px solid var(--game-status-neutral-border);background:var(--game-status-neutral-bg);color:var(--game-status-neutral-fg);font-size:11px;font-weight:700;line-height:1.25;letter-spacing:.01em;white-space:nowrap;flex-shrink:0;vertical-align:middle}
+.game-status-cue.is-compact{padding:2px 6px;font-size:10px;gap:3px}
+.game-status-cue.is-good{color:var(--game-status-good-fg);background:var(--game-status-good-bg);border-color:var(--game-status-good-border)}
+.game-status-cue.is-warn{color:var(--game-status-warn-fg);background:var(--game-status-warn-bg);border-color:var(--game-status-warn-border)}
+.game-status-cue.is-danger{color:var(--game-status-danger-fg);background:var(--game-status-danger-bg);border-color:var(--game-status-danger-border)}
+.game-status-cue.is-neutral{color:var(--game-status-neutral-fg);background:var(--game-status-neutral-bg);border-color:var(--game-status-neutral-border)}
+.game-status-cue.is-danger.is-inverted{color:var(--game-status-danger-dark-fg);background:var(--game-status-danger-dark-bg);border-color:var(--game-status-danger-dark-border)}
+.game-status-icon{width:10px;height:10px;flex:0 0 10px;display:block}
+.game-status-label{line-height:1.2}
 .game-mode-note{font-size:15px!important;line-height:1.65;margin:0 0 20px!important;color:var(--game-ink)}
 .game-mode-cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .game-mode-card{padding:20px;background:#f1f0e5;border:1px solid var(--game-line);border-radius:10px;display:flex;flex-direction:column;gap:12px;min-width:0;color:var(--game-ink)}
@@ -9,8 +18,9 @@
 .game-mode-card>strong{font-size:15px}.game-mode-card p,.game-mode-guide p{font-size:15px;line-height:1.65;margin:0}
 .game-mode-card small{font-size:12px;line-height:1.6;margin-top:auto}.game-mode-money{color:#617264}
 .game-action{display:block;min-height:48px;background:var(--game-green);color:var(--game-paper);border:1px solid var(--game-green);border-radius:7px;padding:12px 16px;font:600 15px/1.5 'DM Sans',system-ui,sans-serif;cursor:pointer;text-align:center;text-decoration:none}
-.game-action.is-secondary{background:transparent;color:var(--game-ink);border-color:#b8c5b8}
-.game-action:focus-visible{outline:3px solid var(--game-accent);outline-offset:3px}
+.game-action.is-secondary{background:transparent;color:var(--game-ink);border-color:var(--game-border-control)}
+.game-action.is-secondary:hover:not(:disabled){border-color:var(--game-border-control-hover)}
+.game-action:focus-visible{outline:3px solid var(--game-focus-ring);outline-offset:3px}
 .game-mode-error{color:#713f2d;font-size:14px;line-height:1.6;margin:15px 0}
 .game-mode-guide{padding:18px;background:#edf0e6;border-left:3px solid #83976e;border-radius:7px;margin:0 0 20px;color:var(--game-ink)}
 .game-mode-guide h3{margin:10px 0}.game-mode-guide p+p{margin-top:10px}
@@ -40,4 +50,4 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 
 @media(max-width:700px){body .studio-footer{display:flex;bottom:4px;left:12px;right:12px;justify-content:flex-start;padding:0}body .studio-footer button{display:none}body .studio-footer #studio-save-label{font-size:10px;line-height:1.4}body.studio-is-building .studio-footer{display:none}}
 
-body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-accent);outline-offset:3px}
+body .studio-dialog button:focus-visible,body .studio-dialog a:focus-visible,body .studio-dialog input:focus-visible,body .studio-header button:focus-visible{outline:3px solid var(--game-focus-ring);outline-offset:3px}
