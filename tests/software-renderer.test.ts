@@ -10,12 +10,15 @@ function createMockCanvas(recordOps = false) {
   const ops: DrawOp[] = [];
   const ctx = {
     fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
     globalAlpha: 1,
     font: '',
     textAlign: 'center',
     textBaseline: 'middle',
     setTransform() {},
     fillRect() {},
+    strokeRect() {},
     fillText() {},
     measureText(text: string) { return { width: text.length * 10 }; },
     beginPath() {},
@@ -23,6 +26,7 @@ function createMockCanvas(recordOps = false) {
     lineTo(x: number, y: number) { if (recordOps) ops.push({ op: 'lineTo', x, y, alpha: ctx.globalAlpha }); },
     closePath() {},
     fill() {},
+    stroke() {},
     save() {},
     restore() {},
     clip() {},

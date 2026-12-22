@@ -2,3 +2,12 @@
 @media(max-width:1100px) and (min-width:651px){.studio-living-controls{bottom:110px;left:25px}.studio-atmosphere{left:88px}}
 @media(max-width:650px){.studio-living-controls{left:auto;right:14px;top:79px;bottom:auto;gap:4px}.studio-living-controls button{min-width:38px;min-height:38px;padding:7px;gap:5px}.studio-living-controls button>span{display:none}.studio-living-controls button svg{width:19px;height:19px}.studio-living-controls i{font-size:11px}.studio-atmosphere{top:124px;left:15px;font-size:12px;letter-spacing:0}.studio-story-invitation{top:150px;left:12px;max-width:calc(100% - 64px);padding:12px 14px;gap:5px}.studio-story-invitation strong{font-size:23px}.studio-story-invitation span{font-size:13px}.studio-story-invitation small{font-size:11px}.studio-whisper{max-width:155px;font-size:12px}.studio-story-marker{font-size:13px;min-height:40px;padding:7px 10px}.studio-has-story .studio-guide{display:none}}
 @media(prefers-reduced-motion:reduce){.studio-story-marker,.studio-story-invitation{animation:none;transition:none}}
+.studio-empty-desk-label{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;min-height:40px;display:grid;gap:1px;text-align:left;padding:6px 11px;border:1px solid #b9a496;background:#f8f4edf2;color:#273742;border-radius:4px;box-shadow:0 4px 16px #182b331c;cursor:pointer;font-size:12px;line-height:1.25}
+.studio-empty-desk-label:hover{background:#fffaf2;border-color:#8a533f}
+.studio-empty-desk-label:focus-visible{outline:3px solid #172334;outline-offset:2px}
+.studio-empty-desk-label span{font-weight:700;color:#243540;white-space:nowrap}
+.studio-empty-desk-label small{font-size:11px;color:#8a533f}
+.studio-empty-desk-label.is-rival{border-color:#93a6b4}
+.studio-empty-desk-label.is-rival small{color:#466275}
+@media(max-width:650px){.studio-empty-desk-label{padding:5px 9px;font-size:11px;min-height:36px}.studio-empty-desk-label small{font-size:10px}}
+

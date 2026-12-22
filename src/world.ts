@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SoftwareRenderer } from './software-renderer.ts';
 import { createFloorProps, type FloorVisualState } from './floor-props.ts';
@@ -7,6 +8,7 @@ import { createNeighborhood } from './neighborhood.ts';
 import { CAST, STORIES } from './shared-moments.ts';
 import type { HomePose } from './home-scenes.ts';
 import type { Person } from './personal-life.ts';
+import type { Department } from './office-contract.ts';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -22,7 +24,7 @@ export const STATIONS: Station[] = [
 ];
 
 export type CameraMode = 'overhead' | 'follow';
-export type Department = 'studio' | 'operations' | 'terrace';
+export type { Department };
 export type PlayerActivity = 'idle' | 'typing' | 'coffee' | 'carry' | 'rest' | 'repair' | HomePose;
 export type RoomStyle = { layout: 'classic' | 'window' | 'social'; palette: 'sage' | 'clay' | 'ink'; desk: 'minimal' | 'creative' | 'focused' };
 export type CoworkerRoutine = { id: string; station: string; activity: string; mood: string | number };
@@ -116,12 +118,16 @@ export class OfficeWorld {
   private rememberedCamera:{mode:CameraMode;yaw:number;zoom:number}|null=null;
   private personalHomeSignature='';
   private homeTools=new Map<HomePose,THREE.Group>();
+  private homeFog=new THREE.Fog('#d9cbb8',36,86);
+  private neighborhoodFog=new THREE.Fog('#5d717c',38,88);
+  private fogMode:'office'|'home'|'neighborhood'='office';
   private growing=new THREE.Group();private growth=-2;
   private cat:THREE.Group|null=null;
   private catTail:THREE.Mesh|null=null;
   private catBond=0;
   private floorProps=createFloorProps();
   private floorVisual:FloorVisualState={incident:null,carrying:false,completed:0,tier:0,upgrades:[],active:false};
+  private coworkerDeskTells = new Map<string, { screenDim: THREE.Mesh; note: THREE.Mesh; pick: THREE.Mesh; standX: number; standZ: number }>();
   private path: THREE.Vector3[] = [];
   private targetMarker = new THREE.Group();
   private markerLife = 0;
@@ -167,12 +173,26 @@ export class OfficeWorld {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.3;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color('#e7e6da');
-    this.scene.fog = new THREE.Fog('#e7e6da', 65, 120);
+    this.scene.fog = new THREE.Fog('#e7e6da', 58, 112);
+    if (this.renderer instanceof THREE.WebGLRenderer) {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      const isSoftwareGl = /swiftshader|llvmpipe|software|mesa offscreen/i.test(rendererStr);
+      if (!isSoftwareGl) {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const roomEnv = new RoomEnvironment();
+        this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+        this.scene.environmentIntensity = 0.36;
+        roomEnv.dispose();
+        pmrem.dispose();
+      }
+    }
     this.ambient = new THREE.HemisphereLight('#fff7e7', '#738d82', 2.5);
     this.scene.add(this.ambient);
-    this.sun = new THREE.DirectionalLight('#fff0ca', 3.3);
+    this.sun = new THREE.DirectionalLight('#fff0ca', 3.35);
     this.sun.position.set(2, 19, -11);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -181,9 +201,10 @@ export class OfficeWorld {
     this.sun.shadow.camera.near = 0.5; this.sun.shadow.camera.far = 60;
     this.sun.shadow.normalBias = 0.045;
     this.sun.shadow.bias = -0.0002;
-    this.sun.shadow.radius = 3;
+    this.sun.shadow.radius = 2.8;
     this.scene.add(this.sun);
-    const fill = new THREE.DirectionalLight('#dce9ef', 1.1); fill.position.set(-12, 9, 13); this.scene.add(fill);
+    const fill = new THREE.DirectionalLight('#dce9ef', 1.12); fill.position.set(-12, 9, 13); this.scene.add(fill);
+    const rim = new THREE.DirectionalLight('#ffecc4', 0.85); rim.position.set(14, 10, -14); this.scene.add(rim);
     this.scene.add(this.office, this.home, this.operations, this.terrace);
     this.buildOffice(); this.buildHome(); this.buildDepartments(); this.home.visible = false; this.operations.visible = false; this.terrace.visible = false;
     this.scene.add(this.neighborhoodData.group);this.neighborhoodData.group.visible=false;
@@ -291,6 +312,16 @@ export class OfficeWorld {
       for (const dx of [-1.83, 1.83]) this.box(o, x + dx, 2.2, -8.65, 0.12, 2.7, 0.23, PALETTE.cream);
       for (const yy of [0.84, 3.56]) this.box(o, x, yy, -8.6, 3.8, 0.12, 0.3, PALETTE.cream);
       this.box(o, x, 0.87, -8.39, 3.95, 0.14, 0.65, PALETTE.oakLight);
+      // Warm sunlit window patches cast across the oak floor.
+      const patchMat = new THREE.MeshBasicMaterial({ color: '#fff1bc', transparent: true, opacity: 0.16, depthWrite: false });
+      for (const px of [-0.92, 0.92]) {
+        const patch = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 3.6), patchMat);
+        patch.rotation.x = -Math.PI / 2;
+        patch.rotation.z = -0.08;
+        patch.position.set(x + px, 0.045, -5.85);
+        patch.renderOrder = 1;
+        o.add(patch);
+      }
     }
     // The CPU fallback paints the cutaway shell before the interior geometry.
     o.traverse(obj => { if (obj instanceof THREE.Mesh && obj.position.y > .22) obj.userData.softwareBackdrop = true; });
@@ -300,6 +331,9 @@ export class OfficeWorld {
     this.desk(o, -1.4, -0.5, false, 1);
     this.desk(o, -4.8, -4.25, false, 2);
     this.desk(o, -1.4, -4.25, false, 3);
+    this.addCoworkerDeskTell(o, 'maya', -1.4, -0.5, -1.4, 1.35);
+    this.addCoworkerDeskTell(o, 'theo', -4.8, -4.25, -4.8, -2.4);
+    this.addCoworkerDeskTell(o, 'jules', -1.4, -4.25, -1.4, -2.4);
     // Low shelves delineate work without hiding the people.
     this.shelf(o, -8.95, -1.9, 2.2, 1.13, false);
     this.block(-8.95, -1.9, 2.2, 0.65);
@@ -351,7 +385,24 @@ export class OfficeWorld {
 
   private rug(parent: THREE.Object3D, x: number, z: number, w: number, d: number, color: string, edge: string) {
     this.box(parent, x, 0.044, z, w, 0.032, d, edge, false);
-    this.box(parent, x, 0.063, z, w - .13, 0.013, d - .13, color, false);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = color; ctx.fillRect(0, 0, 256, 256);
+    for (let y = 0; y < 256; y += 6) {
+      ctx.fillStyle = y % 12 === 0 ? 'rgba(255,250,235,0.09)' : 'rgba(40,55,45,0.06)';
+      ctx.fillRect(0, y, 256, 3);
+    }
+    for (let xx = 0; xx < 256; xx += 16) {
+      ctx.fillStyle = 'rgba(255,252,240,0.045)';
+      ctx.fillRect(xx, 0, 4, 256);
+    }
+    ctx.strokeStyle = edge; ctx.globalAlpha = 0.25; ctx.lineWidth = 4;
+    ctx.strokeRect(10, 10, 236, 236);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    this.textures.push(tex);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0 });
+    this.box(parent, x, 0.063, z, w - .13, 0.013, d - .13, mat, false);
     for (const s of [-1, 1]) this.box(parent, x + s * (w / 2 - .22), .074, z, .025, .01, d - .4, edge, false);
   }
   private desk(parent: THREE.Object3D, x: number, z: number, yours: boolean, seed: number) {
@@ -588,6 +639,17 @@ export class OfficeWorld {
     this.box(h, -.1, .89, -5.49, 5.13, .12, .52, PALETTE.oakDark);
     this.label(h, 'AFTER HOURS', -4.9, 2.89, -5.83, 3.4, .64, '#e6d8c3', PALETTE.forest, '800');
     this.label(h, 'A LITTLE ROOM TO RECHARGE.', -4.9, 2.35, -5.82, 3.6, .3, '#e6d8c3', '#8f8c71');
+    // Warm amber dusk light cast across the oak floor from the window panes, plus cozy lamp pools.
+    const duskPatchMat = new THREE.MeshBasicMaterial({ color: '#ffd89c', transparent: true, opacity: .16, depthWrite: false });
+    for (const px of [-1.2, 1.0]) {
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 3.1), duskPatchMat);
+      beam.rotation.x = -Math.PI / 2; beam.rotation.z = -.08;
+      beam.position.set(px, .052, -3.55);
+      beam.userData.keep = true; h.add(beam);
+    }
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#ffcf86', transparent: true, opacity: .14, depthWrite: false });
+    const bedPool = new THREE.Mesh(new THREE.CircleGeometry(1.65, 24), lampGlowMat);
+    bedPool.rotation.x = -Math.PI / 2; bedPool.position.set(-6.45, .054, -3.65); bedPool.userData.keep = true; h.add(bedPool);
     h.traverse(obj => { if (obj instanceof THREE.Mesh && obj.position.y > .22) obj.userData.softwareBackdrop = true; });
     // The apartment keeps furniture in movable groups, with matching collision shapes.
     let partStart = h.children.length, blockStart = this.obstacles.length;
@@ -759,7 +821,6 @@ export class OfficeWorld {
       this.box(this.deskDecor,-5.6,1.176,-.13,.26,.008,.035,'#9eaf9c',false);
     }
   }
-  public getRoomStyle(): RoomStyle { return { ...this.roomStyle }; }
 
   private departmentEntrance(parent: THREE.Group) {
     this.rug(parent, 0, 5.03, 2.5, 1.38, PALETTE.forest, '#91b4a0');
@@ -991,7 +1052,6 @@ export class OfficeWorld {
       if(Math.hypot(this.player.root.position.x-lounge.x,this.player.root.position.z-lounge.z)<3.8){this.standingPosition=this.player.root.position.clone();this.player.root.position.set(6.12,.14,7.29);this.player.root.rotation.y=Math.PI;this.stop();}
     }
   }
-  public getPlayerActivity(): PlayerActivity { return this.playerActivity; }
   public setCoworkerRoutines(routines: CoworkerRoutine[]) {
     if(!Array.isArray(routines))return;
     for(const routine of routines){const npc=this.npcs.find(n=>n.id===routine.id.toLowerCase());if(!npc)continue;
@@ -1057,6 +1117,22 @@ export class OfficeWorld {
     if(npc.id==='morgan')return{...STATIONS.find(s=>s.id==='boss')!,x:npc.root.position.x,z:npc.root.position.z};
     const names:Record<string,string>={maya:'Maya',theo:'Theo',jules:'Jules',morgan:'Morgan',leon:'Leon'};
     return{id:`npc:${npc.id}`,name:names[npc.id]??npc.id,x:npc.root.position.x,z:npc.root.position.z,color:`#${npc.shirt.color.getHexString()}`,hint:npc.overheard?'In a quiet conversation':npc.routine?.activity??'Catch up with a colleague'};
+  }
+  public getCoworkerDeskStation(id: string): Station|null {
+    const tell=this.coworkerDeskTells.get(id),npc=this.npcs.find(n=>n.id===id);
+    if(!tell||!npc||!tell.pick.visible)return null;
+    const names:Record<string,string>={maya:'Maya',theo:'Theo',jules:'Jules'};
+    return{id:`desk-npc:${id}`,name:`${names[id]??id}’s empty desk`,x:tell.standX,z:tell.standZ,color:`#${npc.shirt.color.getHexString()}`,hint:'See why they stepped away'};
+  }
+  private addCoworkerDeskTell(parent: THREE.Object3D, id: string, x: number, z: number, standX: number, standZ: number) {
+    const g = new THREE.Group(); g.userData.keep = true; parent.add(g);
+    const screenDim = this.box(g, x - .14, 1.72, z - .282, 1.07, .58, .016, new THREE.MeshBasicMaterial({ color: '#3b4f4a' }), false);
+    screenDim.visible = false;
+    const note = this.box(g, x - .18, 1.132, z - .02, .34, .016, .24, new THREE.MeshStandardMaterial({ color: '#f3ebd3', roughness: .9 }), false);
+    note.rotation.y = .14; note.visible = false;
+    const pick = this.box(g, x, .95, z, 2.75, 1.65, 1.5, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }), false);
+    pick.userData.deskNpcId = id; pick.visible = false; this.picks.push(pick);
+    this.coworkerDeskTells.set(id, { screenDim, note, pick, standX, standZ });
   }
 
   /** Static geometry is merged per material, reducing hundreds of desk/plant meshes to dozens of draws. */
@@ -1267,7 +1343,7 @@ export class OfficeWorld {
       this.scene.updateMatrixWorld(true);
       const visiblePicks = this.picks.filter(object => { let p: THREE.Object3D | null = object; while (p) { if (!p.visible) return false; p = p.parent; } return true; });
       const hits = this.raycaster.intersectObjects(visiblePicks, false);
-      if (hits.length) { const hit=hits[0].object;const station: Station|null = hit.userData.npcId?this.getCoworkerStation(hit.userData.npcId):hit.userData.station; if(station)return { station, x: station.x, z: station.z }; }
+      if (hits.length) { const hit=hits[0].object;const station: Station|null = hit.userData.npcId?this.getCoworkerStation(hit.userData.npcId):hit.userData.deskNpcId?this.getCoworkerDeskStation(hit.userData.deskNpcId):hit.userData.station; if(station)return { station, x: station.x, z: station.z }; }
     }
     const pos = new THREE.Vector3(); if (!this.raycaster.ray.intersectPlane(this.floorPlane, pos)) return null;
     if (pos.x < this.minX || pos.x > this.maxX || pos.z < this.minZ || pos.z > this.maxZ) return null;
@@ -1277,12 +1353,12 @@ export class OfficeWorld {
   public nearestStation(): Station | null {
     const p = this.player.root.position; let nearest: Station | null = null, dist = 1.8;
     const stations=this.getActiveStations();
-    if(!this.isHome&&this.department==='studio')for(const npc of this.npcs){const station=this.getCoworkerStation(npc.id);if(station)stations.push(station);}
+    if(!this.isHome&&this.department==='studio'){
+      for(const npc of this.npcs){const station=this.getCoworkerStation(npc.id);if(station)stations.push(station);}
+      for(const id of this.coworkerDeskTells.keys()){const desk=this.getCoworkerDeskStation(id);if(desk)stations.push(desk);}
+    }
     for (const s of stations) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < dist) { dist = d; nearest = s; } }
     return nearest;
-  }
-  public getCoworkerDeskPosition(id:string){
-    const npc=this.npcs.find(n=>n.id===id&&n.seatedAtOrigin);return npc?{x:npc.origin.x,z:npc.origin.z}:null;
   }
   public getPlayerPosition() { return { x: this.player.root.position.x, z: this.player.root.position.z }; }
   public getWalkDestination(){const p=this.path.at(-1);return p?{x:p.x,z:p.z}:null;}
@@ -1294,7 +1370,13 @@ export class OfficeWorld {
     this.sun.intensity = this.isHome ? 2.1 : 3.3 - afternoon * .65;
     this.sun.position.set(2 + afternoon * 12, 19 - afternoon * 4, -11 + afternoon * 3);
     this.ambient.intensity = this.isHome ? 2.0 : 2.5;
+    const nextFogMode:'office'|'home'|'neighborhood'=this.isNeighborhood?'neighborhood':this.isHome?'home':'office';
+    if(nextFogMode!==this.fogMode){
+      this.fogMode=nextFogMode;
+      this.scene.fog=nextFogMode==='neighborhood'?this.neighborhoodFog:nextFogMode==='home'?this.homeFog:null;
+    }
     if(this.isNeighborhood){const night=THREE.MathUtils.clamp((this.time-1080)/240,0,1);this.sun.color.set('#ffc990');this.sun.intensity=2.1-night*.7;this.ambient.color.set('#a8c3de');this.ambient.groundColor.set('#747c6c');this.ambient.intensity=1.8;}
+    else if(this.isHome){this.ambient.color.set('#ffeede');this.ambient.groundColor.set('#7d7569');}
     else{this.ambient.color.set('#fff7e7');this.ambient.groundColor.set('#738d82');}
     for (const hands of this.clockHands) { hands.children[0].rotation.z = -(this.time % 720) / 720 * Math.PI * 2; hands.children[1].rotation.z = -(this.time % 60) / 60 * Math.PI * 2; }
   }
@@ -1477,6 +1559,15 @@ export class OfficeWorld {
         npc.speechMarker.quaternion.copy(npc.root.quaternion).invert().multiply(this.camera.quaternion);
       }
       if(npc.moodMarker){npc.moodMarker.visible=!!npc.routine&&!talking;npc.moodMarker.position.y=2.03+Math.sin(time*1.4+npc.phase)*.035;npc.moodMarker.rotation.y=time*.5;}
+      const tell=this.coworkerDeskTells.get(npc.id);
+      if(tell){
+        const away=npc.root.position.distanceTo(npc.origin)>1.25;
+        tell.screenDim.visible=away;tell.note.visible=away;tell.pick.visible=away;
+        if(away){
+          const strained=/stress|tense|overload|overwhelm|frustrat|tired|worr|anxious|guard|drain/i.test(String(npc.routine?.mood??''));
+          (tell.note.material as THREE.MeshStandardMaterial).color.set(strained?'#dfa487':'#f3ebd3');
+        }
+      }
     }
     if(!this.isHome&&this.department==='operations')for(const worker of this.departmentWorkers)this.animateCharacter(worker,dt,time,false,'typing',true);
     for (const { station, ring, dot } of this.rings) {
