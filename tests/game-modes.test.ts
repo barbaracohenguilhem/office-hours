@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {GAME_MODES,nextGameSpeed,switchGameMode,sharedTerms,modeProgress} from '../src/game-modes.ts';
+import {GAME_MODES,nextGameSpeed,switchGameMode,sharedTerms,modeProgress,shouldYieldKeyToControl} from '../src/game-modes.ts';
 import {SaveVault,parseGame} from '../src/save-vault.ts';
 import {Simulation} from '../src/simulation.ts';
 import {StudioEngine} from '../src/studio-engine.ts';
@@ -38,4 +38,41 @@ test('mode summaries use each own saved identity without changing either simulat
  assert.match(modeProgress('office',null),/new story/);assert.match(modeProgress('studio','{bad'),/recovery/);
  assert.deepEqual(sharedTerms('office').map(t=>t.term),sharedTerms('studio').map(t=>t.term));
  assert.equal(sim.serialize(),before);assert.equal(engine.save(),studioBefore);
+});
+
+test('shouldYieldKeyToControl yields Space and Enter to buttons, links, and role=button without blocking movement or canvas Space',()=>{
+ const mockEl=(tagName:string,matches:string[]=[],extra:{isContentEditable?:boolean}={})=>({
+  tagName,
+  ...extra,
+  closest:(selector:string)=>matches.some(m=>selector.includes(m))?{tagName:mTag(matches[0])}:null,
+ });
+ const mTag=(m:string)=>m==='button'?'BUTTON':m==='a[href]'?'A':'DIV';
+
+ const button=mockEl('BUTTON',['button']);
+ const nestedSpan=mockEl('SPAN',['button']);
+ const nestedSvg=mockEl('svg',['button']);
+ const anchor=mockEl('A',['a[href]']);
+ const roleButton=mockEl('DIV',['[role="button"]']);
+ const canvas=mockEl('CANVAS');
+ const body=mockEl('BODY');
+
+ for(const control of [button,nestedSpan,nestedSvg,anchor,roleButton]){
+  assert.equal(shouldYieldKeyToControl(control,' '),true);
+  assert.equal(shouldYieldKeyToControl(control,'Enter'),true);
+  for(const key of ['w','a','s','d','ArrowUp','e','q','r']){
+   assert.equal(shouldYieldKeyToControl(control,key),false);
+  }
+ }
+
+ for(const surface of [canvas,body,null]){
+  for(const key of [' ','Enter','w','a','s','d','e']){
+   assert.equal(shouldYieldKeyToControl(surface,key),false);
+  }
+ }
+
+ for(const field of [mockEl('INPUT'),mockEl('SELECT'),mockEl('TEXTAREA'),mockEl('DIV',[],{isContentEditable:true})]){
+  for(const key of [' ','Enter','w','e','j']){
+   assert.equal(shouldYieldKeyToControl(field,key),true);
+  }
+ }
 });
