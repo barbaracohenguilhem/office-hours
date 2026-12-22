@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SoftwareRenderer } from './software-renderer';
-import { createFloorProps, type FloorVisualState } from './floor-props';
-import type { FloorEngine } from './floor-engine';
-import { createNeighborhood } from './neighborhood';
-import { CAST, STORIES } from './shared-moments';
-import type { HomePose } from './home-scenes';
-import type { Person } from './personal-life';
+import { SoftwareRenderer } from './software-renderer.ts';
+import { createFloorProps, type FloorVisualState } from './floor-props.ts';
+import type { FloorEngine } from './floor-engine.ts';
+import { createNeighborhood } from './neighborhood.ts';
+import { CAST, STORIES } from './shared-moments.ts';
+import type { HomePose } from './home-scenes.ts';
+import type { Person } from './personal-life.ts';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -149,7 +149,10 @@ export class OfficeWorld {
   private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
   private pointerLeave = () => { this.hoverStation = ''; };
 
-  constructor(private canvas: HTMLCanvasElement) {
+  private canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
     // emit an initialization error, and keep the original canvas and its input events.
     const attributes: WebGLContextAttributes = { antialias: true, alpha: false, powerPreference: 'high-performance' };
@@ -261,9 +264,9 @@ export class OfficeWorld {
       for (let col = 0; col < 6; col++) {
         let x = -10 + col * 4 + (row % 2 ? 2 : 0);
         let w = 3.97; if (x > 11) { x = 11; w = 1.97; } if (x > 12) continue;
-        this.box(o, x, 0.019, z, w, 0.025, 0.453, wood[(row * 7 + col * 3) % wood.length], false);
+        this.box(o, x, 0.019, z, w, 0.025, 0.453, wood[(row * 7 + col * 3) % wood.length], false).userData.softwareMerge = true;
       }
-      if (row % 2) this.box(o, -11, 0.019, z, 1.97, 0.025, 0.453, wood[row % wood.length], false);
+      if (row % 2) this.box(o, -11, 0.019, z, 1.97, 0.025, 0.453, wood[row % wood.length], false).userData.softwareMerge = true;
     }
     // Back and west walls create a dollhouse silhouette; open foreground keeps every station visible.
     this.box(o, 0, 1.9, -9, 24.4, 3.8, 0.22, PALETTE.wall);
@@ -1058,25 +1061,37 @@ export class OfficeWorld {
 
   /** Static geometry is merged per material, reducing hundreds of desk/plant meshes to dozens of draws. */
   private bake(root: THREE.Group) {
-    // Keep each convex primitive separate for the CPU painter; GPU rendering still
-    // merges static geometry to minimise draw calls.
-    if (this.renderer instanceof SoftwareRenderer) return;
+    // Keep interior 3D primitives separate for the CPU painter while merging tagged
+    // coplanar floor planks; GPU rendering merges all static geometry to minimise draws.
+    const software = this.renderer instanceof SoftwareRenderer;
     root.updateMatrixWorld(true);
-    const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[]; cast: boolean; backdrop: boolean }>();
+    const groups = new Map<string, { material: THREE.Material; geometries: THREE.BufferGeometry[]; cast: boolean; backdrop: boolean; softwareMerge: boolean }>();
     const removals: THREE.Mesh[] = [];
     root.traverse(obj => {
       if (!(obj instanceof THREE.Mesh) || Array.isArray(obj.material)) return;
-      let p: THREE.Object3D | null = obj, backdrop = false;
-      while (p && p !== root) { if (p.userData.keep) return; backdrop ||= !!p.userData.softwareBackdrop; p = p.parent; }
+      let p: THREE.Object3D | null = obj, backdrop = false, softwareMerge = false;
+      while (p && p !== root) {
+        if (p.userData.keep) return;
+        backdrop ||= !!p.userData.softwareBackdrop;
+        softwareMerge ||= !!p.userData.softwareMerge;
+        p = p.parent;
+      }
+      if (software && !softwareMerge) return;
       const geometry = obj.geometry.clone(); geometry.applyMatrix4(obj.matrixWorld);
       // All procedural primitive types share position, normal and UV attributes.
       const key = obj.material.uuid + (backdrop ? '/backdrop' : '/interior');
-      const bucket = groups.get(key) ?? { material: obj.material, geometries: [] as THREE.BufferGeometry[], cast: false, backdrop };
-      bucket.geometries.push(geometry); bucket.cast ||= obj.castShadow; groups.set(key, bucket); removals.push(obj);
+      const bucket = groups.get(key) ?? { material: obj.material, geometries: [] as THREE.BufferGeometry[], cast: false, backdrop, softwareMerge };
+      bucket.geometries.push(geometry); bucket.cast ||= obj.castShadow; bucket.softwareMerge &&= softwareMerge; groups.set(key, bucket); removals.push(obj);
     });
     for (const value of groups.values()) {
       const merged = mergeGeometries(value.geometries, false);
-      if (merged) { const mesh = new THREE.Mesh(merged, value.material); mesh.castShadow = value.cast; mesh.receiveShadow = true; mesh.userData.softwareBackdrop = value.backdrop; root.add(mesh); }
+      if (merged) {
+        const mesh = new THREE.Mesh(merged, value.material);
+        mesh.castShadow = value.cast; mesh.receiveShadow = true;
+        mesh.userData.softwareBackdrop = value.backdrop;
+        if (value.softwareMerge) mesh.userData.softwareMerge = true;
+        root.add(mesh);
+      }
       for (const g of value.geometries) g.dispose();
     }
     for (const mesh of removals) { mesh.geometry.dispose(); mesh.removeFromParent(); }
