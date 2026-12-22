@@ -21,6 +21,7 @@ import { dispatchShortcut } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
 import type { StudioAction,StudioFurnitureKind,StudioResult } from './studio-contract';
+import { renderIcon } from './ui-icons';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -47,10 +48,7 @@ const sound=new StudioSound();
 let focusedStoryId:string|null=null, seenStoryIds=new Set<string>();
 type Panel='projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
 const panelTitles:Record<Panel,string>={projects:'Work in progress',team:'Your people',market:'Win the next client',ledger:'Keep the doors open',help:SHARED_UI.help,build:'Make room for ambition',furniture:'This part of the studio'};
-const paths:Record<string,string>={build:'M3 3h18v18H3zM3 9h18M9 3v18M15 9v12M9 15h12',work:'M4 6h16v15H4zM8 6V3h8v3M8 11h8M8 15h5',team:'M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M1 21v-3a7 7 0 0 1 14 0v3M18 4a4 4 0 0 1 0 8M19 15a6 6 0 0 1 4 6',market:'M3 12L12 3l9 9-9 9zM9 12h6M12 9v6',ledger:'M4 3h16v18H4zM8 7h8M8 11h8M8 15h3M8 18h6',close:'M6 6l12 12M18 6L6 18',back:'M15 4l-8 8 8 8',rotate:'M3 9a9 9 0 1 1 0 7M3 2v7h7',play:'M8 4l12 8-12 8z',pause:'M8 4v16M16 4v16',help:'M9 8a3 3 0 1 1 5 2c-2 1-2 2-2 4M12 18h.01',sun:'M12 3v2M12 19v2M3 12h2M19 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
-const icon=(id:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]?`<path d="${paths[id]}"/>`:''}</svg>`;
-paths.story='M4 4h6l2 2 2-2h6v16h-6l-2 2-2-2H4zM12 6v16M7 9h2M15 9h2M7 13h2M15 13h2';
-paths.sound='M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14';
+const icon=(id:string)=>renderIcon(id,{strokeWidth:1.7});
 
 function save(){storageOK=studioVault.write(engine.save()).ok;}
 function notify(title:string,message:string,bad=false){const toast=document.createElement('div');toast.className=`studio-toast game-feedback ${bad?'bad':''}`;toast.innerHTML=`<small class="feedback-label">${bad?'NEEDS ATTENTION':'UPDATE'}</small><strong>${esc(title)}</strong><span>${esc(message)}</span>`;$('#studio-toasts').append(toast);setTimeout(()=>toast.remove(),6500);while($('#studio-toasts').children.length>3)$('#studio-toasts').firstElementChild?.remove();}
