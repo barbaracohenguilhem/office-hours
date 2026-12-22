@@ -13,7 +13,7 @@ const clamp = (value: number, min: number, max: number): number =>
 const SR_ONLY_STYLE =
   'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;';
 
-export interface LiveRegionOptions {
+interface LiveRegionOptions {
   /** Use 'polite' (default, role="status") for routine notices; reserve 'assertive' (role="alert") for critical errors only. */
   politeness?: 'polite' | 'assertive';
   atomic?: boolean;
@@ -21,7 +21,7 @@ export interface LiveRegionOptions {
   className?: string;
 }
 
-export interface LiveRegion {
+interface LiveRegion {
   readonly element: HTMLElement;
   announce(message: string): void;
   clear(): void;
@@ -102,7 +102,7 @@ export function createLiveRegion(
   };
 }
 
-export interface ProgressBarOptions {
+interface ProgressBarOptions {
   label: string;
   value: number;
   min?: number;
@@ -113,7 +113,7 @@ export interface ProgressBarOptions {
   valueText?: string;
 }
 
-export interface ProgressBarUpdateOptions {
+interface ProgressBarUpdateOptions {
   min?: number;
   max?: number;
   fill?: HTMLElement | null;
@@ -161,7 +161,7 @@ export function srOnly(text: string): string {
   return `<span class="sr-only">${esc(text)}</span>`;
 }
 
-export interface StatusIndicatorOptions {
+interface StatusIndicatorOptions {
   label: string;
   className: string;
 }
@@ -174,7 +174,7 @@ export function renderStatusIndicator(options: StatusIndicatorOptions): string {
   return `<span class="${esc(options.className)}">${srOnly(options.label)}</span>`;
 }
 
-export interface ToggleStateOptions {
+interface ToggleStateOptions {
   label?: string;
   onLabel?: string;
   offLabel?: string;

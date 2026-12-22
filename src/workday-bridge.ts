@@ -8,7 +8,7 @@ import type { GameState, WorkAction } from './simulation.ts';
 
 export type WorkdayTab = 'queue' | 'capacity' | 'team';
 
-export interface WorkdaySources {
+interface WorkdaySources {
   office: OfficeBridge;
   pressure: PressureBridge;
   floor: FloorEngine;
@@ -16,7 +16,7 @@ export interface WorkdaySources {
   getActionCost: (action: string) => number;
 }
 
-export interface DailyDelegateOption {
+interface DailyDelegateOption {
   npcId: string;
   name: string;
   role: string;
@@ -50,7 +50,7 @@ export interface DailyTaskItem {
   delegationOptions: DailyDelegateOption[];
 }
 
-export interface FloorHelperOption {
+interface FloorHelperOption {
   npcId: FloorPerson;
   name: string;
   trust: number;
@@ -82,7 +82,7 @@ export interface FloorIncidentItem {
   helpers: FloorHelperOption[];
 }
 
-export interface QualityBreakdown {
+interface QualityBreakdown {
   fatiguePenalty: number;
   floorPenalty: number;
   needsPenalty: number;
@@ -96,7 +96,7 @@ export interface QualityBreakdown {
   totalBonus: number;
 }
 
-export interface ShiftCapacityForecast {
+interface ShiftCapacityForecast {
   rawAvailableMinutes: number;
   calendarReservedMinutes: number;
   availableMinutes: number;
@@ -109,7 +109,7 @@ export interface ShiftCapacityForecast {
   utilizationPct: number;
 }
 
-export interface ActiveAssignmentView {
+interface ActiveAssignmentView {
   id: string;
   npcId: string;
   npcName: string;

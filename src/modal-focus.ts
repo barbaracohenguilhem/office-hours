@@ -1,4 +1,4 @@
-export const FOCUSABLE_SELECTOR = [
+const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
   'input:not([disabled]):not([type="hidden"])',
   'select:not([disabled])',
@@ -32,7 +32,7 @@ export interface DocumentLike {
   readonly activeElement: unknown;
 }
 
-export interface TabKeyEventLike {
+interface TabKeyEventLike {
   key: string;
   shiftKey?: boolean;
   preventDefault(): void;
@@ -43,19 +43,19 @@ export interface FocusScheduler {
   cancel(handle: unknown): void;
 }
 
-export interface ModalFocusManagerOptions {
+interface ModalFocusManagerOptions {
   /** Optional document override (primarily for unit tests). */
   doc?: DocumentLike;
   /** Optional async focus scheduler override (defaults to requestAnimationFrame / setTimeout). */
   scheduler?: FocusScheduler;
 }
 
-export interface ModalOpenFocusOptions {
+interface ModalOpenFocusOptions {
   /** Optional explicit element to focus when the modal opens. */
   initialFocus?: FocusableElementLike | null;
 }
 
-export interface ModalFocusManager {
+interface ModalFocusManager {
   isOpen(): boolean;
   getPreviousFocus(): FocusableElementLike | null;
   onOpen(options?: ModalOpenFocusOptions): void;
@@ -106,7 +106,7 @@ function isInsideClosedDetails(element: FocusableElementLike, container: ModalCo
  * Returns true when an element inside a modal is enabled, visible, and reachable via Tab
  * (excluding disabled controls, hidden/inert subtrees, tabindex="-1", and closed <details> bodies).
  */
-export function isElementVisibleAndEnabled(
+function isElementVisibleAndEnabled(
   element: FocusableElementLike,
   container: ModalContainerLike,
 ): boolean {

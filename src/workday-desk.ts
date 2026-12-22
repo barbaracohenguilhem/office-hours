@@ -21,7 +21,7 @@ import './workday-desk.css';
 
 export type { WorkdayTab };
 
-export interface WorkdayDeskDeps {
+interface WorkdayDeskDeps {
   office: OfficeBridge;
   pressure: PressureBridge;
   floor: FloorEngine;
@@ -29,7 +29,7 @@ export interface WorkdayDeskDeps {
   getActionCost: (action: string) => number;
 }
 
-export interface WorkdayDeskOptions {
+interface WorkdayDeskOptions {
   initialTab?: WorkdayTab;
   onResult: (result: ActionResult) => void;
   onClose: () => void;

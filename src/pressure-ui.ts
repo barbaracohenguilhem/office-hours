@@ -31,7 +31,7 @@ const glyph=(name:'arrow'|'clock'|'check'|'work'|'note'|'person'|'leaf'):string=
 let instanceId=0;
 
 /** Owns the project desk body. The caller owns the modal, game clock and work minigame. */
-export function mountPressure(container:HTMLElement,bridge:PressureBridge,options:PressureOptions):()=>void {
+function mountPressure(container:HTMLElement,bridge:PressureBridge,options:PressureOptions):()=>void {
   const uid=`pr-${++instanceId}`;
   const root=document.createElement('section');root.className='pr';root.setAttribute('aria-label','Projects and working pace');
   container.replaceChildren(root);container.classList.add('pr-host');
