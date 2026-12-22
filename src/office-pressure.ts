@@ -186,7 +186,7 @@ export class OfficePressure implements PressureBridge {
     d.jobs.push({id:`${p.id}-${stage.id}-job-${count+1}`,projectId:p.id,stageId:stage.id,npcId:action.npcId,day:s.day,dueDay:s.day,dueMinute:s.minute+8+option.minutes,quality:option.quality,status:'working'});
     return this.finish({ok:true,title:`Handed to ${option.name}`,message:`$18 team budget used. Expected ${Math.round(option.quality*100)}% quality at ${time(s.minute+8+option.minutes)}. ${option.quality<this.target(p)?'This forecast is below the required quality; plan a revision.':'The forecast meets the current target.'} Closing the shift before handover interrupts the assignment.`},8);
    }
-   if(!Object.prototype.hasOwnProperty.call(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('A real work result is required','Complete the project minigame and submit its quality.');
+   if(!Object.hasOwn(APPROACH,action.approach)||typeof action.quality!=='number'||!Number.isFinite(action.quality)||action.quality<0||action.quality>1)return fail('A real work result is required','Complete the project minigame and submit its quality.');
    const approach=APPROACH[action.approach];reason=this.roomFor(approach.minutes);if(reason)return fail('Not enough time',reason);
    const needsPenalty=this.needsPenalty(),quality=clamp(action.quality+approach.modifier-pressureWorkPenalty(d)-needsPenalty,0,1);
    this.recordStage(p,stage,quality,action.approach==='rush');d.fatigue=clamp(d.fatigue+approach.fatigue);

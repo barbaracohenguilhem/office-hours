@@ -356,3 +356,36 @@ test('does not steal focus when an unfocused stale label is removed', () => {
   assert.equal(h.doc.activeElement, founderNode);
   assert.equal(h.rawObjective.focusCalls, 0);
 });
+
+test('reconciles empty-desk labels in place and updates class, label, and aria-label selectively', () => {
+  const h = createHarness();
+  const desk: StudioOverlayLabel = {
+    key: 'desk:f1',
+    kind: 'empty-desk',
+    furnitureId: 'f1',
+    deskKind: 'vacant',
+    x: 240,
+    y: 310,
+    label: 'Open desk',
+  };
+
+  h.reconcile([desk]);
+  const node = h.nodes.get('desk:f1') as unknown as FakeElement;
+  assert.ok(node);
+  assert.equal(node.tagName, 'BUTTON');
+  assert.equal(node.className, 'studio-empty-desk-label is-vacant');
+  assert.equal(node.getAttribute('data-empty-desk'), 'f1');
+  assert.equal(node.getAttribute('aria-label'), 'Open desk · See why it is empty');
+  assert.equal(node.children[0].textContent, 'Open desk');
+  assert.equal(node.children[1].textContent, 'See why');
+
+  node.focus();
+  h.reconcile([{ ...desk, x: 246, y: 315, deskKind: 'departed', label: 'Former desk' }]);
+  assert.equal(h.nodes.get('desk:f1'), node as unknown as HTMLElement);
+  assert.equal(h.doc.activeElement, node);
+  assert.equal(node.className, 'studio-empty-desk-label is-departed');
+  assert.equal(node.getAttribute('aria-label'), 'Former desk · See why it is empty');
+  assert.equal(node.children[0].textContent, 'Former desk');
+  assert.equal(node.style.left, '246px');
+  assert.equal(node.style.top, '315px');
+});

@@ -10,6 +10,15 @@ export type StudioOverlayLabel =
       tone: 'default' | 'in-session' | 'tired';
     }
   | {
+      key: string;
+      kind: 'empty-desk';
+      furnitureId: string;
+      deskKind: string;
+      x: number;
+      y: number;
+      label: string;
+    }
+  | {
       key: 'board';
       kind: 'board';
       x: number;
@@ -66,6 +75,15 @@ function createLabelNode(doc: Document, item: StudioOverlayLabel): HTMLElement {
       el.appendChild(doc.createElement('small'));
       return el;
     }
+    case 'empty-desk': {
+      const el = doc.createElement('button');
+      el.className = 'studio-empty-desk-label';
+      el.appendChild(doc.createElement('span'));
+      const sub = doc.createElement('small');
+      sub.textContent = 'See why';
+      el.appendChild(sub);
+      return el;
+    }
     case 'board': {
       const el = doc.createElement('button');
       el.className = 'studio-board-label';
@@ -111,6 +129,14 @@ function updateLabelNode(el: HTMLElement, item: StudioOverlayLabel): void {
       setClassFlag(el, 'tired', item.tone === 'tired');
       setText(el.children[0], item.name);
       setText(el.children[1], item.status);
+      break;
+    }
+    case 'empty-desk': {
+      const expectedClass = `studio-empty-desk-label is-${item.deskKind}`;
+      if (el.className !== expectedClass) el.className = expectedClass;
+      setAttr(el, 'data-empty-desk', item.furnitureId);
+      setAttr(el, 'aria-label', `${item.label} · See why it is empty`);
+      setText(el.children[0], item.label);
       break;
     }
     case 'board': {

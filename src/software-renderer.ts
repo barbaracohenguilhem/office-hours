@@ -21,10 +21,8 @@ type Triangle = {
  * It renders the actual Three geometry and camera; picking and simulation remain unchanged.
  * Static world vertices/normals are cached, tiny triangles culled, and frames capped at 18 fps. */
 export class SoftwareRenderer {
-  readonly isSoftwareRenderer = true;
-  readonly isSoftware = true;
   readonly domElement: HTMLCanvasElement;
-  readonly shadowMap = { enabled: false, needsUpdate: false, type: THREE.PCFSoftShadowMap };
+  readonly shadowMap = { enabled: false, needsUpdate: false, type: THREE.PCFShadowMap };
   readonly capabilities = { getMaxAnisotropy: () => 1, isWebGL2: false };
   readonly info = { render: { calls: 0, triangles: 0, points: 0, lines: 0, frame: 0 } };
   outputColorSpace: string = THREE.SRGBColorSpace;
