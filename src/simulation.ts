@@ -678,10 +678,6 @@ export class Simulation {
     try{return new Simulation(JSON.parse(raw));}catch{return null;}
   }
 
-  reset(): void {
-    this.state=freshState();officeVault.clear();
-  }
-
   private homeAction(action: string): ActionResult {
     if (this.state.phase !== 'home') return this.no('An after-work activity', 'Head home after your shift to cook, read, exercise or sleep.');
     if (action === 'sleep') return this.nextDay();

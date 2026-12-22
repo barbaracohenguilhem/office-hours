@@ -885,7 +885,6 @@ export class StudioScene {
   }
   rotate(delta:number) {if(this.focusedStory)return;this.cameraTarget=null;this.angle=clamp(this.angle+delta,.12,1.44);this.updateCamera();}
   zoom(delta:number) {if(this.focusedStory)return;this.cameraTarget=null;this.cameraZoom=clamp(this.cameraZoom+delta,.7,2.3);this.updateCamera();}
-  pan(dx:number,dz:number) {if(this.focusedStory)return;this.cameraTarget=null;this.focus.x=clamp(this.focus.x+dx,-5,5);this.focus.z=clamp(this.focus.z+dz,-4,4);this.updateCamera();}
   resetCamera() {if(this.focusedStory)this.focusStory(null);this.cameraTarget=null;this.storyFraming=0;this.angle=.77;this.elevation=1.02;this.cameraZoom=1;this.focus.set(xOf(((this.snapshot?.cols??6)-1)/2)+.2,.5,zOf(((this.snapshot?.rows??5)-1)/2)+.4);this.updateCamera();}
   project(col:number,row:number,height=0) {return this.projectWorld(xOf(col),height,zOf(row));}
   private projectWorld(x:number,y:number,z:number) {

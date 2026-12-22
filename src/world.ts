@@ -756,7 +756,6 @@ export class OfficeWorld {
       this.box(this.deskDecor,-5.6,1.176,-.13,.26,.008,.035,'#9eaf9c',false);
     }
   }
-  public getRoomStyle(): RoomStyle { return { ...this.roomStyle }; }
 
   private departmentEntrance(parent: THREE.Group) {
     this.rug(parent, 0, 5.03, 2.5, 1.38, PALETTE.forest, '#91b4a0');
@@ -988,7 +987,6 @@ export class OfficeWorld {
       if(Math.hypot(this.player.root.position.x-lounge.x,this.player.root.position.z-lounge.z)<3.8){this.standingPosition=this.player.root.position.clone();this.player.root.position.set(6.12,.14,7.29);this.player.root.rotation.y=Math.PI;this.stop();}
     }
   }
-  public getPlayerActivity(): PlayerActivity { return this.playerActivity; }
   public setCoworkerRoutines(routines: CoworkerRoutine[]) {
     if(!Array.isArray(routines))return;
     for(const routine of routines){const npc=this.npcs.find(n=>n.id===routine.id.toLowerCase());if(!npc)continue;
