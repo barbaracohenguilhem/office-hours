@@ -1,4 +1,4 @@
-import type { StudioSkill, StudioFurnitureKind, StudioFurniture, StudioWorker, StudioBrief, StudioProject, StudioIncident, StudioData, StudioCatalogItem, StudioResult, StudioAction, StudioBidPreview, StudioSnapshot, StudioEngineAPI, StudioLife, StudioClient, StudioBond, StudioSession, StudioStage, StudioProduction, StudioCareer } from './studio-contract.ts';
+import type { StudioSkill, StudioFurnitureKind, StudioFurniture, StudioWorker, StudioBrief, StudioProject, StudioIncident, StudioData, StudioCatalogItem, StudioResult, StudioAction, StudioBidPreview, StudioSnapshot, StudioEngineAPI, StudioLife, StudioClient, StudioBond, StudioSession, StudioStage, StudioProduction, StudioCareer, StudioCashflowDay, StudioCashflowMilestone } from './studio-contract.ts';
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
 import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason } from './studio-stories.ts';
@@ -75,9 +75,34 @@ export class StudioEngine implements StudioEngineAPI {
   getSnapshot():StudioSnapshot {
     const s=this.state;const [cols,rows]=GRID[s.expansion];const dailyBurn=this.burn();const activeProjects=s.projects.filter(live);
     const quality=activeProjects.length?Math.round(activeProjects.reduce((sum,p)=>sum+this.projectQuality(p),0)/activeProjects.length):0;
-    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
+    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,forecast:this.buildForecast(activeProjects),quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
   }
   save():string{return JSON.stringify(this.state);}
+  private buildForecast(activeProjects:StudioProject[]):StudioCashflowDay[] {
+    const s=this.state;
+    const startDay=s.reviews[0]?.day===s.day?s.day+1:s.day;
+    const wages=s.workers.reduce((sum,w)=>sum+w.salary,0);
+    const rent=this.rent();
+    let remainingDebt=Math.max(0,s.debt);
+    let conservativeCash=s.cash;
+    let expectedCash=s.cash;
+    const days:StudioCashflowDay[]=[];
+    for(let i=0;i<5;i++){
+      const day=startDay+i;
+      const debtInstallment=remainingDebt>0?Math.min(80,remainingDebt):0;
+      remainingDebt=Math.max(0,remainingDebt-debtInstallment);
+      const burn=wages+rent+debtInstallment;
+      const milestones:StudioCashflowMilestone[]=activeProjects
+        .filter(p=>Math.ceil(p.deadline/DAY)===day)
+        .map(p=>({projectId:p.id,client:p.brief.client,title:p.brief.title,unpaidFee:Math.max(0,Math.round(p.fee-(p.production?.paid??0)))}))
+        .filter(m=>m.unpaidFee>0);
+      const scheduledInflows=milestones.reduce((sum,m)=>sum+m.unpaidFee,0);
+      conservativeCash-=burn;
+      expectedCash=expectedCash-burn+scheduledInflows;
+      days.push({day,wages,rent,debtInstallment,burn,scheduledInflows,milestones,closingCash:Math.round(conservativeCash),expectedCash:Math.round(expectedCash)});
+    }
+    return days;
+  }
   private burn(){return this.state.workers.reduce((sum,w)=>sum+w.salary,0)+this.rent()+(this.state.debt>0?Math.min(80,this.state.debt):0);}
   private rent(){return [85,135,210][this.state.expansion]+this.count('server')*8;}
   private projectQuality(p:StudioProject){return p.qualityWeight>0?clamp(p.qualitySum/p.qualityWeight):0;}

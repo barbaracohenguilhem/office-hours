@@ -36,8 +36,11 @@ export type StudioAction =
  | {type:'manual';projectId:string;quality:number}
  | {type:'incident';optionId:string}
  | {type:'expand'} | {type:'loan'} | {type:'repay'} | {type:'next-day'} | {type:'continue'};
+export type StudioRunwayTier = 'ok'|'caution'|'danger';
+export interface StudioCashflowMilestone {projectId:string;client:string;title:string;unpaidFee:number;}
+export interface StudioCashflowDay {day:number;wages:number;rent:number;debtInstallment:number;burn:number;scheduledInflows:number;milestones:StudioCashflowMilestone[];closingCash:number;expectedCash:number;}
 export interface StudioBidPreview {score:number;rivalScore:number;wins:boolean;fee:number;work:number;quality:number;deadlineDays:number;reason:string;}
-export interface StudioSnapshot {state:StudioData;catalog:StudioCatalogItem[];candidates:StudioWorker[];cols:number;rows:number;dailyBurn:number;runway:number;quality:number;capacity:number;activeProjects:StudioProject[];nextUnlock:string;goal:{revenue:number;reputation:number;delivered:number};}
+export interface StudioSnapshot {state:StudioData;catalog:StudioCatalogItem[];candidates:StudioWorker[];cols:number;rows:number;dailyBurn:number;runway:number;forecast:StudioCashflowDay[];quality:number;capacity:number;activeProjects:StudioProject[];nextUnlock:string;goal:{revenue:number;reputation:number;delivered:number};}
 export interface StudioEngineAPI {state:StudioData;tick(minutes:number):void;act(action:StudioAction):StudioResult;getSnapshot():StudioSnapshot;previewBid(briefId:string,scope:StudioProject['scope'],approach:StudioProject['approach']):StudioBidPreview|null;canPlace(kind:StudioFurnitureKind,col:number,row:number,rotation:0|1,ignoreId?:string):{ok:boolean;reason:string};save():string;}
 
 // Persistent relationships and scheduled activities for Independent.
