@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SoftwareRenderer } from './software-renderer';
-import { createFloorProps, type FloorVisualState } from './floor-props';
-import type { FloorEngine } from './floor-engine';
-import { createNeighborhood } from './neighborhood';
-import { CAST, STORIES } from './shared-moments';
-import type { HomePose } from './home-scenes';
-import type { Person } from './personal-life';
+import { SoftwareRenderer } from './software-renderer.ts';
+import { createFloorProps, type FloorVisualState } from './floor-props.ts';
+import type { FloorEngine } from './floor-engine.ts';
+import { createNeighborhood } from './neighborhood.ts';
+import { CAST, STORIES } from './shared-moments.ts';
+import type { HomePose } from './home-scenes.ts';
+import type { Person } from './personal-life.ts';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -139,6 +139,23 @@ export class OfficeWorld {
   private maxX = 11.4;
   private maxZ = 8.4;
   private cameraTarget = new THREE.Vector3(0, 0.6, 0);
+  private cameraFocusScratch = new THREE.Vector3();
+  private lastTimeMinute = NaN;
+  private lastTimeHome = false;
+  private lastTimeNeighborhood = false;
+  private lastCamValid = false;
+  private lastCamMode: CameraMode = 'overhead';
+  private lastCamWidth = 0;
+  private lastCamHeight = 0;
+  private lastCamZoom = 0;
+  private lastCamYaw = 0;
+  private lastCamTargetX = 0;
+  private lastCamTargetY = 0;
+  private lastCamTargetZ = 0;
+  private lastCamHome = false;
+  private lastCamNeighborhood = false;
+  private lastCamDepartment: Department = 'studio';
+  private floorVisualSignature = '';
   private hoverStation = '';
   private disposed = false;
   private playerMoving = false;
@@ -149,7 +166,9 @@ export class OfficeWorld {
   private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
   private pointerLeave = () => { this.hoverStation = ''; };
 
-  constructor(private canvas: HTMLCanvasElement) {
+  private canvas: HTMLCanvasElement;
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
     // emit an initialization error, and keep the original canvas and its input events.
     const attributes: WebGLContextAttributes = { antialias: true, alpha: false, powerPreference: 'high-performance' };
@@ -165,6 +184,10 @@ export class OfficeWorld {
     this.renderer.toneMappingExposure = 1.3;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (!(this.renderer instanceof SoftwareRenderer)) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.scene.background = new THREE.Color('#e7e6da');
     this.scene.fog = new THREE.Fog('#e7e6da', 65, 120);
     this.ambient = new THREE.HemisphereLight('#fff7e7', '#738d82', 2.5);
@@ -211,6 +234,11 @@ export class OfficeWorld {
     this.resize(); this.setTime(540); this.applyHomeLayout(); this.setRoomStyle(this.roomStyle);
   }
 
+  private markShadowsDirty() {
+    if (!(this.renderer instanceof SoftwareRenderer) && this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
   private material(color: string, roughness = 0.8, metalness = 0) {
     const key = `${color}/${roughness}/${metalness}`;
     let mat = this.materials.get(key);
@@ -755,6 +783,7 @@ export class OfficeWorld {
       this.box(this.deskDecor,-5.6,1.15,-.13,.32,.04,.43,'#ece8d8');
       this.box(this.deskDecor,-5.6,1.176,-.13,.26,.008,.035,'#9eaf9c',false);
     }
+    this.markShadowsDirty();
   }
   public getRoomStyle(): RoomStyle { return { ...this.roomStyle }; }
 
@@ -819,6 +848,7 @@ export class OfficeWorld {
     this.home.visible=this.isHome&&!this.isNeighborhood;this.neighborhoodData.group.visible=this.isNeighborhood;this.office.visible=!this.isHome&&this.department==='studio';this.operations.visible=!this.isHome&&this.department==='operations';this.terrace.visible=!this.isHome&&this.department==='terrace';
     this.obstacles=this.isNeighborhood?this.neighborhoodData.obstacles:this.isHome?this.homeObstacles:this.department==='operations'?this.operationsObstacles:this.department==='terrace'?this.terraceObstacles:this.officeObstacles;
     const bg=this.isNeighborhood?'#293d4d':!this.isHome&&this.department==='terrace'?'#cedfdb':'#e7e6da';this.scene.background=new THREE.Color(bg);if(this.scene.fog instanceof THREE.Fog)this.scene.fog.color.set(bg);
+    this.markShadowsDirty();
   }
   public setDepartment(department: Department) {
     if(!['studio','operations','terrace'].includes(department))return;
@@ -840,6 +870,7 @@ export class OfficeWorld {
   public setEveningCast(person:string|null,venue:'cafe'|'park'|'bookshop'|null){
     const signature=`${person}/${venue}`;if(signature===this.eveningCastSignature)return;this.eveningCastSignature=signature;
     for(const [id,c] of this.eveningActors){c.root.visible=id===person&&!!venue;if(c.root.visible&&venue){const p=this.neighborhoodData.gatherings[venue];c.root.position.set(p.x+.72,.04,p.z);c.root.rotation.y=-Math.PI/2;}}
+    this.markShadowsDirty();
   }
   private createHomeTools(){
     const prop=(id:HomePose,hand:THREE.Object3D)=>{const g=new THREE.Group();g.visible=false;hand.add(g);this.homeTools.set(id,g);return g;};
@@ -854,10 +885,11 @@ export class OfficeWorld {
     stage=Math.max(-1,Math.min(4,Math.floor(stage)));if(this.growth===stage)return;this.growth=stage;
     if(!this.growing.parent)this.personalHome.add(this.growing);
     this.growing.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});this.growing.clear();
-    if(stage<0)return;
+    if(stage<0){this.markShadowsDirty();return;}
     for(let i=0;i<3;i++){const x=1.0+i*.43;this.cyl(this.growing,x,1.05,-5.44,.15,.11,.22,'#af775c');this.cyl(this.growing,x,1.16,-5.44,.13,.13,.022,'#725a42');
       for(let j=0;j<stage+1;j++){this.sphere(this.growing,x+Math.sin(j*2+i)*.07,1.19+j*.085,-5.43+Math.cos(j*2+i)*.04,.056+j*.009,j%2?'#72905b':'#8aab75',[1,1.5,.6]);}
     }
+    this.markShadowsDirty();
   }
   public setPersonalHome(pet:boolean,bond:number,completed:string[]){
     this.catBond=bond;
@@ -883,6 +915,7 @@ export class OfficeWorld {
       else if(id==='music'){this.sphere(object,-6.75,.6,1.4,.28,'#ba8b55',[1,1.25,.4]);this.sphere(object,-6.75,.92,1.4,.2,'#ba8b55',[1,1,.5]);this.box(object,-6.75,1.23,1.4,.1,.6,.07,'#6e4c37');this.sphere(object,-6.75,.68,1.53,.08,'#53392e');}
       else {const x=id==='zine'?2.8:3.2;this.box(object,x,.61,1.28,.4,.07,.3,id==='zine'?'#d8a36d':'#9db087');const living=this.homeParts.get('living')?.group;if(living)living.add(object);}
     }
+    this.markShadowsDirty();
   }
   public setMementos(items:string[]){
     const signature=[...items].sort().join('|');if(signature===this.mementoSignature)return;this.mementoSignature=signature;
@@ -891,17 +924,20 @@ export class OfficeWorld {
       this.box(this.mementoGroup,x,y,-5.82,.62,.69,.085,'#80664f',false);this.box(this.mementoGroup,x,y,-5.765,.5,.57,.024,'#f7eed8',false);
       this.box(this.mementoGroup,x-.08,y+.035,-5.74,.2,.25,.015,color,false);this.box(this.mementoGroup,x+.1,y-.08,-5.72,.14,.12,.015,'#526b68',false);
     }
+    this.markShadowsDirty();
   }
   public setKeepsakes(who:Person[]){
     if(!this.shelfObjects.size&&!who.length)return;
     this.shelfStations=[];
+    let changed=false;
     for(const [i,person] of CAST.entries()){
       let group=this.shelfObjects.get(person);
-      if(!who.includes(person)){if(group)group.visible=false;continue;}
+      if(!who.includes(person)){if(group&&group.visible){group.visible=false;changed=true;}continue;}
       const x=-1.84+i*1.04;
       const station:Station={id:'home-keepsake:'+person,name:STORIES[person].item,x,z:-3.36,color:'#d6aa78',hint:'Remember how it got here'};
       this.shelfStations.push(station);
-      if(group){group.visible=true;continue;}
+      if(group){if(!group.visible){group.visible=true;changed=true;}continue;}
+      changed=true;
       group=new THREE.Group();group.position.set(x,2.14,-5.45);this.personalHome.add(group);this.shelfObjects.set(person,group);
       this.box(group,0,0,0,.94,.09,.45,'#b68e62');
       if(person==='maya'){
@@ -920,6 +956,7 @@ export class OfficeWorld {
       }
       group.traverse(o=>{if(o instanceof THREE.Mesh){o.userData.station=station;this.picks.push(o);}});
     }
+    if(changed)this.markShadowsDirty();
   }
   public startVisit(person:Person,station:'coffee'|'lounge'):boolean{
     if(this.isHome||this.department!=='studio'||this.visit)return false;
@@ -927,6 +964,7 @@ export class OfficeWorld {
     const here=npc.root.position.clone();if(!this.isClear(here.x,here.z)){const i=this.nearestGrid(here.x,here.z);if(i<0)return false;here.copy(this.gridPoint(i));}
     const route=this.routeBetween(here,anchor.x-.65,anchor.z);if(!route||!this.goTo(anchor.x+.65,anchor.z))return false;
     npc.root.position.copy(here);this.visit={person,station,talking:false};npc.seated=false;npc.overheard=false;npc.route=route.path;npc.routeIndex=0;npc.arrivalYaw=Math.PI/2;
+    this.markShadowsDirty();
     return true;
   }
   public finishVisitWalk(){
@@ -934,13 +972,16 @@ export class OfficeWorld {
     const npc=this.npcs.find(n=>n.id===this.visit!.person),end=this.path.at(-1),other=npc?.route?.at(-1);
     if(end)this.player.root.position.copy(end);this.stop();
     if(npc){if(other)npc.root.position.copy(other);npc.route=undefined;npc.routeIndex=0;}
+    this.markShadowsDirty();
   }
   public visitReady():boolean{
     if(!this.visit||this.path.length)return false;
     const npc=this.npcs.find(n=>n.id===this.visit!.person);
     if(!npc||npc.route?.length||this.player.root.position.distanceTo(npc.root.position)>2.15)return false;
     const a=this.player.root.position,b=npc.root.position;
-    this.player.root.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);npc.root.rotation.y=Math.atan2(a.x-b.x,a.z-b.z);this.visit.talking=true;return true;
+    this.player.root.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);npc.root.rotation.y=Math.atan2(a.x-b.x,a.z-b.z);this.visit.talking=true;
+    this.markShadowsDirty();
+    return true;
   }
   public focusMoment(){
     if(this.rememberedCamera)return;
@@ -954,7 +995,11 @@ export class OfficeWorld {
   }
   public setFloorScene(view:ReturnType<FloorEngine['getSnapshot']>){
     const a=view.active;
-    this.floorVisual={incident:a?{station:a.station,target:a.target,kind:a.puzzle.kind,status:a.assistant?'helper':a.step===0?'collect':a.step===1?'deliver':'repair',remaining:a.remaining}:null,carrying:!!a?.carrying,completed:view.successes,tier:view.tier,upgrades:view.upgrades.filter(u=>u.owned).map(u=>u.id),active:!this.isHome&&this.department==='studio'};
+    const upgrades=view.upgrades.filter(u=>u.owned).map(u=>u.id);
+    const active=!this.isHome&&this.department==='studio';
+    const nextSignature=`${a?.station??''}/${a?.target??''}/${a?.puzzle.kind??''}/${a?.assistant?'h':a?.step??''}/${!!a?.carrying}/${view.successes}/${view.tier}/${upgrades.join(',')}/${active}`;
+    this.floorVisual={incident:a?{station:a.station,target:a.target,kind:a.puzzle.kind,status:a.assistant?'helper':a.step===0?'collect':a.step===1?'deliver':'repair',remaining:a.remaining}:null,carrying:!!a?.carrying,completed:view.successes,tier:view.tier,upgrades,active};
+    if(nextSignature!==this.floorVisualSignature){this.floorVisualSignature=nextSignature;this.markShadowsDirty();}
   }
   public capturePhoto():Promise<Blob>{this.renderer.render(this.scene,this.camera);return new Promise((resolve,reject)=>this.canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Scene capture failed')),'image/png'));}
   public setCameraMode(mode: CameraMode) {
@@ -987,6 +1032,7 @@ export class OfficeWorld {
       const lounge=STATIONS.find(s=>s.id==='lounge')!;
       if(Math.hypot(this.player.root.position.x-lounge.x,this.player.root.position.z-lounge.z)<3.8){this.standingPosition=this.player.root.position.clone();this.player.root.position.set(6.12,.14,7.29);this.player.root.rotation.y=Math.PI;this.stop();}
     }
+    this.markShadowsDirty();
   }
   public getPlayerActivity(): PlayerActivity { return this.playerActivity; }
   public setCoworkerRoutines(routines: CoworkerRoutine[]) {
@@ -1273,11 +1319,19 @@ export class OfficeWorld {
   public getWalkDestination(){const p=this.path.at(-1);return p?{x:p.x,z:p.z}:null;}
   public setPlayerColor(hex: string) { if (/^#[\da-f]{6}$/i.test(hex)) this.player.shirt.color.set(hex); }
   public setTime(minute: number) {
-    this.time = Number.isFinite(minute) ? minute : 540;
+    const nextTime = Number.isFinite(minute) ? minute : 540;
+    if (nextTime === this.lastTimeMinute && this.isHome === this.lastTimeHome && this.isNeighborhood === this.lastTimeNeighborhood) return;
+    this.lastTimeMinute = nextTime; this.lastTimeHome = this.isHome; this.lastTimeNeighborhood = this.isNeighborhood;
+    this.time = nextTime;
     const afternoon = THREE.MathUtils.clamp((this.time - 750) / 400, 0, 1);
     this.sun.color.set(this.isHome ? '#ffc38b' : '#fff0ca').lerp(new THREE.Color('#ffbc83'), this.isHome ? .3 : afternoon * .5);
     this.sun.intensity = this.isHome ? 2.1 : 3.3 - afternoon * .65;
-    this.sun.position.set(2 + afternoon * 12, 19 - afternoon * 4, -11 + afternoon * 3);
+    const sx = 2 + afternoon * 12, sy = 19 - afternoon * 4, sz = -11 + afternoon * 3;
+    const sunMoved = Math.abs(this.sun.position.x - sx) > 1e-5 || Math.abs(this.sun.position.y - sy) > 1e-5 || Math.abs(this.sun.position.z - sz) > 1e-5;
+    if (sunMoved) {
+      this.sun.position.set(sx, sy, sz);
+      this.markShadowsDirty();
+    }
     this.ambient.intensity = this.isHome ? 2.0 : 2.5;
     if(this.isNeighborhood){const night=THREE.MathUtils.clamp((this.time-1080)/240,0,1);this.sun.color.set('#ffc990');this.sun.intensity=2.1-night*.7;this.ambient.color.set('#a8c3de');this.ambient.groundColor.set('#747c6c');this.ambient.intensity=1.8;}
     else{this.ambient.color.set('#fff7e7');this.ambient.groundColor.set('#738d82');}
@@ -1351,6 +1405,7 @@ export class OfficeWorld {
       this.box(g, 0, 1.11, .92, .51, .31, .4, '#cba97c');
       for (let i = 0; i < 4; i++) this.box(g, -.24 + i * .16, 1.12, 1.13, .025, .27, .02, '#967d59');
     }
+    this.markShadowsDirty();
   }
   public rotate(amount: number) { if (Number.isFinite(amount)) this.yaw += amount; this.positionCamera(true); }
   public zoom(amount: number) { if (Number.isFinite(amount)) this.zoomLevel = THREE.MathUtils.clamp(this.zoomLevel + amount, .6, 2.4); this.positionCamera(true); }
@@ -1361,13 +1416,43 @@ export class OfficeWorld {
   }
   private positionCamera(immediate: boolean) {
     const aspect = this.width / this.height;
+    if (immediate) {
+      if (this.cameraMode === 'follow') this.cameraTarget.set(this.player.root.position.x, 1.0, this.player.root.position.z);
+      else if (aspect >= .85 && this.zoomLevel < 1.3) this.cameraTarget.set(0, .65, 0);
+    } else if (
+      this.lastCamValid &&
+      this.lastCamMode === this.cameraMode &&
+      this.lastCamWidth === this.width &&
+      this.lastCamHeight === this.height &&
+      this.lastCamZoom === this.zoomLevel &&
+      this.lastCamYaw === this.yaw &&
+      this.lastCamTargetX === this.cameraTarget.x &&
+      this.lastCamTargetY === this.cameraTarget.y &&
+      this.lastCamTargetZ === this.cameraTarget.z &&
+      this.lastCamHome === this.isHome &&
+      this.lastCamNeighborhood === this.isNeighborhood &&
+      this.lastCamDepartment === this.department
+    ) {
+      return;
+    }
+    this.lastCamValid = true;
+    this.lastCamMode = this.cameraMode;
+    this.lastCamWidth = this.width;
+    this.lastCamHeight = this.height;
+    this.lastCamZoom = this.zoomLevel;
+    this.lastCamYaw = this.yaw;
+    this.lastCamTargetX = this.cameraTarget.x;
+    this.lastCamTargetY = this.cameraTarget.y;
+    this.lastCamTargetZ = this.cameraTarget.z;
+    this.lastCamHome = this.isHome;
+    this.lastCamNeighborhood = this.isNeighborhood;
+    this.lastCamDepartment = this.department;
     if(this.cameraMode==='follow'&&this.renderer instanceof SoftwareRenderer){
       // Canvas2D uses a painter, so large near-clipped perspective surfaces can
       // obscure foreground objects. Its close view uses the stable cutaway
       // projection while retaining player tracking, orbit and zoom controls.
       const camera=this.softwareFollowCamera,vertical=(aspect<.85?6.2:5.4)/Math.sqrt(this.zoomLevel);
       camera.left=-vertical*aspect;camera.right=vertical*aspect;camera.top=vertical;camera.bottom=-vertical;camera.zoom=1;
-      if(immediate)this.cameraTarget.set(this.player.root.position.x,1.0,this.player.root.position.z);
       camera.position.set(this.cameraTarget.x+Math.sin(this.yaw)*30,this.cameraTarget.y+23,this.cameraTarget.z+Math.cos(this.yaw)*30);
       camera.lookAt(this.cameraTarget);camera.updateProjectionMatrix();camera.updateMatrixWorld();return;
     }
@@ -1375,7 +1460,6 @@ export class OfficeWorld {
       const camera=this.followCamera;camera.aspect=aspect;camera.zoom=1;
       // Explicit orbit-follow boundary: turning changes the viewing direction,
       // while movement remains relative to that direction on both input devices.
-      if(immediate)this.cameraTarget.set(this.player.root.position.x,1.0,this.player.root.position.z);
       const distance=8.7/Math.sqrt(this.zoomLevel),height=5.5/Math.sqrt(this.zoomLevel);
       camera.position.set(this.cameraTarget.x+Math.sin(this.yaw)*distance,this.cameraTarget.y+height,this.cameraTarget.z+Math.cos(this.yaw)*distance);
       // Keep the camera inside the two tall cutaway walls when orbiting behind them.
@@ -1387,7 +1471,6 @@ export class OfficeWorld {
     const vertical = aspect < .85 ? size * .8 : Math.max(size * .66, size / Math.max(aspect, .1) * 1.09);
     camera.left = -vertical * aspect; camera.right = vertical * aspect; camera.top = vertical; camera.bottom = -vertical;
     camera.zoom = this.zoomLevel;
-    if (immediate && aspect >= .85 && this.zoomLevel < 1.3) this.cameraTarget.set(0, .65, 0);
     const distance = 34, height = 29;
     camera.position.set(this.cameraTarget.x + Math.sin(this.yaw) * distance, this.cameraTarget.y + height, this.cameraTarget.z + Math.cos(this.yaw) * distance);
     camera.lookAt(this.cameraTarget); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
@@ -1430,20 +1513,21 @@ export class OfficeWorld {
     dt = Math.min(.1, Math.max(0, dt));
     if(this.cat?.visible&&this.isHome&&!this.isNeighborhood){this.cat.rotation.y=Math.sin(time*.12)*.35+(this.catBond>60?.15:0);if(this.catTail)this.catTail.rotation.z=-.6+Math.sin(time*1.4)*.2;this.cat.scale.y=1+Math.sin(time*2)*.012;}
     let moving = this.playerMoving; this.playerMoving = false;
+    let shadowsDirty = moving;
     if (active && this.path.length) {
       const target = this.path[0], p = this.player.root.position, d = Math.hypot(target.x - p.x, target.z - p.z);
-      if (d < .075) { p.x = target.x; p.z = target.z; this.path.shift(); }
-      else { const distance = Math.min(d, dt * 3.55), dx = (target.x - p.x) / d, dz = (target.z - p.z) / d; p.x += dx * distance; p.z += dz * distance; this.player.root.rotation.y = Math.atan2(dx, dz); moving = true; }
+      if (d < .075) { p.x = target.x; p.z = target.z; this.path.shift(); shadowsDirty = true; }
+      else { const distance = Math.min(d, dt * 3.55), dx = (target.x - p.x) / d, dz = (target.z - p.z) / d; p.x += dx * distance; p.z += dz * distance; this.player.root.rotation.y = Math.atan2(dx, dz); moving = true; shadowsDirty = true; }
     }
     this.animateCharacter(this.player,dt,time,moving,this.playerActivity,!!this.standingPosition,!!this.visit?.talking&&Math.sin(time)<0,this.floorVisual.carrying);
     if(this.isNeighborhood)for(const c of this.eveningActors.values())if(c.root.visible){const p=this.player.root.position;c.root.rotation.y=Math.atan2(p.x-c.root.position.x,p.z-c.root.position.z);this.animateCharacter(c,dt,time,false,'idle',false,Math.sin(time*.4)>0);}
-    if(this.isNeighborhood)for(const c of this.cityResidents){if(active){const z=2+Math.cos(time*.13)*3.8;c.root.rotation.y=z<c.root.position.z?Math.PI:0;c.root.position.z=z;}this.animateCharacter(c,dt,time,active,'idle');}
+    if(this.isNeighborhood)for(const c of this.cityResidents){if(active){const z=2+Math.cos(time*.13)*3.8;c.root.rotation.y=z<c.root.position.z?Math.PI:0;c.root.position.z=z;shadowsDirty=true;}this.animateCharacter(c,dt,time,active,'idle');}
     if (!this.isHome && this.department==='studio') for (const npc of this.npcs) {
       let walking=false;
       if (npc.route?.length && active) {
         const target=npc.route[npc.routeIndex],p=npc.root.position,d=Math.hypot(target.x-p.x,target.z-p.z);
-        if(d<.06){p.x=target.x;p.z=target.z;npc.routeIndex++;if(npc.routeIndex>=npc.route.length){npc.route=undefined;npc.routeIndex=0;if(npc.arrivalYaw!==undefined)npc.root.rotation.y=npc.arrivalYaw;}}
-        else{const step=Math.min(d,dt*npc.speed),dx=(target.x-p.x)/d,dz=(target.z-p.z)/d;p.x+=dx*step;p.z+=dz*step;npc.root.rotation.y=Math.atan2(dx,dz);walking=true;}
+        if(d<.06){p.x=target.x;p.z=target.z;npc.routeIndex++;if(npc.routeIndex>=npc.route.length){npc.route=undefined;npc.routeIndex=0;if(npc.arrivalYaw!==undefined)npc.root.rotation.y=npc.arrivalYaw;}shadowsDirty=true;}
+        else{const step=Math.min(d,dt*npc.speed),dx=(target.x-p.x)/d,dz=(target.z-p.z)/d;p.x+=dx*step;p.z+=dz*step;npc.root.rotation.y=Math.atan2(dx,dz);walking=true;shadowsDirty=true;}
       }
       const routine=npc.routine,atRest=!npc.route?.length;
       const partner=npc.overheard?this.npcs.find(other=>other.id!==npc.id&&this.overheardScene?.participants.includes(other.id)):undefined;
@@ -1473,9 +1557,16 @@ export class OfficeWorld {
     }
     if (this.targetMarker.visible) { this.markerLife -= dt; this.targetMarker.rotation.y += dt * .9; if (!this.path.length && this.markerLife <= 0) this.targetMarker.visible = false; }
     const follow = this.width / this.height < .85 || this.zoomLevel >= 1.3;
-    const focus = this.cameraMode==='follow'?new THREE.Vector3(this.player.root.position.x,1.0,this.player.root.position.z):follow?new THREE.Vector3(this.player.root.position.x*.79,.65,this.player.root.position.z*.79):new THREE.Vector3(0,.65,0);
-    this.cameraTarget.lerp(focus, 1 - Math.exp(-dt * 3)); this.positionCamera(false);
+    if (this.cameraMode === 'follow') this.cameraFocusScratch.set(this.player.root.position.x, 1.0, this.player.root.position.z);
+    else if (follow) this.cameraFocusScratch.set(this.player.root.position.x * .79, .65, this.player.root.position.z * .79);
+    else this.cameraFocusScratch.set(0, .65, 0);
+    if (this.cameraTarget.distanceToSquared(this.cameraFocusScratch) > 1e-8) {
+      this.cameraTarget.lerp(this.cameraFocusScratch, 1 - Math.exp(-dt * 3));
+      if (this.cameraTarget.distanceToSquared(this.cameraFocusScratch) <= 1e-8) this.cameraTarget.copy(this.cameraFocusScratch);
+    }
+    this.positionCamera(false);
     this.floorVisual.active=!this.isHome&&this.department==='studio';this.floorProps.update(this.floorVisual,time);this.playerFolder.visible=this.playerActivity==='carry'&&!(this.floorVisual.carrying&&this.floorVisual.active);
+    if (shadowsDirty) this.markShadowsDirty();
     this.renderer.render(this.scene, this.camera);
   }
   public dispose() {
