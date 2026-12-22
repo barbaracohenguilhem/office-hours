@@ -34,17 +34,16 @@ import { OfficeLife } from './office-life';
 import { OfficePressure } from './office-pressure';
 import { FloorEngine } from './floor-engine';
 import { mountFloorWorkbench } from './floor-workbench';
-import { renderFloorBoard } from './floor-ui';
 import './floor-ui.css';
 import { AfterHours,VENUE_NAMES,type EveningAction } from './after-hours';
 import { mountAfterHours } from './after-hours-ui';
 import type { EveningVenue } from './after-hours-state';
-import { mountPressure } from './pressure-ui';
+import { mountWorkdayDesk, type WorkdayTab } from './workday-desk';
 import type { WorkApproach, PressureDifficulty } from './pressure-contract';
 import { OfficePolitics } from './office-politics';
 import { mountPolitics, renderOverheard } from './politics-ui';
 import type { PoliticsEncounter } from './politics-contract';
-import { mountComputer } from './computer';
+import { mountComputer, type ComputerApp } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
 import { renderProgressBar, updateProgressBar, syncToggleState } from './a11y-ui';
@@ -112,7 +111,7 @@ let saveCleanup:(()=>void)|null=null;
 let minigameCleanup:(()=>void)|null=null;
 let computerCleanup:(()=>void)|null=null;
 let politicsCleanup:(()=>void)|null=null;
-let pressureCleanup:(()=>void)|null=null;
+let workdayCleanup:(()=>void)|null=null;
 let eveningCleanup:(()=>void)|null=null;
 let photoMode=false;
 let floorWorkbenchCleanup:(()=>void)|null=null;
@@ -404,7 +403,7 @@ function openModal(title:string,kicker='',closable=true,wide=false){
   if(personalCleanup){personalCleanup();personalCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
-  if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
+  if(workdayCleanup){workdayCleanup();workdayCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
@@ -422,7 +421,7 @@ function closeModal(){
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(currentActivity==='repair'){currentActivity='idle';world.setPlayerActivity('idle');}
   if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
-  if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
+  if(workdayCleanup){workdayCleanup();workdayCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
   if(currentActivity==='typing'){currentActivity=sim.state.officeLife?.carryingPacket?'carry':'idle';world.setPlayerActivity(currentActivity);}
@@ -432,10 +431,24 @@ function closeModal(){
 }
 function showTasks(){
   if(sim.state.phase==='home'){showHome();return;}
-  const body=openModal('A little ambition.','YOUR DAILY PLAN');
-  const delegated=new Set(life.getSnapshot().tasks.filter(t=>t.delegated).map(t=>t.id));
-  body.innerHTML=`<p class="modal-intro">Make progress at your own pace. Your daily salary arrives when you clock out; completed tasks earn extra cash and experience.</p><div class="task-list">${sim.state.tasks.map(t=>`<article class="task-item ${t.done?'done':''}"><span class="task-check">${icon(t.done?'check':'tasks')}</span><div><h3>${escape(t.title)}</h3><p>${escape(t.description)}</p><small>${escape(STATIONS.find(s=>s.id===t.station)?.name||t.station)} <b>·</b> up to ${money(t.reward)}</small></div>${t.done?`<span class="task-done">DONE</span>`:delegated.has(t.id)?'<span class="task-delegated">WITH YOUR TEAM</span>':`<button class="small-button go-task" data-station="${escape(t.station)}" data-action="${escape(t.action)}">Go ${icon('chevron')}</button>`}</article>`).join('')}</div><div class="note-strip">${icon('sun')} A full task list is only one kind of good day.</div>`;
-  body.querySelectorAll<HTMLButtonElement>('.go-task').forEach(b=>b.onclick=()=>{closeModal();travelTo(b.dataset.station!,b.dataset.action)});
+  showWorkdayDesk('queue');
+}
+function showWorkdayDesk(initialTab:WorkdayTab='queue'){
+  const body=openModal('Workday Desk','WORKDAY DESK',true,true);
+  workdayCleanup=mountWorkdayDesk(
+    body,
+    {office:life,pressure,floor,getState:()=>sim.state,getActionCost:action=>sim.getActionCost(action)},
+    {
+      initialTab,
+      onResult:result,
+      onClose:closeModal,
+      onWorkDaily:(station,action)=>{closeModal();travelTo(station,action);},
+      onWorkProject:beginProjectStage,
+      onGoFloor:goFloorStep,
+      onTravelDepartment:changeDepartment,
+      onOpenChat:npcId=>showComputer('chat',npcId),
+    },
+  );
 }
 function showPlaces(){
   if(sim.state.phase==='home'){if(evenings.getSnapshot().area==='home')showHomePlaces();else showEvening();return;}
@@ -457,7 +470,6 @@ function toggleCamera(){
   const b=$('#camera-mode');if(b){b.textContent=mode==='follow'?'TOP':'3D';b.setAttribute('aria-label',mode==='follow'?'TOP · Switch to overhead camera':'3D · Switch to follow camera')}
   if(started)toast(mode==='follow'?'A closer look.':'The bigger picture.',mode==='follow'?'The camera follows you. Q / R or right-drag to turn.':'Click the floor or a station to find your way.');
 }
-type ComputerApp='mail'|'chat'|'calendar'|'work'|'team'|'journal'|'sheets';
 function useComputer(initialApp:ComputerApp='mail'){
   if(sim.state.phase!=='office'){showCustomize();return;}
   if(life.getSnapshot().department!=='studio'){
@@ -467,16 +479,15 @@ function useComputer(initialApp:ComputerApp='mail'){
   if(Math.hypot(desk.x-p.x,desk.z-p.z)<2.1)showComputer(initialApp);
   else{closeModal();travelTo('desk',`computer:${initialApp}`)}
 }
-function showComputer(initialApp:ComputerApp='mail'){
+function showComputer(initialApp:ComputerApp='mail',initialChannel?:string){
   const body=openModal('Meridian OS',sim.state.phase==='home'?'YOUR NOTEBOOK · OFF THE CLOCK':'YOUR DESKTOP · YOUR WORKDAY',true,true);
   body.closest('.modal')?.classList.add('computer-modal');currentActivity='typing';world.setPlayerActivity('typing');
-  computerCleanup=mountComputer(body,life,{initialApp,onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal,onWork:kind=>{closeModal();if(['inbox','report'].includes(kind))playActivity(kind);else travelTo(kind,kind)},onTravel:changeDepartment});
+  computerCleanup=mountComputer(body,life,{initialApp,initialChannel,onWorkdayDesk:tab=>showWorkdayDesk(tab||'queue'),onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal});
 }
 function showFloorBoard(){
   if(showDiscovery('equipment'))return;
- if(sim.state.phase!=='office'){toast('Back tomorrow','The office floor is quiet after your shift.');return;}
- const body=openModal('The office has a life of its own.','LIVE FLOOR · PEOPLE & EQUIPMENT',true,true);
- renderFloorBoard(body,floor,{onGo:()=>{closeModal();goFloorStep();},onResult:result,onRefresh:showFloorBoard});
+  if(sim.state.phase!=='office'){toast('Back tomorrow','The office floor is quiet after your shift.');return;}
+  showWorkdayDesk('queue');
 }
 function nearFloorStep(){
  if(sim.state.phase!=='office'||world.getDepartment()!=='studio')return false;
@@ -632,10 +643,7 @@ async function savePhoto(){
 }
 function currentWorkDifficulty():PressureDifficulty {return pressure.getSnapshot().active?pressure.getSnapshot().difficulty:'standard';}
 function showProjects(){
-  if(showDiscovery('contracts'))return;
-  const body=openModal('The promises you make.','PROJECTS · PRESSURE · YOUR CAPACITY',true,true);
-  body.closest('.modal')?.classList.add('pressure-modal');
-  pressureCleanup=mountPressure(body,pressure,{onResult:result,onWork:beginProjectStage,onClose:closeModal});
+  showWorkdayDesk('queue');
 }
 function beginProjectStage(projectId:string,stageId:string,approach:WorkApproach){
   const p=pressure.getSnapshot().projects.find(p=>p.id===projectId),stage=p?.stages.find(s=>s.id===stageId);
@@ -704,13 +712,13 @@ function releaseSeatedPose(){
 }
 function interactDepartment(id:string){
   if(id==='department-exit'){showPlaces();return;}
-  if(id==='ops-review'){showComputer('work');return;}
+  if(id==='ops-review'){showWorkdayDesk('queue');return;}
   const isCoffee=id.includes('coffee'),isPacket=id==='ops-dispatch';
   const body=openModal(isCoffee?'A fresh cup.':isPacket?'Where work becomes real.':'A little breathing room.',life.getSnapshot().department==='terrace'?'THE ROOF GARDEN':'OPERATIONS');
   body.innerHTML=`<p class="modal-intro">${isCoffee?'Take your coffee with you and enjoy a change of scene.':isPacket?(sim.state.officeLife?.carryingPacket?'You brought the studio packet. Hand it over here to make the evidence available for today’s delivery case.':sim.state.officeLife?.packetDelivered?'The packet has been delivered. You can still review today’s situation.':'The studio archive has a paper packet for this desk. Collect it upstairs, then bring it here for handover.'):'Sit down for a moment. The city has plenty going on without you having to solve all of it.'}</p><div class="action-list"><button class="action-card" id="physical-moment"><span><strong>${isCoffee?'Pour a coffee':isPacket?(sim.state.officeLife?.carryingPacket?'Deliver the packet':'Collect it from the studio'):'Sit and unwind'}</strong><small>${isCoffee?'A small lift for your energy.':isPacket?(sim.state.officeLife?.carryingPacket?'Hand over the physical evidence and earn the team’s trust.':'Go to the studio archive to collect today’s packet.'):'Take a proper break and restore some calm.'}</small></span>${icon(isCoffee?'coffee':isPacket?'archive':'sun')}</button><button class="action-card" id="ops-casebook"><span><strong>Review today’s situation</strong><small>Open your work notebook here. Investigate, choose a response and see the consequences.</small></span>${icon('computer')}</button><button class="action-card" id="take-elevator"><span><strong>Take the elevator</strong><small>Studio, operations or the roof garden.</small></span>${icon('map')}</button></div>`;
   $('#physical-moment').onclick=()=>{if(isPacket&&!sim.state.officeLife?.carryingPacket){closeModal();travelTo('archive');return;}physicalMoment(isCoffee?'coffee':isPacket?'carry':'rest');};
   if(isPacket&&sim.state.officeLife?.packetDelivered){const b=$<HTMLButtonElement>('#physical-moment');b.disabled=true;$('strong',b).textContent='Delivered for today';}
-  $('#ops-casebook').onclick=()=>showComputer('work');$('#take-elevator').onclick=showPlaces;
+  $('#ops-casebook').onclick=()=>showWorkdayDesk('queue');$('#take-elevator').onclick=showPlaces;
 }
 function sleepAndContinue(){
   evenings.closeEvening();closeModal();const r=sim.nextDay();result(r);
@@ -775,7 +783,7 @@ function interact(station:Station){
   body.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(b=>b.onclick=()=>{
     const id=b.dataset.action!;audio.click();
     if(['inbox','report','printer','meeting','archive'].includes(id)){playActivity(id as MinigameKind);return;}
-    if(id==='computer'){showComputer();return;}if(id==='team'){showComputer('team');return;}
+    if(id==='computer'){showComputer();return;}if(id==='team'){showWorkdayDesk('team');return;}
     if(id==='packet'){physicalMoment('carry');return;}
     if(id==='people'){showPeople();return;}if(id==='boss'){showDialogue('boss');return;}if(id==='leave'){confirmLeave();return;}
     closeModal();const r=sim.act(id);result(r);if(r.ok&&sim.state.phase==='office'&&['coffee','relax'].includes(id)){currentActivity=id==='coffee'?'coffee':'rest';world.setPlayerActivity(currentActivity);}
@@ -832,7 +840,7 @@ function showCareer(){
   body.innerHTML=`<div class="career-overview"><span class="person-avatar large" style="background:${s.characterColor}">${escape(s.name.charAt(0))}</span><div><h3>${escape(s.name)}</h3><p>${escape(career.title)} at Meridian Studio</p></div></div><div class="stat-row"><div><strong>${Math.round(s.xp)}</strong><span>EXPERIENCE</span></div><div><strong>${Math.round(s.reputation)}</strong><span>REPUTATION</span></div><div><strong>${s.completed}</strong><span>TASKS DONE</span></div></div><div class="career-ladder">${CAREERS.map(c=>`<div class="career-step ${s.xp>=c.xp?'reached':''}"><span>${icon(s.xp>=c.xp?'check':'bag')}</span><div><strong>${escape(c.title)}</strong><small>${c.xp} XP · ${money(c.salary)} daily salary</small></div>${career.title===c.title?'<b>YOU ARE HERE</b>':''}</div>`).join('')}</div><button class="primary full" id="career-selection">The director selection ${icon('star')}</button><p class="small-note">${escape(politics.getSnapshot().currentBoss.detail)}</p><button class="secondary full" id="career-management">Open your team workspace ${icon('people')}</button>${s.history.length?`<h3 class="section-title">The days that got you here</h3><div class="history-list">${s.history.slice(-5).reverse().map(h=>`<div><span>Day ${h.day}</span><strong>${escape(h.headline)}</strong><b>${escape(h.grade)}</b></div>`).join('')}</div>`:''}<p class="small-note">Good work earns experience. Choices, relationships and balance shape the story you take home.</p>`;
   $('#career-selection').hidden=!featureKnown(sim.state,'elections');
   $('#career-selection').onclick=()=>showPolitics();
-  $('#career-management').onclick=()=>useComputer('team');
+  $('#career-management').onclick=()=>showWorkdayDesk('team');
 }
 function confirmLeave(){
   const remaining=sim.state.tasks.filter(t=>!t.done).length;
@@ -897,7 +905,7 @@ function showPause(){
   $('#resume-game').onclick=()=>{paused=false;closeModal()};
   $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF';syncToggleState($('#toggle-sound'),prefs.sound);};
   $('#toggle-shadows').onclick=()=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';syncToggleState($('#toggle-shadows'),prefs.shadows);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}};
-  $('#pause-difficulty').onclick=()=>{paused=false;showProjects();};
+  $('#pause-difficulty').onclick=()=>{paused=false;showWorkdayDesk('capacity');};
   $('#save-game').onclick=()=>{persist(true);toast(sim.state.storageAvailable?'Story saved':'Could not save',lastSaved(officeVault.info()),sim.state.storageAvailable?'good':'bad')};
   $('#pause-modes').onclick=()=>{paused=false;showModes();};
   $('#pause-saves').onclick=()=>{paused=false;showSaves();};
