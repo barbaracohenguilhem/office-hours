@@ -2,6 +2,7 @@ import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, CoworkerView } from './office-contract';
 import type { WorkdayTab } from './workday-bridge';
 import type { AggregatedJournalEntry } from './life-book-adapter';
+import { aggregateSchedule, type AggregatedSchedule, type ScheduleActionTarget, type ScheduleEntry } from './schedule-aggregator';
 import { createLiveRegion } from './a11y-ui';
 import './computer.css';
 
@@ -14,6 +15,10 @@ export interface ComputerOptions {
   onWorkdayDesk?: (tab?: WorkdayTab) => void;
   onPolitics?: () => void;
   getJournal?: () => AggregatedJournalEntry[];
+  onProjects?: () => void;
+  onFloor?: () => void;
+  onEvening?: () => void;
+  getSchedule?: () => AggregatedSchedule;
 }
 const APPS: { id: ComputerApp; label: string; glyph: string }[] = [
   { id: 'mail', label: 'Mail', glyph: 'mail' },
@@ -40,16 +45,6 @@ const esc = (value: unknown): string =>
 const icon = (name: string): string =>
   `<svg class="mos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[name] || GLYPHS.work}</svg>`;
 const percent = (n: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(n) ? n : 0)));
-const minutesAt = (stamp: string): number => {
-  const m = stamp.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
-  if (!m) return Number.NaN;
-  let hours = Number(m[1]);
-  if (m[3]) {
-    hours %= 12;
-    if (m[3].toUpperCase() === 'PM') hours += 12;
-  }
-  return hours * 60 + Number(m[2]);
-};
 const avatar = (person: Pick<CoworkerView, 'name' | 'color'>): string =>
   `<span class="mos-avatar" style="--mos-avatar:${/^#[\da-f]{3,8}$/i.test(person.color) ? person.color : '#758774'}">${esc(person.name.slice(0, 1))}</span>`;
 const disabled = (condition: boolean): string => (condition ? ' disabled' : '');
@@ -67,6 +62,8 @@ export function mountComputer(container: HTMLElement, bridge: OfficeBridge, opti
   let localNoticeTone = 'good';
   let onlyUnread = false;
 
+  let schedule: AggregatedSchedule = options.getSchedule ? options.getSchedule() : aggregateSchedule({ office: snapshot });
+  let selectedCalendarDay = snapshot.day;
   container.classList.add('mos-host');
   const shell = document.createElement('section');
   shell.className = 'mos';
@@ -207,26 +204,43 @@ export function mountComputer(container: HTMLElement, bridge: OfficeBridge, opti
         : `<div class="mos-inline-note">${icon('team')} Select a colleague to talk privately. Team updates appear here automatically.</div>`
     }</article></div>`;
   }
+  function canJump(target?: ScheduleActionTarget): boolean {
+    if (!target) return false;
+    if (target === 'projects') return !!options.onProjects;
+    if (target === 'politics') return !!options.onPolitics;
+    if (target === 'floor') return !!options.onFloor;
+    if (target === 'evening') return !!options.onEvening;
+    return false;
+  }
+  function calendarEventHTML(e: ScheduleEntry): string {
+    const jump =
+      e.actionTarget && canJump(e.actionTarget)
+        ? `<button type="button" class="mos-button mos-button-compact mos-event-jump" data-cal-jump="${esc(e.actionTarget)}">${esc(e.actionLabel || 'Open')} ${icon('arrow')}</button>`
+        : '';
+    return `<article class="mos-event mos-event-${esc(e.source)}${e.urgent ? ' is-urgent' : ''}"><div class="mos-event-time"><strong>${esc(e.start)}</strong><span>${esc(e.end)}</span></div><div class="mos-event-track"><i></i></div><div class="mos-event-content"><span class="mos-kicker">${esc(e.kind)}</span><h3>${esc(e.title)}</h3><p>${esc(e.detail)}</p>${jump}</div></article>`;
+  }
   function calendarHTML(): string {
-    return `<div class="mos-page">${sectionHead(`DAY ${snapshot.day} · ${snapshot.time}`, 'Make room for good work.', 'Meetings, commitments and your shift schedule.')}<div class="mos-calendar-layout"><div class="mos-agenda">${
-      snapshot.calendar.length
-        ? [...snapshot.calendar]
-            .sort(
-              (a, b) =>
-                (Number.isFinite(minutesAt(a.start)) ? minutesAt(a.start) : 0) -
-                (Number.isFinite(minutesAt(b.start)) ? minutesAt(b.start) : 0),
-            )
-            .map(
-              e =>
-                `<article class="mos-event"><div class="mos-event-time"><strong>${esc(e.start)}</strong><span>${esc(e.end)}</span></div><div class="mos-event-track"><i></i></div><div class="mos-event-content"><span class="mos-kicker">${esc(e.kind)}</span><h3>${esc(e.title)}</h3><p>${esc(e.detail)}</p></div></article>`,
-            )
-            .join('')
+    if (!schedule.days.includes(selectedCalendarDay)) selectedCalendarDay = snapshot.day;
+    const dayEntries = schedule.byDay[selectedCalendarDay] ?? [];
+    const dayTabs = schedule.days
+      .map(day => {
+        const count = (schedule.byDay[day] ?? []).length;
+        const isToday = day === snapshot.day;
+        const isActive = day === selectedCalendarDay;
+        return `<button type="button" class="mos-day-tab${isActive ? ' is-active' : ''}" data-cal-day="${day}" aria-pressed="${isActive}"><strong>${isToday ? 'Today' : `Day ${day}`}</strong><span>${isToday ? `Day ${day}` : `${count} ${count === 1 ? 'deadline' : 'deadlines'}`}</span></button>`;
+      })
+      .join('');
+    const headingKicker =
+      selectedCalendarDay === snapshot.day ? `DAY ${snapshot.day} · ${snapshot.time}` : `UPCOMING · DAY ${selectedCalendarDay}`;
+    return `<div class="mos-page">${sectionHead(headingKicker, 'Make room for good work.', 'Meetings, deadlines, floor timers and evening plans in one view.')}<div class="mos-calendar-days" role="group" aria-label="Select calendar day">${dayTabs}</div><div class="mos-calendar-layout"><div class="mos-agenda">${
+      dayEntries.length
+        ? dayEntries.map(calendarEventHTML).join('')
         : empty('Your calendar is clear.', 'Use the day to move your work forward.', 'calendar')
     }</div><aside class="mos-focus-card"><span class="mos-focus-icon">${icon('sun')}</span><span class="mos-kicker">SHIFT CAPACITY &amp; FOCUS</span><h3>${snapshot.focusScheduled ? 'Focus is protected.' : 'Plan your shift in one place.'}</h3><p>${snapshot.focusScheduled ? 'Your next two self-completed assignments receive an 8% quality multiplier bonus.' : 'Review combined shift capacity, work quality penalties, and schedule a 5-minute focus block in the Workday Desk.'}</p>${
       options.onWorkdayDesk
         ? `<button class="mos-button mos-button-primary" data-ui="workday-capacity">${icon('work')} Open Capacity &amp; Pace</button>`
         : ''
-    }<div class="mos-focus-summary"><span>Open assignments<strong>${snapshot.tasks.filter(t => !t.done).length}</strong></span><span>Open situations<strong>${snapshot.cases.filter(c => c.status === 'open').length}</strong></span></div></aside></div></div>`;
+    }<div class="mos-focus-summary"><span>Open assignments<strong>${snapshot.tasks.filter(t => !t.done).length}</strong></span><span>Open situations<strong>${snapshot.cases.filter(c => c.status === 'open').length}</strong></span><span>Scheduled deadlines<strong>${schedule.upcomingExternalCount}</strong></span></div></aside></div></div>`;
   }
   function journalHTML(): string {
     const entries = options.getJournal
@@ -261,6 +275,7 @@ export function mountComputer(container: HTMLElement, bridge: OfficeBridge, opti
       el => ({ className: el.className, top: el.scrollTop }),
     );
     snapshot = bridge.getSnapshot();
+    schedule = options.getSchedule ? options.getSchedule() : aggregateSchedule({ office: snapshot });
     const countUnread = snapshot.messages.filter(m => !m.read).length;
     const app = APPS.find(a => a.id === active) || APPS[0];
     active = app.id;
@@ -307,6 +322,30 @@ export function mountComputer(container: HTMLElement, bridge: OfficeBridge, opti
       localNotice = '';
       liveRegion.clear();
       render();
+      return;
+    }
+    if (d.calDay) {
+      const dayNum = Number(d.calDay);
+      if (Number.isInteger(dayNum)) {
+        selectedCalendarDay = dayNum;
+        render();
+      }
+      return;
+    }
+    if (d.calJump === 'projects') {
+      options.onProjects?.();
+      return;
+    }
+    if (d.calJump === 'politics') {
+      options.onPolitics?.();
+      return;
+    }
+    if (d.calJump === 'floor') {
+      options.onFloor?.();
+      return;
+    }
+    if (d.calJump === 'evening') {
+      options.onEvening?.();
       return;
     }
     if (d.ui === 'workday-queue') {

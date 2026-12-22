@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { StudioData, StudioSkill, StudioWorker } from '../src/studio-contract.ts';
+import type { StudioData, StudioWorker } from '../src/studio-contract.ts';
 import { actStaffRequest, openCareerRequests, recordCareerRest, recordCareerTraining, recordCareerWork, restoreCareers, settleCareerRequests, syncCareers } from '../src/studio-careers.ts';
 const events:{title:string;text:string;kind:string}[]=[];
 const emit=(title:string,text:string,kind:string)=>events.push({title,text,kind});
