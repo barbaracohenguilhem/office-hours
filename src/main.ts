@@ -1,4 +1,4 @@
-import {SHARED_UI,nextGameSpeed} from './game-modes';
+import {SHARED_UI,nextGameSpeed,shouldYieldKeyToControl} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
 import {officeVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
@@ -919,7 +919,7 @@ function installJoystick(){
 document.addEventListener('keydown',e=>{
   if(e.key==='Tab'&&modalOpen){const all=Array.from(modalLayer.querySelectorAll<HTMLElement>('button:not([disabled]), input, select, [tabindex="0"]')).filter(e=>e.offsetParent!==null);if(all.length){if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus()}}return;}
   if(e.key==='Escape'){if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
-  if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
+  if(shouldYieldKeyToControl(e.target,e.key))return;
   if(modalOpen||!started)return;
   const key=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)){e.preventDefault();keys.add(key)}
   if(openingActive()){
