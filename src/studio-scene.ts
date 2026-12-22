@@ -441,9 +441,9 @@ export class StudioScene {
       if(project&&this.workAvailable(project))this.workingDeskIds.add(worker.deskId);
     }
   }
-  private syncStories() {
+  private syncStories(storyViews?:StudioStoryView[]) {
     const state=this.snapshot?.state;if(!state)return;
-    this.storyViews=getStudioStoryViews(state);
+    this.storyViews=storyViews??getStudioStoryViews(state);
     for(const key of this.storyStages.keys())if(!this.storyViews.some(view=>view.id===key)&&this.focusedStory?.id!==key)this.storyStages.delete(key);
     if(this.focusedStory){const fresh=this.storyViews.find(view=>view.id===this.focusedStory!.id);if(fresh)this.focusedStory=fresh;}
     const activeViews=this.activeStories();
@@ -652,7 +652,7 @@ export class StudioScene {
     visual.root.position.set(xOf(data.col+(w-1)/2),.055,zOf(data.row+(h-1)/2));
     visual.root.rotation.y=data.rotation?Math.PI/2:0;visual.root.userData.furnitureId=data.id;visual.data={...data};
   }
-  sync(snapshot:StudioSnapshot) {
+  sync(snapshot:StudioSnapshot,storyViews?:StudioStoryView[]) {
     this.snapshot=snapshot;
     this.syncProductionBoard(snapshot);
     this.deliveryTokens.forEach((token,index)=>{token.visible=index<Math.min(8,snapshot.state.delivered);});
@@ -701,7 +701,7 @@ export class StudioScene {
     for(const p of snapshot.state.projects)if(p.status==='active'||p.status==='review')this.liveProjectsById.set(p.id,p);
     this.liveProjectSignature=this.computeLiveProjectSignature();
     if(layoutChanged){this.sessionSlots.clear();this.storyStages.clear();}
-    this.syncStories();
+    this.syncStories(storyViews);
     this.rebuildActiveSessions();
     this.rebuildWorkingDesks();
     for(const actor of this.workers.values())this.routeWorker(actor);

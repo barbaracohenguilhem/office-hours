@@ -10,18 +10,19 @@ function newLife():StudioLife {
   return {version:1,clients:CLIENT_NAMES.map((name,i)=>({name,trust:50,delivered:0,lost:0,lastDeliveryDay:0,lastContactDay:0,invitationDay:0,preference:(['partnership','quality','partnership','value','value','partnership','quality','quality','value'] as const)[i]})),rivals:[{id:'form',name:'Form Bureau',specialty:'design',momentum:0,won:0,lost:0,lastMove:'Building a reputation for careful design.'},{id:'signal',name:'Signal House',specialty:'analysis',momentum:0,won:0,lost:0,lastMove:'Looking for a research-led commission.'},{id:'assembly',name:'Assembly Co.',specialty:'engineering',momentum:0,won:0,lost:0,lastMove:'Investing in its engineering practice.'}],bonds:WORKER_IDS.flatMap((a,i)=>WORKER_IDS.slice(i+1).map(b=>({a,b,trust:a==='maya'&&b==='theo'?38:50,sharedMinutes:0,lastSocialDay:0}))),sessions:[],trainingDays:{},lastRivalDay:1,alumni:[]};
 }
 const SKILLS: StudioSkill[] = ['design','analysis','engineering','people'];
-const GOAL = {revenue:8000,reputation:65,delivered:8};
+const GOAL = Object.freeze({revenue:8000,reputation:65,delivered:8});
 const GRID = [[6,5],[8,6],[10,8]] as const;
-export const STUDIO_CATALOG: StudioCatalogItem[] = [
+export const STUDIO_CATALOG: StudioCatalogItem[] = Object.freeze(([
   {kind:'desk',name:'Workstation',price:240,width:2,height:1,description:'A seat for one person. Every hire needs a workstation.'},
   {kind:'meeting',name:'Meeting table',price:390,width:2,height:2,description:'+5 quality on analysis and people projects. Opens workshop contracts.'},
   {kind:'server',name:'Build server',price:460,width:1,height:1,description:'+6 quality and 15% speed on engineering work. Opens software contracts; costs $8/day.'},
   {kind:'lounge',name:'Recovery sofa',price:290,width:2,height:1,description:'Breaks recover 40% faster; everyone recovers 8 extra fatigue overnight.'},
   {kind:'coffee',name:'Coffee station',price:130,width:1,height:1,description:'A shared ritual: reduces fatigue gained at work by 15% and adds 2 morale each night.'},
   {kind:'plant',name:'Living plant',price:65,width:1,height:1,description:'Each plant adds 1 quality and 1 overnight morale, up to three plants.'}
-];
+] as StudioCatalogItem[]).map(item=>Object.freeze(item))) as StudioCatalogItem[];
 const CATALOG = Object.fromEntries(STUDIO_CATALOG.map(x=>[x.kind,x])) as Record<StudioFurnitureKind,StudioCatalogItem>;
-const CANDIDATES: StudioWorker[] = [
+const freezeWorker = (w:StudioWorker):StudioWorker => {Object.freeze(w.skills);return Object.freeze(w);};
+const CANDIDATES: readonly StudioWorker[] = Object.freeze([
   worker('maya','Maya','Brand designer','#d98d79','Perfectionist',{design:9,analysis:4,engineering:2,people:5},105,160),
   worker('theo','Theo','Data strategist','#7797c2','Ambitious',{design:3,analysis:9,engineering:5,people:4},110,180),
   worker('jules','Jules','Systems builder','#84a892','Resilient',{design:3,analysis:5,engineering:9,people:3},115,190),
@@ -30,7 +31,7 @@ const CANDIDATES: StudioWorker[] = [
   worker('noah','Noah','Junior maker','#799f9e','Quick learner',{design:5,analysis:4,engineering:7,people:4},75,100),
   worker('sora','Sora','Research lead','#b99480','Steady',{design:5,analysis:8,engineering:4,people:7},120,180),
   worker('eli','Eli','Producer','#8290bc','Encouraging',{design:6,analysis:5,engineering:3,people:7},85,125)
-];
+].map(freezeWorker));
 function worker(id:string,name:string,role:string,color:string,trait:string,skills:Record<StudioSkill,number>,salary:number,hireFee:number):StudioWorker {return {id,name,role,color,trait,skills,salary,hireFee,morale:78,fatigue:8,projectId:null,deskId:null,onBreak:false,founder:false,warningDays:0};}
 const clone = <T>(v:T):T => JSON.parse(JSON.stringify(v));
 const clamp = (n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
@@ -75,7 +76,13 @@ export class StudioEngine implements StudioEngineAPI {
   getSnapshot():StudioSnapshot {
     const s=this.state;const [cols,rows]=GRID[s.expansion];const dailyBurn=this.burn();const activeProjects=s.projects.filter(live);
     const quality=activeProjects.length?Math.round(activeProjects.reduce((sum,p)=>sum+this.projectQuality(p),0)/activeProjects.length):0;
-    return {state:s,catalog:clone(STUDIO_CATALOG),candidates:clone(CANDIDATES.filter(c=>!s.workers.some(w=>w.id===c.id)).map(c=>s.life.alumni.find(w=>w.id===c.id)??c)),cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
+    const candidates:StudioWorker[]=[];
+    for(const c of CANDIDATES){
+      if(s.workers.some(w=>w.id===c.id))continue;
+      const alum=s.life.alumni.find(w=>w.id===c.id);
+      candidates.push(alum?{...alum,skills:{...alum.skills}}:c);
+    }
+    return {state:s,catalog:STUDIO_CATALOG,candidates,cols,rows,dailyBurn,runway:dailyBurn?Math.max(0,Math.floor(s.cash/dailyBurn)):99,quality,capacity:this.count('desk'),activeProjects,nextUnlock:s.expansion===2?'Your studio has reached its largest floor plan.':`Deliver ${s.expansion===0?2:6} projects to expand for ${money(s.expansion===0?700:1400)}.`,goal:{...GOAL}};
   }
   save():string{return JSON.stringify(this.state);}
   private burn(){return this.state.workers.reduce((sum,w)=>sum+w.salary,0)+this.rent()+(this.state.debt>0?Math.min(80,this.state.debt):0);}
