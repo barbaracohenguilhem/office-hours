@@ -24,6 +24,7 @@ export type StudioAction =
  | {type:'place';kind:StudioFurnitureKind;col:number;row:number;rotation:0|1}
  | {type:'move';id:string;col:number;row:number;rotation:0|1}
  | {type:'sell';id:string}
+ | {type:'apply-layout';furniture:StudioFurniture[]}
  | {type:'hire';id:string}
  | {type:'dismiss';id:string}
  | {type:'assign';workerId:string;projectId:string|null}

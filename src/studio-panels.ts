@@ -10,6 +10,10 @@ export interface StudioPanelOptions {
   onMove: (id:string)=>void;
   onManual: (projectId:string)=>void;
   onClose: ()=>void;
+  getSnapshot?: ()=>StudioSnapshot;
+  isDraftActive?: ()=>boolean;
+  isBaselineFurniture?: (id:string)=>boolean;
+  onRemoveDraft?: (id:string)=>void;
   selectedFurnitureId?: string;
   initialTab?: string;
 }
@@ -259,8 +263,9 @@ export function renderStudioPanel(container:HTMLElement, engine:StudioEngineAPI,
   }
 
   function build(snap:StudioSnapshot):string {
-    return `<div class="stp-intro"><span class="stp-kicker">MAKE ROOM FOR WORK</span><p>Choose an object, then place it on the actual office floor. Furniture changes what your people can do and which clients you can take on.</p></div><div class="stp-budget-strip"><span>Available for building</span><strong>${money(snap.state.cash)}</strong></div>
-      <div class="stp-build-grid">${snap.catalog.map(item=>`<article class="stp-sheet stp-catalog-item"><div class="stp-furniture-glyph is-${esc(item.kind)}" aria-hidden="true"><i></i><i></i><i></i></div><div class="stp-row stp-top"><div><span class="stp-kicker">${item.width} × ${item.height} FLOOR TILES</span><h3>${esc(item.name)}</h3></div><strong class="stp-price">${money(item.price)}</strong></div><p>${esc(item.description)}</p><p class="stp-caption">${snap.state.furniture.filter(f=>f.kind===item.kind).length} in your studio</p>${btn(`Place ${item.name.toLowerCase()}`,'build',item.kind,'is-primary',snap.state.cash<item.price)}</article>`).join('')}</div><p class="stp-caption">You pay when placement is confirmed. Keep the entrance and walking routes clear. Choose existing furniture on the floor to move or sell it.</p>`;
+    const inDraft=!!options.isDraftActive?.();
+    return `<div class="stp-intro"><span class="stp-kicker">MAKE ROOM FOR WORK</span><p>Choose an object to enter Build Mode. Place multiple items, rearrange, undo, or revert freely — nothing is charged until you click Apply layout.</p></div><div class="stp-budget-strip"><span>${inDraft?'Projected cash after draft':'Available for building'}</span><strong>${money(snap.state.cash)}</strong></div>
+      <div class="stp-build-grid">${snap.catalog.map(item=>`<article class="stp-sheet stp-catalog-item"><div class="stp-furniture-glyph is-${esc(item.kind)}" aria-hidden="true"><i></i><i></i><i></i></div><div class="stp-row stp-top"><div><span class="stp-kicker">${item.width} × ${item.height} FLOOR TILES</span><h3>${esc(item.name)}</h3></div><strong class="stp-price">${money(item.price)}</strong></div><p>${esc(item.description)}</p><p class="stp-caption">${snap.state.furniture.filter(f=>f.kind===item.kind).length} in your studio</p>${btn(`Place ${item.name.toLowerCase()}`,'build',item.kind,'is-primary')}</article>`).join('')}</div><p class="stp-caption">All changes stay in a reversible draft until you click Apply layout. Alt-click any item on the floor to clone it.</p>`;
   }
 
   function furniture(snap:StudioSnapshot):string {
@@ -268,10 +273,14 @@ export function renderStudioPanel(container:HTMLElement, engine:StudioEngineAPI,
     if(!item) return empty('Choose something on the floor','Select an existing object to inspect, move or sell it.');
     const catalog=snap.catalog.find(c=>c.kind===item.kind);
     const worker=snap.state.workers.find(w=>w.deskId===item.id);
+    const inDraft=!!options.isDraftActive?.();
+    const isDraftItem=inDraft&&options.isBaselineFurniture?!options.isBaselineFurniture(item.id):false;
     const meetingInUse=item.kind==='meeting'&&snap.state.furniture.filter(f=>f.kind==='meeting').length===1&&sessions(snap).some(session=>session.kind==='mediation'||session.kind==='project-review');
-    const saleBlocked=meetingInUse||item.kind==='desk'&&snap.state.furniture.filter(f=>f.kind==='desk').length<=snap.state.workers.length;
-    const resale=Math.round((catalog?.price??0)*.6);
-    return `<div class="stp-intro"><span class="stp-kicker">ON YOUR FLOOR</span><h3>${esc(catalog?.name??item.kind)}</h3><p>${esc(catalog?.description??'Studio equipment.')}</p></div><div class="stp-stats">${stat('Position',`Column ${item.col+1} · row ${item.row+1}`)}${stat('Footprint',`${item.rotation?catalog?.height??1:catalog?.width??1} × ${item.rotation?catalog?.width??1:catalog?.height??1} tiles`)}</div>${worker?`<p class="stp-warning">${esc(worker.name)} uses this desk. ${saleBlocked?'Every worker needs a seat, so this workstation cannot be sold.':'Selling it moves them to an available spare workstation.'}</p>`:''}<div class="stp-actions">${btn('Move on the floor','move',item.id,'is-primary')}${btn(`Sell · receive ${money(resale)}`,'sell',item.id,'is-text-danger',saleBlocked,meetingInUse?'Finish the scheduled meeting before selling its only meeting table.':'')}</div>${meetingInUse?'<p class="stp-warning">A scheduled conversation or client review is using this meeting table. It can be sold after the session finishes.</p>':''}<p class="stp-caption">Moving enters placement mode. A move takes effect only when its new position is confirmed. Selling recovers 60% of the original price.</p>`;
+    const saleBlocked=!isDraftItem&&(meetingInUse||item.kind==='desk'&&snap.state.furniture.filter(f=>f.kind==='desk').length<=snap.state.workers.length);
+    const price=catalog?.price??0;
+    const resale=Math.round(price*.6);
+    const removeLabel=isDraftItem?`Remove draft · refund ${money(price)}`:inDraft?`Remove · credit ${money(resale)} on apply`:`Sell · receive ${money(resale)}`;
+    return `<div class="stp-intro"><span class="stp-kicker">${isDraftItem?'DRAFT ITEM ON FLOOR':'ON YOUR FLOOR'}</span><h3>${esc(catalog?.name??item.kind)}</h3><p>${esc(catalog?.description??'Studio equipment.')}</p></div><div class="stp-stats">${stat('Position',`Column ${item.col+1} · row ${item.row+1}`)}${stat('Footprint',`${item.rotation?catalog?.height??1:catalog?.width??1} × ${item.rotation?catalog?.width??1:catalog?.height??1} tiles`)}</div>${worker?`<p class="stp-warning">${esc(worker.name)} uses this desk. ${saleBlocked?'Every worker needs a seat, so this workstation cannot be sold.':'Selling it moves them to an available spare workstation.'}</p>`:''}<div class="stp-actions">${btn('Move on the floor','move',item.id,'is-primary')}${btn(`Place another · ${money(price)}`,'clone',item.kind)}${btn(removeLabel,inDraft&&options.onRemoveDraft?'remove-draft':'sell',item.id,'is-text-danger',saleBlocked,meetingInUse?'Finish the scheduled meeting before selling its only meeting table.':'')}</div>${meetingInUse?'<p class="stp-warning">A scheduled conversation or client review is using this meeting table. It can be sold after the session finishes.</p>':''}<p class="stp-caption">${isDraftItem?'Removing a newly drafted item before applying refunds 100% of its draft cost.':'Moving or cloning opens draft Build Mode. Selling a pre-existing item recovers 60% of its original price (40% resale loss).'}</p>`;
   }
 
   function help():string {
@@ -284,7 +293,7 @@ export function renderStudioPanel(container:HTMLElement, engine:StudioEngineAPI,
     if(disposed)return;
     const active=document.activeElement instanceof HTMLElement && container.contains(document.activeElement)?document.activeElement.dataset.studioFocus:undefined;
     const scrollTop=container.scrollTop;
-    const snap=engine.getSnapshot();
+    const snap=options.getSnapshot?options.getSnapshot():engine.getSnapshot();
     const contents=panel==='projects'?projects(snap):panel==='team'?team(snap):panel==='market'?market(snap):panel==='ledger'?ledger(snap):panel==='build'?build(snap):panel==='furniture'?furniture(snap):help();
     const tabs=viewTabs[panel];
     const tabbar=tabs?`<div class="stp-tabs" role="tablist" aria-label="${panel==='team'?'People views':'Client views'}">${Object.entries(tabs).map(([id,label])=>`<button type="button" role="tab" id="stp-tab-${serial}-${id}" aria-controls="stp-view-${serial}" aria-selected="${id===selectedTab}" tabindex="${id===selectedTab?'0':'-1'}" data-studio-action="view-tab" data-id="${id}" ${focusAttr(`view-tab:${id}`)}>${esc(label)}</button>`).join('')}</div>`:'';
@@ -307,8 +316,9 @@ export function renderStudioPanel(container:HTMLElement, engine:StudioEngineAPI,
     if(action==='client-care'){options.onAction({type:'client-care',client:id});return;}
     if(action==='select-brief'){selectedBrief=id;draw(true);return;}
     if(action==='close'){options.onClose();return;}
-    if(action==='build'){options.onBuild(id as StudioFurnitureKind);return;}
+    if(action==='build'||action==='clone'){options.onBuild(id as StudioFurnitureKind);return;}
     if(action==='move'){options.onMove(id);return;}
+    if(action==='remove-draft'&&options.onRemoveDraft){options.onRemoveDraft(id);return;}
     if(action==='manual'){options.onManual(id);return;}
     if(action==='bid'){const settings=settingsFor(id);options.onAction({type:'bid',briefId:id,...settings});return;}
     if(action==='assign'){const snap=engine.getSnapshot();const worker=snap.state.workers.find(w=>w.id===id);const defaultAssignment=snap.state.projects.some(p=>p.id===worker?.projectId&&p.status==='active')?worker?.projectId:null;options.onAction({type:'assign',workerId:id,projectId:(assignments.get(id)??defaultAssignment??'')||null});return;}
