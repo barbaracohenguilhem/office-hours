@@ -3,6 +3,7 @@ import { SoftwareRenderer } from './software-renderer';
 import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract';
 import type { StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories';
+import { CachedCanvasRect } from './hover-controller';
 
 const CELL = 1.7;
 const SIZES: Record<StudioFurnitureKind, [number, number]> = { desk:[2,1],meeting:[2,2],server:[1,1],lounge:[2,1],coffee:[1,1],plant:[1,1] };
@@ -47,10 +48,12 @@ export class StudioScene {
   private materials = new Map<string,THREE.MeshStandardMaterial|THREE.MeshBasicMaterial>();
   private textures:THREE.Texture[]=[];
   private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
   private rayPlane = new THREE.Plane(new THREE.Vector3(0,1,0),-.03);
   private rayHit = new THREE.Vector3();
   private projection = new THREE.Vector3();
   private width=1; private height=1;
+  private canvasRect=new CachedCanvasRect();
   private angle=.77; private elevation=1.02; private cameraZoom=1;
   private focus = new THREE.Vector3(-.65,.5,-.45);
   private blocked = new Set<string>();
@@ -867,7 +870,8 @@ export class StudioScene {
   }
   render() {if(!this.disposed)this.renderer.render(this.scene,this.camera);}
   resize() {
-    const rect=this.canvas.getBoundingClientRect();this.width=Math.max(1,rect.width);this.height=Math.max(1,rect.height);
+    const rect=this.canvasRect.refresh(()=>this.canvas.getBoundingClientRect());
+    this.width=Math.max(1,rect.width);this.height=Math.max(1,rect.height);
     if(this.focusedStory&&this.cameraTarget)this.cameraTarget.zoom=this.width<this.height?2.7:2.1;
     this.renderer.setSize(this.width,this.height,false);this.updateCamera();
   }
@@ -902,8 +906,9 @@ export class StudioScene {
     });
   }
   pick(clientX:number,clientY:number):StudioPick|null {
-    const rect=this.canvas.getBoundingClientRect();if(!rect.width||!rect.height)return null;
-    this.raycaster.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-((clientY-rect.top)/rect.height)*2+1),this.camera);
+    const rect=this.canvasRect.get(()=>this.canvas.getBoundingClientRect());if(!rect)return null;
+    this.pointer.set((clientX-rect.left)/rect.width*2-1,-((clientY-rect.top)/rect.height)*2+1);
+    this.raycaster.setFromCamera(this.pointer,this.camera);
     if(!this.raycaster.ray.intersectPlane(this.rayPlane,this.rayHit))return null;
     const cell=this.cellAt(this.rayHit);
     const inBounds=cell.col>=0&&cell.row>=0&&cell.col<10&&cell.row<8;

@@ -7,6 +7,7 @@ import { createNeighborhood } from './neighborhood';
 import { CAST, STORIES } from './shared-moments';
 import type { HomePose } from './home-scenes';
 import type { Person } from './personal-life';
+import { CachedCanvasRect } from './hover-controller';
 
 export type Station = { id: string; name: string; x: number; z: number; color: string; hint: string };
 export const STATIONS: Station[] = [
@@ -129,6 +130,7 @@ export class OfficeWorld {
   private zoomLevel = 1;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
+  private pickHit = new THREE.Vector3();
   private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.03);
   private grid: boolean[] = [];
   private cell = 0.4;
@@ -140,14 +142,14 @@ export class OfficeWorld {
   private maxZ = 8.4;
   private cameraTarget = new THREE.Vector3(0, 0.6, 0);
   private hoverStation = '';
+  private activeRoom: THREE.Group = this.office;
   private disposed = false;
   private playerMoving = false;
   private time = 540;
   private clockHands: THREE.Group[] = [];
   private width = 1;
   private height = 1;
-  private pointerMove = (e: PointerEvent) => { this.hoverStation = this.pick(e.clientX, e.clientY)?.station?.id ?? ''; };
-  private pointerLeave = () => { this.hoverStation = ''; };
+  private canvasRect = new CachedCanvasRect();
 
   constructor(private canvas: HTMLCanvasElement) {
     // A null WebGL context is common in cloud browsers. Probe first so Three does not
@@ -206,8 +208,6 @@ export class OfficeWorld {
     this.createHomeTools();
     this.makeTargetMarker();
     this.obstacles = this.officeObstacles; this.rebuildGrid();
-    canvas.addEventListener('pointermove', this.pointerMove, { passive: true });
-    canvas.addEventListener('pointerleave', this.pointerLeave);
     this.resize(); this.setTime(540); this.applyHomeLayout(); this.setRoomStyle(this.roomStyle);
   }
 
@@ -817,6 +817,7 @@ export class OfficeWorld {
   }
   private setRoomVisibility() {
     this.home.visible=this.isHome&&!this.isNeighborhood;this.neighborhoodData.group.visible=this.isNeighborhood;this.office.visible=!this.isHome&&this.department==='studio';this.operations.visible=!this.isHome&&this.department==='operations';this.terrace.visible=!this.isHome&&this.department==='terrace';
+    this.activeRoom=this.isNeighborhood?this.neighborhoodData.group:this.isHome?this.home:this.department==='operations'?this.operations:this.department==='terrace'?this.terrace:this.office;
     this.obstacles=this.isNeighborhood?this.neighborhoodData.obstacles:this.isHome?this.homeObstacles:this.department==='operations'?this.operationsObstacles:this.department==='terrace'?this.terraceObstacles:this.officeObstacles;
     const bg=this.isNeighborhood?'#293d4d':!this.isHome&&this.department==='terrace'?'#cedfdb':'#e7e6da';this.scene.background=new THREE.Color(bg);if(this.scene.fog instanceof THREE.Fog)this.scene.fog.color.set(bg);
   }
@@ -1244,17 +1245,18 @@ export class OfficeWorld {
     return { x: Math.cos(this.yaw) * dx + Math.sin(this.yaw) * dz, z: -Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz };
   }
   public stop() { this.path = []; this.playerMoving = false; this.targetMarker.visible = false; }
+  public setHoverStation(id: string) { this.hoverStation = id; }
   public pick(clientX: number, clientY: number): { station?: Station; x: number; z: number } | null {
-    const rect = this.canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return null;
+    const rect = this.canvasRect.get(() => this.canvas.getBoundingClientRect()); if (!rect) return null;
     this.pointer.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     {
-      this.scene.updateMatrixWorld(true);
+      this.activeRoom.updateMatrixWorld(false);
       const visiblePicks = this.picks.filter(object => { let p: THREE.Object3D | null = object; while (p) { if (!p.visible) return false; p = p.parent; } return true; });
       const hits = this.raycaster.intersectObjects(visiblePicks, false);
       if (hits.length) { const hit=hits[0].object;const station: Station|null = hit.userData.npcId?this.getCoworkerStation(hit.userData.npcId):hit.userData.station; if(station)return { station, x: station.x, z: station.z }; }
     }
-    const pos = new THREE.Vector3(); if (!this.raycaster.ray.intersectPlane(this.floorPlane, pos)) return null;
+    const pos = this.pickHit; if (!this.raycaster.ray.intersectPlane(this.floorPlane, pos)) return null;
     if (pos.x < this.minX || pos.x > this.maxX || pos.z < this.minZ || pos.z > this.maxZ) return null;
     { const nearby = this.getActiveStations().find(s => Math.hypot(s.x - pos.x, s.z - pos.z) < .7); if (nearby) return { station: nearby, x: nearby.x, z: nearby.z }; }
     return { x: pos.x, z: pos.z };
@@ -1356,7 +1358,8 @@ export class OfficeWorld {
   public zoom(amount: number) { if (Number.isFinite(amount)) this.zoomLevel = THREE.MathUtils.clamp(this.zoomLevel + amount, .6, 2.4); this.positionCamera(true); }
   public resetCamera() { this.yaw = .72; this.zoomLevel = 1; this.positionCamera(true); }
   public resize() {
-    const r = this.canvas.getBoundingClientRect(); this.width = Math.max(1, r.width || this.canvas.clientWidth); this.height = Math.max(1, r.height || this.canvas.clientHeight);
+    const r = this.canvasRect.refresh(() => this.canvas.getBoundingClientRect());
+    this.width = Math.max(1, r.width || this.canvas.clientWidth); this.height = Math.max(1, r.height || this.canvas.clientHeight);
     this.renderer.setSize(this.width, this.height, false); this.positionCamera(true);
   }
   private positionCamera(immediate: boolean) {
@@ -1479,7 +1482,7 @@ export class OfficeWorld {
     this.renderer.render(this.scene, this.camera);
   }
   public dispose() {
-    this.disposed = true; this.canvas.removeEventListener('pointermove', this.pointerMove); this.canvas.removeEventListener('pointerleave', this.pointerLeave);
+    this.disposed = true;
     const geometry = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
     this.scene.traverse(obj => { if (obj instanceof THREE.Mesh) { geometry.add(obj.geometry); if (Array.isArray(obj.material)) obj.material.forEach(m => materials.add(m)); else materials.add(obj.material); } });
     geometry.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); this.textures.forEach(t => t.dispose()); this.renderer.dispose();
