@@ -47,45 +47,11 @@ import type { PoliticsEncounter } from './politics-contract';
 import { mountComputer } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
+import { renderIcon } from './ui-icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(q:string,root:ParentNode=document)=>root.querySelector<T>(q)!;
 const escape = (s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const icons:Record<string,string>={
-  camera:'<path d="M3 7h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/>',
-  bag:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/>',
-  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  money:'<rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="3"/><path d="M5 9h1M18 16h1"/>',
-  tasks:'<rect x="5" y="4" width="15" height="18" rx="2"/><path d="M9 2h7v4H9zM9 11l1.5 1.5L13 10M15 11h2M9 17h8"/>',
-  people:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0112 0v3M16 5a3 3 0 010 6M18 15a5 5 0 013 6"/>',
-  shop:'<path d="M3 9l2-6h14l2 6M4 12v9h16v-9M9 21v-7h6v7"/><path d="M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0"/>',
-  pause:'<path d="M8 5v14M16 5v14"/>',
-  play:'<path d="M8 4l12 8-12 8z"/>',
-  chevron:'<path d="M9 5l7 7-7 7"/>',
-  close:'<path d="M6 6l12 12M18 6L6 18"/>',
-  coffee:'<path d="M3 8h14v9a4 4 0 01-4 4H7a4 4 0 01-4-4zM17 9h2a3 3 0 010 6h-2M6 2v3M11 2v3"/>',
-  energy:'<path d="M13 2L4 14h7l-1 8 10-13h-7z"/>',
-  food:'<path d="M4 2v7a3 3 0 006 0V2M7 2v20M20 22V2s-6 5-6 10h6"/>',
-  heart:'<path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 00-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 000-7.8z"/>',
-  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 1v2M12 21v2M1 12h2M21 12h2M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2"/>',
-  sound:'<path d="M11 4L6 8H2v8h4l5 4zM16 8a6 6 0 010 8M19 4a11 11 0 010 16"/>',
-  mute:'<path d="M11 4L6 8H2v8h4l5 4zM17 8l5 8M22 8l-5 8"/>',
-  home:'<path d="M2 10L12 2l10 8M5 8v14h14V8M9 22v-8h6v8"/>',
-  map:'<path d="M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3zM9 2v17M15 5v17"/>',
-  mail:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 5l10 8L22 5"/>',
-  report:'<path d="M5 2h10l4 4v16H5zM14 2v5h5M9 17v-3M13 17v-6M17 17v-4"/>',
-  printer:'<path d="M6 8V2h12v6M6 18H2V8h20v10h-4M6 14h12v8H6zM17 11h2"/>',
-  archive:'<path d="M2 5h8l2 3h10v13H2zM8 13h8"/>',
-  water:'<path d="M12 2S4 11 4 16a8 8 0 0016 0c0-5-8-14-8-14z"/>',
-  check:'<path d="M4 12l5 5L20 5"/>',
-  star:'<path d="M12 2l3 6 7 1-5 5 1 8-6-4-6 4 1-8-5-5 7-1z"/>',
-  zoom:'<circle cx="10" cy="10" r="6"/><path d="M15 15l7 7M7 10h6M10 7v6"/>',
-  rotate:'<path d="M3 10a9 9 0 111 8M3 3v7h7"/>',
-  info:'<circle cx="12" cy="12" r="10"/><path d="M12 11v7M12 6v1"/>',
-  moon:'<path d="M21 13A9 9 0 0111 3 9 9 0 1021 13z"/>',
-  settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/>',
-  computer:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 22h8M12 17v5M5 7h6M5 10h10"/>',
-};
-const icon=(name:string,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.bag}</svg>`;
+const icon=(name:string,cls='')=>renderIcon(name,{className:cls?`icon ${cls}`:'icon',strokeWidth:1.65,fallback:'bag'});
 const money=(n:number)=>`${n<0?'−':''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const app=$('#app'), modalLayer=$('#modal-layer'), canvas=$<HTMLCanvasElement>('#world');
 const audio=new OfficeAudio();

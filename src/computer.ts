@@ -1,6 +1,7 @@
 import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Department, CoworkerView } from './office-contract';
 import './computer.css';
+import { renderIcon } from './ui-icons';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
 type WorkKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
@@ -20,23 +21,8 @@ const APPS:{id:ComputerApp; label:string; glyph:string}[] = [
   {id:'sheets',label:'Sheets',glyph:'sheets'}, {id:'team',label:'Team',glyph:'team'},
   {id:'journal',label:'Journal',glyph:'journal'},
 ];
-const GLYPHS:Record<string,string> = {
-  mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',
-  chat:'<path d="M4 4h16v12H9l-5 4V4Z"/><path d="M8 8h8M8 12h5"/>',
-  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6M17 2v6M3 10h18M7 14h3M14 14h3M7 17h3"/>',
-  work:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18M10 12v3h4v-3"/>',
-  sheets:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
-  team:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 6"/>',
-  journal:'<path d="M5 3h14v18H5zM5 7H3M5 12H3M5 17H3M9 7h6M9 11h6M9 15h4"/>',
-  arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>', back:'<path d="m14 6-6 6 6 6"/>',
-  close:'<path d="m6 6 12 12M18 6 6 18"/>', check:'<path d="m4 12 5 5L20 6"/>',
-  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
-  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3"/>',
-  place:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
-  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
-};
 const esc = (value:unknown):string => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-const icon = (name:string):string => `<svg class="mos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[name] || GLYPHS.work}</svg>`;
+const icon = (name:string):string => renderIcon(name,{className:'mos-icon',strokeWidth:1.6,fallback:'work'});
 const percent = (n:number):number => Math.max(0,Math.min(100,Math.round(Number.isFinite(n) ? n : 0)));
 const currency = (n:number):string => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const titleCase = (value:string):string => value.replace(/(^|[ _-])\w/g,s=>s.toUpperCase()).replace(/[_-]/g,' ');
