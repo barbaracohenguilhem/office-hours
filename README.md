@@ -219,7 +219,27 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite. Build the static production release with `npm run build`; serve the generated `dist/` folder over HTTP. Sources and exact dependencies are retained in this project and its lockfile.
+Open the local address printed by Vite. To run the same test, production build, and post-build artifact checks executed in CI:
+
+```sh
+npm ci
+npm test
+npm run build
+npm run verify:dist
+```
+
+`npm run build` typechecks and emits both static entry points (`dist/index.html` and `dist/studio.html`) along with their bundled assets; `npm run verify:dist` confirms `dist/index.html`, `dist/studio.html`, `dist/favicon.svg`, and every local asset referenced by both HTML files exist in `dist/`. Serve the generated `dist/` folder over HTTP. Sources and exact dependencies are retained in this project and its lockfile.
+
+### Releases and provenance
+
+Pushing a `v*` Git tag (for example `v12.0.1`) triggers `.github/workflows/release.yml`, which runs `npm ci`, `npm test`, `npm run build`, and `npm run verify:dist`, packages `dist/` into `office-hours-<tag>.tar.gz` with `SHA256SUMS.txt`, signs a GitHub build provenance attestation, and publishes a GitHub Release.
+
+To verify a downloaded release bundle:
+
+```sh
+sha256sum -c SHA256SUMS.txt
+gh attestation verify office-hours-<tag>.tar.gz --repo barbaracohenguilhem/office-hours
+```
 
 ## Structure
 
