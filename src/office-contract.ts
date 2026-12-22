@@ -1,5 +1,7 @@
 import type { ActionResult } from './simulation';
 
+export const COWORKER_IDS = ['maya', 'theo', 'jules', 'leon'] as const;
+export type CoworkerId = (typeof COWORKER_IDS)[number];
 export type Department = 'studio' | 'operations' | 'terrace';
 export type RoomLayout = 'classic' | 'window' | 'social';
 export type RoomPalette = 'sage' | 'clay' | 'ink';

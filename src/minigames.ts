@@ -1,6 +1,7 @@
 import './minigames.css';
+import type { WorkAction } from './simulation';
 
-export type MinigameKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
+export type MinigameKind = WorkAction;
 export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
 
 type Choice = { label: string; detail?: string; score: number; feedback: string };

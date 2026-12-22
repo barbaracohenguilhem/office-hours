@@ -1,5 +1,6 @@
+import { COWORKER_IDS, type CoworkerId } from './office-contract.ts';
 export type FloorPhase='office'|'home'|'summary'|'ending';
-export type FloorPerson='maya'|'theo'|'jules'|'leon';
+export type FloorPerson=CoworkerId;
 export type FloorScenario='projector'|'printer'|'client-pack'|'archive'|'water'|'coffee';
 export type FloorUpgrade='print-care'|'safe-backup'|'utility-kit';
 export type FloorStation='desk'|'printer'|'archive'|'meeting'|'water'|'coffee';
@@ -15,7 +16,6 @@ export interface FloorData {
 }
 export const FLOOR_SCENARIOS:FloorScenario[]=['projector','printer','client-pack','archive','water','coffee'];
 export const FLOOR_UPGRADE_IDS:FloorUpgrade[]=['print-care','safe-backup','utility-kit'];
-const PEOPLE:FloorPerson[]=['maya','theo','jules','leon'];
 const STATIONS:FloorStation[]=['desk','printer','archive','meeting','water','coffee'];
 const clamp=(v:number,min=0,max=100)=>Math.max(min,Math.min(max,v));
 const rec=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -44,7 +44,7 @@ export function sanitizeFloor(value:unknown,day:number,phase:FloorPhase,minute:n
   const start=n(a.started,minute,540,1015),deadline=n(a.deadline,Math.min(1015,start+120),start,1015);
   d.active={id:text(a.id,90),day:i(a.day,d.day,1,day),scenario:a.scenario as FloorScenario,started:start,deadline,step:i(a.step,0,0,2) as 0|1|2,attempts:i(a.attempts,0,0,99),helpUsed:a.helpUsed===true,assistant:null,seed:i(a.seed,1,0,2147483647)};
   const helper=rec(a.assistant);
-  if(PEOPLE.includes(helper.npcId as FloorPerson)&&['carry','extend'].includes(String(helper.mode))){
+  if(COWORKER_IDS.includes(helper.npcId as FloorPerson)&&['carry','extend'].includes(String(helper.mode))){
    d.active.helpUsed=true;d.active.assistant={npcId:helper.npcId as FloorPerson,mode:helper.mode as 'carry'|'extend',due:n(helper.due,deadline,540,1015),step:i(helper.step,d.active.step,0,2),station:one(helper.station,STATIONS,'archive'),payment:one(helper.payment,['budget','favor','initiative'],'budget')};
   }
   if(!d.seenToday.includes(d.active.scenario))d.seenToday.push(d.active.scenario);
