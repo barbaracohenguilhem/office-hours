@@ -171,7 +171,6 @@ test('preserves button identity, focus, and avoids re-insertion across coordinat
     y: 240.2,
     name: 'You',
     status: '45% · design',
-    ariaLabel: 'Alex · 45% · design',
     tone: 'default',
   };
 
@@ -181,13 +180,14 @@ test('preserves button identity, focus, and avoids re-insertion across coordinat
   assert.equal(h.rawContainer.appendChildCalls, 1);
   assert.equal(firstNode.style.left, '120px');
   assert.equal(firstNode.style.top, '240px');
+  assert.equal(firstNode.getAttribute('aria-label'), null);
   assert.equal(firstNode.children[0].textContent, 'You');
   assert.equal(firstNode.children[1].textContent, '45% · design');
 
   firstNode.focus();
   assert.equal(h.doc.activeElement, firstNode);
 
-  // Move worker by 1px with identical aria-label and status
+  // Move worker by 1px with identical status
   h.reconcile([{ ...basePerson, x: 121.3, y: 241.6 }]);
   const secondNode = h.nodes.get('person:founder') as unknown as FakeElement;
   assert.equal(secondNode, firstNode);
@@ -197,7 +197,7 @@ test('preserves button identity, focus, and avoids re-insertion across coordinat
   assert.equal(firstNode.style.top, '242px');
 });
 
-test('skips redundant aria-label updates and updates selectively when status or tone changes', () => {
+test('skips redundant attribute updates and updates selectively when status or tone changes', () => {
   const h = createHarness();
   const person: StudioOverlayLabel = {
     key: 'person:maya',
@@ -207,28 +207,26 @@ test('skips redundant aria-label updates and updates selectively when status or 
     y: 300,
     name: 'Maya',
     status: 'Working',
-    ariaLabel: 'Maya · Working',
     tone: 'default',
   };
 
   h.reconcile([person]);
   const node = h.nodes.get('person:maya') as unknown as FakeElement;
-  const initialAriaCalls = node.setAttributeCalls.filter((c) => c.name === 'aria-label').length;
-  assert.equal(initialAriaCalls, 1);
+  const initialDataCalls = node.setAttributeCalls.filter((c) => c.name === 'data-person').length;
+  assert.equal(initialDataCalls, 1);
+  assert.equal(node.getAttribute('aria-label'), null);
 
-  // Move without changing aria-label
+  // Move without changing attributes
   h.reconcile([{ ...person, x: 205, y: 301 }]);
-  assert.equal(node.setAttributeCalls.filter((c) => c.name === 'aria-label').length, 1);
+  assert.equal(node.setAttributeCalls.filter((c) => c.name === 'data-person').length, 1);
 
   // Change status and tone to tired, then in-session
-  h.reconcile([{ ...person, status: 'Taking a break', ariaLabel: 'Maya · Taking a break', tone: 'tired' }]);
-  assert.equal(node.setAttributeCalls.filter((c) => c.name === 'aria-label').length, 2);
-  assert.equal(node.getAttribute('aria-label'), 'Maya · Taking a break');
+  h.reconcile([{ ...person, status: 'Taking a break', tone: 'tired' }]);
   assert.equal(node.children[1].textContent, 'Taking a break');
   assert.equal(node.classList.contains('tired'), true);
   assert.equal(node.classList.contains('in-session'), false);
 
-  h.reconcile([{ ...person, status: 'Practising design · 15 min', ariaLabel: 'Maya · Practising design · 15 min', tone: 'in-session' }]);
+  h.reconcile([{ ...person, status: 'Practising design · 15 min', tone: 'in-session' }]);
   assert.equal(node.classList.contains('tired'), false);
   assert.equal(node.classList.contains('in-session'), true);
 });
@@ -236,8 +234,8 @@ test('skips redundant aria-label updates and updates selectively when status or 
 test('reconciles board, story marker, and whisper nodes in place and removes stale entries', () => {
   const h = createHarness();
   h.reconcile([
-    { key: 'board', kind: 'board', x: 300, y: 200, label: 'Discovery · 20%', ariaLabel: 'Open production board' },
-    { key: 'story:s1', kind: 'story', storyId: 's1', x: 350, y: 250, ariaLabel: 'Focus on First draft', iconMarkup: '<svg></svg>' },
+    { key: 'board', kind: 'board', x: 300, y: 200, label: 'Discovery · 20%', srLabel: ' · Open production board' },
+    { key: 'story:s1', kind: 'story', storyId: 's1', x: 350, y: 250, title: 'First draft', iconMarkup: '<svg></svg>' },
     { key: 'whisper', kind: 'whisper', x: 400, y: 260, text: 'Almost ready.' },
   ]);
 
@@ -246,16 +244,23 @@ test('reconciles board, story marker, and whisper nodes in place and removes sta
   const whisperNode = h.nodes.get('whisper') as unknown as FakeElement;
 
   assert.equal(boardNode.getAttribute('data-production-board'), '');
+  assert.equal(boardNode.getAttribute('aria-label'), null);
   assert.equal(boardNode.children[0].textContent, 'PRODUCTION');
   assert.equal(boardNode.children[1].textContent, 'Discovery · 20%');
+  assert.equal(boardNode.children[2].className, 'sr-only');
+  assert.equal(boardNode.children[2].textContent, ' · Open production board');
   assert.equal(storyNode.getAttribute('data-story'), 's1');
+  assert.equal(storyNode.getAttribute('aria-label'), null);
   assert.equal(storyNode.innerHTML, '<svg></svg>');
+  assert.equal(storyNode.children[0].textContent, 'Listen');
+  assert.equal(storyNode.children[1].className, 'sr-only');
+  assert.equal(storyNode.children[1].textContent, ': First draft');
   assert.equal(whisperNode.tagName, 'DIV');
   assert.equal(whisperNode.children[0].textContent, 'Almost ready.');
 
   // Update board and whisper in place, remove story
   h.reconcile([
-    { key: 'board', kind: 'board', x: 305, y: 202, label: 'Discovery · 40%', ariaLabel: 'Open production board' },
+    { key: 'board', kind: 'board', x: 305, y: 202, label: 'Discovery · 40%', srLabel: ' · Open production board' },
     { key: 'whisper', kind: 'whisper', x: 410, y: 265, text: 'Looks sharp.' },
   ]);
 
@@ -278,7 +283,6 @@ test('moves focus to the next remaining button when a focused label disappears, 
     y: 200,
     name: 'You',
     status: 'Working',
-    ariaLabel: 'Alex · Working',
     tone: 'default',
   };
   const maya: StudioOverlayLabel = {
@@ -289,7 +293,6 @@ test('moves focus to the next remaining button when a focused label disappears, 
     y: 200,
     name: 'Maya',
     status: 'Working',
-    ariaLabel: 'Maya · Working',
     tone: 'default',
   };
   const board: StudioOverlayLabel = {
@@ -298,7 +301,7 @@ test('moves focus to the next remaining button when a focused label disappears, 
     x: 300,
     y: 200,
     label: 'Discovery',
-    ariaLabel: 'Open production board',
+    srLabel: ' · Open production board',
   };
 
   h.reconcile([founder, maya, board]);
@@ -332,7 +335,6 @@ test('does not steal focus when an unfocused stale label is removed', () => {
     y: 200,
     name: 'You',
     status: 'Working',
-    ariaLabel: 'Alex · Working',
     tone: 'default',
   };
   const maya: StudioOverlayLabel = {
@@ -343,7 +345,6 @@ test('does not steal focus when an unfocused stale label is removed', () => {
     y: 200,
     name: 'Maya',
     status: 'Working',
-    ariaLabel: 'Maya · Working',
     tone: 'default',
   };
 

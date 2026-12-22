@@ -7,7 +7,6 @@ export type StudioOverlayLabel =
       y: number;
       name: string;
       status: string;
-      ariaLabel: string;
       tone: 'default' | 'in-session' | 'tired';
     }
   | {
@@ -16,7 +15,7 @@ export type StudioOverlayLabel =
       x: number;
       y: number;
       label: string;
-      ariaLabel: string;
+      srLabel?: string;
     }
   | {
       key: string;
@@ -24,7 +23,7 @@ export type StudioOverlayLabel =
       storyId: string;
       x: number;
       y: number;
-      ariaLabel: string;
+      title: string;
       iconMarkup: string;
     }
   | {
@@ -75,6 +74,9 @@ function createLabelNode(doc: Document, item: StudioOverlayLabel): HTMLElement {
       kicker.textContent = 'PRODUCTION';
       el.appendChild(kicker);
       el.appendChild(doc.createElement('strong'));
+      const sr = doc.createElement('span');
+      sr.className = 'sr-only';
+      el.appendChild(sr);
       return el;
     }
     case 'story': {
@@ -84,6 +86,9 @@ function createLabelNode(doc: Document, item: StudioOverlayLabel): HTMLElement {
       const text = doc.createElement('span');
       text.textContent = 'Listen';
       el.appendChild(text);
+      const sr = doc.createElement('span');
+      sr.className = 'sr-only';
+      el.appendChild(sr);
       return el;
     }
     case 'whisper': {
@@ -102,7 +107,6 @@ function updateLabelNode(el: HTMLElement, item: StudioOverlayLabel): void {
   switch (item.kind) {
     case 'person': {
       setAttr(el, 'data-person', item.id);
-      setAttr(el, 'aria-label', item.ariaLabel);
       setClassFlag(el, 'in-session', item.tone === 'in-session');
       setClassFlag(el, 'tired', item.tone === 'tired');
       setText(el.children[0], item.name);
@@ -110,13 +114,13 @@ function updateLabelNode(el: HTMLElement, item: StudioOverlayLabel): void {
       break;
     }
     case 'board': {
-      setAttr(el, 'aria-label', item.ariaLabel);
       setText(el.children[1], item.label);
+      setText(el.children[2], item.srLabel ?? ' · Open production board');
       break;
     }
     case 'story': {
       setAttr(el, 'data-story', item.storyId);
-      setAttr(el, 'aria-label', item.ariaLabel);
+      setText(el.children[el.children.length - 1], `: ${item.title}`);
       break;
     }
     case 'whisper': {
