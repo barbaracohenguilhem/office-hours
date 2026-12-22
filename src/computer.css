@@ -8,7 +8,7 @@
 .mos button,.mos input,.mos select{font:inherit;color:inherit}
 .mos button{border:0;cursor:pointer;transition:background .15s,color .15s;touch-action:manipulation}
 .mos button:disabled{cursor:default;opacity:.55}
-.mos button:focus-visible,.mos input:focus-visible,.mos select:focus-visible{outline:3px solid #b66a44;outline-offset:-3px}
+.mos button:focus-visible,.mos input:focus-visible,.mos select:focus-visible{outline:var(--focus-ring-width,3px) solid var(--focus-ring-outer,#182d39)!important;outline-offset:-3px!important;box-shadow:inset 0 0 0 2px var(--focus-ring-inner,#fbf8f0)!important}
 .mos button:hover:not(:disabled){background-color:#e5eadf}
 .mos-icon{width:19px;height:19px;flex:0 0 19px;vertical-align:middle}
 .mos-kicker{display:block;font-size:9px;line-height:1.6;font-weight:650;letter-spacing:.13em;color:var(--mos-muted);text-transform:uppercase}
@@ -121,7 +121,7 @@
 .mos-presence.is-available{background:#7a9a6a}
 .mos-chat-detail{display:flex;flex-direction:column;padding:25px 28px}
 .mos-chat-header{display:flex;align-items:center;gap:13px;border-bottom:1px solid var(--mos-border);padding-bottom:21px;flex:0 0 auto}
-.mos-chat-header h2{font-size:17px;font-weight:650;outline:none}
+.mos-chat-header h2{font-size:17px;font-weight:650}
 .mos-chat-header p{font-size:10px;color:var(--mos-muted);margin-top:4px}
 .mos-person-context{padding:16px 0;border-bottom:1px solid var(--mos-border);flex:0 0 auto}
 .mos-person-context p{font-size:11px;line-height:1.7;color:#5a6d5b}

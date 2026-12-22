@@ -47,6 +47,7 @@ import type { PoliticsEncounter } from './politics-contract';
 import { mountComputer } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
+import { createModalFocusTracker, findVisibleFallback, focusFirstFocusable, trapModalFocus } from './focus-manager';
 
 const $ = <T extends HTMLElement = HTMLElement>(q:string,root:ParentNode=document)=>root.querySelector<T>(q)!;
 const escape = (s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -122,7 +123,7 @@ let seenJournal=new Set(life.getSnapshot().journal.map(j=>j.id));
 let seenPersonal=new Set(personal.data.memories.map(m=>m.id));
 let seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));
 let seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));
-let previousFocus:HTMLElement|null=null;
+const modalFocus=createModalFocusTracker(()=>findVisibleFallback(['#first-day-action','#mobile-next','#tasks-button','#pause-button'],app));
 let pendingStation:Station|null=null, pendingAction:string|null=null;
 let nearest:Station|null=null, lastPhase=sim.state.phase;
 let keys=new Set<string>();
@@ -405,12 +406,12 @@ function openModal(title:string,kicker='',closable=true,wide=false){
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
-  previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  modalFocus.capture(modalOpen);
   modalOpen=true;modalCanClose=closable;world.stop();pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};
   app.setAttribute('inert','');canvas.setAttribute('inert','');if(started){$('#station-hover').hidden=true;$('#interact-button').hidden=true;$('#listen-button').hidden=true;}
   modalLayer.innerHTML=`<div class="modal-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><div>${kicker?`<span class="eyebrow">${escape(kicker)}</span>`:''}<h2 id="modal-title">${escape(title)}</h2></div>${closable?`<button class="icon-btn modal-close" aria-label="${SHARED_UI.close}">${icon('close')}</button>`:''}</header><div class="modal-body"></div><span class="modal-pause">${icon('pause')} ${SHARED_UI.clock}</span></section></div>`;
   if(closable){$('.modal-close').onclick=closeModal;$('.modal-backdrop').onclick=e=>{if(e.target===e.currentTarget)closeModal()};}
-  updateHUD();setTimeout(()=>$('.modal button, .modal input')?.focus(),30);return $('.modal-body');
+  updateHUD();setTimeout(()=>focusFirstFocusable(modalLayer),30);return $('.modal-body');
 }
 function closeModal(){
   if(saveCleanup){saveCleanup();saveCleanup=null;}
@@ -425,7 +426,7 @@ function closeModal(){
   if(currentActivity==='typing'){currentActivity=sim.state.officeLife?.carryingPacket?'carry':'idle';world.setPlayerActivity(currentActivity);}
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
   modalLayer.innerHTML='';modalOpen=false;app.removeAttribute('inert');canvas.removeAttribute('inert');
-  previousFocus?.isConnected&&previousFocus.focus();if(started)$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';updateHUD();
+  modalFocus.restore();if(started)$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';updateHUD();
 }
 function showTasks(){
   if(sim.state.phase==='home'){showHome();return;}
@@ -917,7 +918,7 @@ function installJoystick(){
 }
 
 document.addEventListener('keydown',e=>{
-  if(e.key==='Tab'&&modalOpen){const all=Array.from(modalLayer.querySelectorAll<HTMLElement>('button:not([disabled]), input, select, [tabindex="0"]')).filter(e=>e.offsetParent!==null);if(all.length){if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus()}}return;}
+  if(e.key==='Tab'&&modalOpen){trapModalFocus(e,modalLayer);return;}
   if(e.key==='Escape'){if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
   if(modalOpen||!started)return;
