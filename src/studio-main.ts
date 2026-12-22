@@ -1,6 +1,5 @@
 import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
-import {speedFromKey,isTextInputTarget,hasModifierKey,resolveShortcut} from './hotkeys';
 import {studioVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
@@ -18,6 +17,8 @@ import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioSt
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
 import { srOnly } from './a11y-ui';
+import { dispatchShortcut, isEditableTarget } from './keyboard-shortcuts';
+import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
 
@@ -31,7 +32,8 @@ let engine=new StudioEngine(restored);
 let scene:StudioScene;
 let started=!!restored,paused=false,speed=1,modalOpen=false,pauseModalOpen=false,modalClosable=true;
 let saveCleanup:(()=>void)|null=null;
-let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
+const modalFocus=createModalFocusManager(modal);
+let panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
 let visualTime=0,lastFrame=performance.now(),hudClock=0,saveClock=0,lastPhase=engine.state.phase;
 let seenLogs=new Set(engine.state.logs.map(log=>log.id));
@@ -170,14 +172,14 @@ function showStudioPause(){
 
 function openModal(title:string,kicker:string,closable=true,wide=false){
  if(saveCleanup){saveCleanup();saveCleanup=null;}
- if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;pauseModalOpen=false;modalClosable=closable;currentPanel=null;
+ modalFocus.onOpen();disposePanel();cancelBuild();modalOpen=true;pauseModalOpen=false;modalClosable=closable;currentPanel=null;
  app.setAttribute('inert','');canvas.setAttribute('inert','');labels.setAttribute('inert','');
  modal.innerHTML=`<div class="studio-backdrop"><section class="studio-dialog ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="studio-dialog-title"><header><div><span class="studio-kicker">${esc(kicker)}</span><h1 id="studio-dialog-title">${esc(title)}</h1></div>${closable?`<button class="studio-close" aria-label="${SHARED_UI.close}">${icon('close')}</button>`:''}</header><div class="studio-dialog-content"></div><div class="studio-dialog-foot">${SHARED_UI.clock}</div></section></div>`;
  if(closable){$('.studio-close',modal).onclick=closeModal;$('.studio-backdrop',modal).onclick=e=>{if(e.target===e.currentTarget)closeModal();};}
- requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
+ syncView();return $('.studio-dialog-content',modal);
 }
 function disposePanel(){panelCleanup?.();panelCleanup=null;workbenchCleanup?.();workbenchCleanup=null;document.body.classList.remove('studio-workbench-open','studio-story-open');if(focusedStoryId){focusedStoryId=null;scene.focusStory(null);}}
-function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;pauseModalOpen=false;paused=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
+function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;pauseModalOpen=false;paused=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');modalFocus.onClose();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
 function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
@@ -272,27 +274,35 @@ canvas.addEventListener('pointerup',e=>{if(pointerDown&&Math.hypot(e.clientX-poi
 canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touch'||modalOpen)return;const pick=scene.pick(e.clientX,e.clientY);if(pick){activeBuild.col=pick.col;activeBuild.row=pick.row;updateGhost();}});
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
 document.addEventListener('keydown',e=>{
- if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
+ if(modalFocus.handleKeydown(e))return;
  if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
- if(isTextInputTarget(e.target)||hasModifierKey(e))return;
- if(e.key===' '&&pauseModalOpen){e.preventDefault();if(!e.repeat){paused=false;closeModal();}return;}
+ if(e.key===' '&&pauseModalOpen&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!isEditableTarget(e.target)){e.preventDefault();if(!e.repeat){paused=false;closeModal();}return;}
  if(modalOpen)return;
- if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
- if(activeBuild){const dirs:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(dirs[e.key]){e.preventDefault();moveGhost(...dirs[e.key]);}if(e.key.toLowerCase()==='r'){e.preventDefault();activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}if(e.key==='Enter'){e.preventDefault();commitBuild();}return;}
- if(!started||e.repeat)return;
- const key=e.key.toLowerCase();
- const nextSpeed=speedFromKey(key);if(nextSpeed!==null){speed=nextSpeed;syncView();return;}
- const shortcut=resolveShortcut('studio',key);if(!shortcut)return;
- switch(shortcut.id){
-  case 'pause':e.preventDefault();togglePause();break;
-  case 'build':showPanel('build');break;
-  case 'projects':showPanel('projects');break;
-  case 'people':showPanel('team');break;
-  case 'clients':showPanel('market');break;
-  case 'journal':showChronicle();break;
-  case 'rotate-left':scene.rotate(-Math.PI/4);break;
-  case 'rotate-right':scene.rotate(Math.PI/4);break;
+ if(activeBuild){
+  dispatchShortcut('studio',e,{
+   'build-move-up':()=>moveGhost(0,-1),
+   'build-move-down':()=>moveGhost(0,1),
+   'build-move-left':()=>moveGhost(-1,0),
+   'build-move-right':()=>moveGhost(1,0),
+   'build-rotate':()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}},
+   'build-confirm':()=>commitBuild(),
+  },{scope:'build'});
+  return;
  }
+ if(!started)return;
+ dispatchShortcut('studio',e,{
+  'speed-1':()=>{speed=1;syncView();},
+  'speed-2':()=>{speed=2;syncView();},
+  'speed-4':()=>{speed=4;syncView();},
+  pause:()=>togglePause(),
+  build:()=>showPanel('build'),
+  projects:()=>showPanel('projects'),
+  journal:()=>showChronicle(),
+  people:()=>showPanel('team'),
+  clients:()=>showPanel('market'),
+  'rotate-left':()=>scene.rotate(-Math.PI/4),
+  'rotate-right':()=>scene.rotate(Math.PI/4),
+ });
 });
 labels.addEventListener('click',e=>{const story=(e.target as Element).closest<HTMLButtonElement>('[data-story]');if(story){showStory(story.dataset.story!);return;}if((e.target as Element).closest('[data-production-board]')){showPanel('projects');return;}const button=(e.target as Element).closest<HTMLButtonElement>('[data-person]');if(button){const view=getStudioStoryViews(engine.state).find(item=>item.status==='decision'&&item.workerIds.includes(button.dataset.person!));if(view)showStory(view.id);else showPanel('team');}});
 window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started)save();});
