@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { SoftwareRenderer } from './software-renderer';
-import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract';
-import type { StudioStoryView } from './studio-stories-contract';
-import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories';
-import { studioEmptyDeskStory } from './studio-world-voice';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SoftwareRenderer } from './software-renderer.ts';
+import type { StudioSnapshot, StudioFurniture, StudioFurnitureKind, StudioWorker, StudioSession, StudioProject } from './studio-contract.ts';
+import type { StudioStoryView } from './studio-stories-contract.ts';
+import { getStudioStoryViews, getActiveStudioMoment } from './studio-stories.ts';
+import { studioEmptyDeskStory } from './studio-world-voice.ts';
 
 const CELL = 1.7;
 const SIZES: Record<StudioFurnitureKind, [number, number]> = { desk:[2,1],meeting:[2,2],server:[1,1],lounge:[2,1],coffee:[1,1],plant:[1,1] };
@@ -22,6 +23,17 @@ export interface StudioEmptyDeskLabel {furnitureId:string;x:number;y:number;labe
 export interface StudioAtmosphere {label:string;period:'morning'|'afternoon'|'evening';weather:'clear'|'rain';}
 type StoryStage = {view:StudioStoryView;slots:Cell[];center:THREE.Vector3};
 type CameraState = {focus:THREE.Vector3;angle:number;elevation:number;zoom:number};
+type ProductionCardSlot = {canvas:HTMLCanvasElement;ctx:CanvasRenderingContext2D;texture:THREE.CanvasTexture;material:THREE.MeshBasicMaterial;mesh:THREE.Mesh;signature:string;};
+type ProductionRowPool = {
+  title:ProductionCardSlot|null;
+  subtitle:ProductionCardSlot|null;
+  legacy:ProductionCardSlot|null;
+  legacyTrack:THREE.Mesh|null;
+  legacyFill:THREE.Mesh|null;
+  stages:(ProductionCardSlot|null)[];
+  stageTracks:(THREE.Mesh|null)[];
+  stageFills:(THREE.Mesh|null)[];
+};
 
 /** Original, deliberately low-poly studio diorama. Game rules live exclusively in StudioEngine. */
 export class StudioScene {
@@ -47,6 +59,14 @@ export class StudioScene {
   private cylinderGeo = new THREE.CylinderGeometry(1,1,1,8);
   private sphereGeo = new THREE.SphereGeometry(1,8,5);
   private coneGeo = new THREE.ConeGeometry(1,1,7);
+  private sharedGeometries = new Set<THREE.BufferGeometry>([this.boxGeo,this.cylinderGeo,this.sphereGeo,this.coneGeo]);
+  private floorInstanced:THREE.InstancedMesh|null = null;
+  private cityWindowsInstanced:THREE.InstancedMesh|null = null;
+  private rainInstanced:THREE.InstancedMesh|null = null;
+  private instanceDummy = new THREE.Object3D();
+  private instanceColor = new THREE.Color();
+  private productionEmptySlots:(ProductionCardSlot|null)[] = [null,null];
+  private productionRowPools:ProductionRowPool[] = Array.from({length:3},()=>({title:null,subtitle:null,legacy:null,legacyTrack:null,legacyFill:null,stages:[null,null,null],stageTracks:[null,null,null],stageFills:[null,null,null]}));
   private materials = new Map<string,THREE.MeshStandardMaterial|THREE.MeshBasicMaterial>();
   private textures:THREE.Texture[]=[];
   private raycaster = new THREE.Raycaster();
@@ -104,7 +124,9 @@ export class StudioScene {
   private contextLost = (event:Event) => {event.preventDefault();this.canvas.dataset.context='lost';};
   private contextRestored = () => {delete this.canvas.dataset.context;this.resize();};
 
-  constructor(private canvas:HTMLCanvasElement) {
+  private canvas:HTMLCanvasElement;
+  constructor(canvas:HTMLCanvasElement) {
+    this.canvas=canvas;
     const attrs:WebGLContextAttributes={antialias:true,alpha:false,powerPreference:'high-performance'};
     let gl:WebGL2RenderingContext|null=null;
     try { gl=canvas.getContext('webgl2',attrs); } catch { /* Canvas rendering remains available. */ }
@@ -210,30 +232,117 @@ export class StudioScene {
     ctx.fillStyle=color;ctx.textBaseline='middle';ctx.font=`700 ${fontSize}px Arial, sans-serif`;ctx.fillText(text,32,c.height/2,c.width-64);
     const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;if(tracked)this.textures.push(texture);
     const mat=new THREE.MeshBasicMaterial({map:texture});const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
-    mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+    mesh.position.set(x,y,z);mesh.userData.keep=true;parent.add(mesh);return mesh;
+  }
+  private get isWebGL() {return !(this.renderer instanceof SoftwareRenderer);}
+  private disposeOwnedGeometry(root:THREE.Object3D,disposeMappedMaterials=false) {
+    const geometries=new Set<THREE.BufferGeometry>();
+    const materials=new Set<THREE.MeshBasicMaterial>();
+    root.traverse(object=>{
+      if(!(object instanceof THREE.Mesh))return;
+      if(!this.sharedGeometries.has(object.geometry))geometries.add(object.geometry);
+      if(disposeMappedMaterials) {
+        for(const mat of Array.isArray(object.material)?object.material:[object.material]) {
+          if(mat instanceof THREE.MeshBasicMaterial&&mat.map)materials.add(mat);
+        }
+      }
+    });
+    geometries.forEach(g=>g.dispose());
+    materials.forEach(m=>{m.map?.dispose();m.dispose();});
+  }
+  private bakeStatic(root:THREE.Object3D) {
+    if(!this.isWebGL)return;
+    root.updateMatrixWorld(true);
+    const rootInv=root.matrixWorld.clone().invert();
+    const localMatrix=new THREE.Matrix4();
+    const groups=new Map<string,{material:THREE.Material;geometries:THREE.BufferGeometry[];meshes:THREE.Mesh[];cast:boolean;receive:boolean}>();
+    root.traverse(obj=>{
+      if(!(obj instanceof THREE.Mesh)||obj instanceof THREE.InstancedMesh||Array.isArray(obj.material))return;
+      let p:THREE.Object3D|null=obj;
+      while(p&&p!==root){if(p.userData.keep)return;p=p.parent;}
+      const geometry=obj.geometry.clone();
+      localMatrix.multiplyMatrices(rootInv,obj.matrixWorld);
+      geometry.applyMatrix4(localMatrix);
+      const key=`${obj.material.uuid}/${obj.castShadow?1:0}/${obj.receiveShadow?1:0}`;
+      const bucket=groups.get(key)??{material:obj.material,geometries:[] as THREE.BufferGeometry[],meshes:[] as THREE.Mesh[],cast:obj.castShadow,receive:obj.receiveShadow};
+      bucket.geometries.push(geometry);bucket.meshes.push(obj);groups.set(key,bucket);
+    });
+    for(const value of groups.values()) {
+      const merged=mergeGeometries(value.geometries,false);
+      for(const g of value.geometries)g.dispose();
+      if(!merged)continue;
+      const mesh=new THREE.Mesh(merged,value.material);
+      mesh.castShadow=value.cast;mesh.receiveShadow=value.receive;
+      root.add(mesh);
+      for(const orig of value.meshes) {
+        if(!this.sharedGeometries.has(orig.geometry))orig.geometry.dispose();
+        orig.removeFromParent();
+      }
+    }
   }
   private buildArchitecture() {
     // The cutaway stays open on the camera side; a window wall makes the unleased space tangible.
     const backdrop=new THREE.Group();backdrop.userData.softwareBackdrop=true;this.world.add(backdrop);
     this.sky=this.box(backdrop,27,10,.15,0,3.5,-12.6,'#d9e8de',true);
+    this.sky.userData.keep=true;
     // Two quiet city layers give the window actual depth without a particle or texture budget.
     for(let i=0;i<9;i++) {
       const h=3+(i*7%5)*.52,x=-11.1+i*2.8;
       this.box(backdrop,2.05,h,.75,x,h/2-.35,-11.3,i%2?'#bdcbc5':'#c6d2c9');
       this.box(backdrop,.08,.8,.08,x+.6,h,-11.2,'#a5bab4');
     }
+    if(this.isWebGL) {
+      this.cityWindowsInstanced=new THREE.InstancedMesh(this.boxGeo,new THREE.MeshBasicMaterial({color:'#ffffff'}),33);
+      this.cityWindowsInstanced.castShadow=true;this.cityWindowsInstanced.receiveShadow=true;
+      this.cityWindowsInstanced.userData.keep=true;
+      backdrop.add(this.cityWindowsInstanced);
+    }
     for(let i=0;i<11;i++) {
       const h=1.4+(i*13%9)*.24,x=-8.4+i*1.72;
       this.box(backdrop,1.25,h,.48,x,h/2-.1,-8.3,i%2?'#a1b4b4':'#b7c6bd');
-      for(let j=0;j<3;j++)this.cityWindows.push(this.box(backdrop,.13,.38,.02,x-.34+j*.34,h-.6,-8.045,'#e8eedb',true));
+      for(let j=0;j<3;j++) {
+        if(this.cityWindowsInstanced) {
+          const idx=i*3+j;
+          this.instanceDummy.position.set(x-.34+j*.34,h-.6,-8.045);this.instanceDummy.rotation.set(0,0,0);this.instanceDummy.scale.set(.13,.38,.02);this.instanceDummy.updateMatrix();
+          this.cityWindowsInstanced.setMatrixAt(idx,this.instanceDummy.matrix);
+          this.cityWindowsInstanced.setColorAt(idx,this.instanceColor.set('#e8eedb'));
+        } else {
+          this.cityWindows.push(this.box(backdrop,.13,.38,.02,x-.34+j*.34,h-.6,-8.045,'#e8eedb',true));
+        }
+      }
+    }
+    if(this.cityWindowsInstanced) {
+      this.cityWindowsInstanced.instanceMatrix.needsUpdate=true;
+      if(this.cityWindowsInstanced.instanceColor)this.cityWindowsInstanced.instanceColor.needsUpdate=true;
     }
     this.box(this.world,17.55,.4,14.15,0,-.28,0,'#20353d');
     this.box(this.world,17.7,.11,.13,0,-.07,7.08,'#c6d1c6');
     this.box(this.world,.13,.11,14.2,8.82,-.07,0,'#c6d1c6');
+    if(this.isWebGL) {
+      const floorMat=this.woodTileMat
+        ?new THREE.MeshStandardMaterial({map:this.woodTileMat.map,roughness:.76,metalness:.03})
+        :new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.83,metalness:.02});
+      this.floorInstanced=new THREE.InstancedMesh(this.boxGeo,floorMat,80);
+      this.floorInstanced.castShadow=false;this.floorInstanced.receiveShadow=true;
+      this.floorInstanced.userData.keep=true;
+      this.world.add(this.floorInstanced);
+    }
     for(let row=0;row<8;row++) for(let col=0;col<10;col++) {
-      const tile=this.box(this.world,CELL-.017,.09,CELL-.017,xOf(col),-.025,zOf(row),['#c9a97b','#d0b184','#c4a275'][(col+row*3)%3]);
-      if(this.woodTileMat&&this.woodTileAltMat)tile.material=(col+row)%2?this.woodTileMat:this.woodTileAltMat;
-      this.floorTiles.push(tile);
+      const color=['#c9a97b','#d0b184','#c4a275'][(col+row*3)%3];
+      if(this.floorInstanced) {
+        const idx=row*10+col;
+        this.instanceDummy.position.set(xOf(col),-.025,zOf(row));this.instanceDummy.rotation.set(0,0,0);this.instanceDummy.scale.set(CELL-.017,.09,CELL-.017);this.instanceDummy.updateMatrix();
+        this.floorInstanced.setMatrixAt(idx,this.instanceDummy.matrix);
+        this.floorInstanced.setColorAt(idx,this.instanceColor.set(this.woodTileMat?((col+row)%2?'#f7f3eb':'#ffffff'):color));
+      } else {
+        const tile=this.box(this.world,CELL-.017,.09,CELL-.017,xOf(col),-.025,zOf(row),color);
+        if(this.woodTileMat&&this.woodTileAltMat)tile.material=(col+row)%2?this.woodTileMat:this.woodTileAltMat;
+        this.floorTiles.push(tile);
+      }
+    }
+    if(this.floorInstanced) {
+      this.floorInstanced.instanceMatrix.needsUpdate=true;
+      if(this.floorInstanced.instanceColor)this.floorInstanced.instanceColor.needsUpdate=true;
     }
     const backWall=this.box(this.world,17.4,.95,.3,0,.49,-6.97,'#ae7961');
     const sideWall=this.box(this.world,.28,2.05,13.8,-8.63,1.03,0,'#b8886c');
@@ -255,12 +364,16 @@ export class StudioScene {
     }
     this.box(this.world,17.45,.26,.45,0,4.04,-6.91,'#1d343c');
     // The close conversational shot cuts away this removable ceiling layer.
+    this.canopy.userData.keep=true;
     this.world.add(this.canopy);
     // Slim back-wall track sconces wash every board and the keepsake shelf without blocking them.
     for(const tx of [-5.8,-1.1,3.4,6.25]) {
       this.box(this.canopy,.22,.08,.18,tx,3.96,-6.62,'#344c52');
-      this.lights.push(this.box(this.canopy,.18,.025,.12,tx,3.91,-6.58,'#fff4c2',true));
+      const light=this.box(this.canopy,.18,.025,.12,tx,3.91,-6.58,'#fff4c2',true);
+      light.userData.keep=true;
+      this.lights.push(light);
     }
+    this.bakeStatic(this.canopy);
     // Left wall pinboard and oversized studio identity are integrated into the building.
     const sign=this.label(this.world,'THE NEXT CHAPTER',4.1,.54,-5.98,3.32,-6.62,'#dcec78','#203840',49);
     sign.rotation.y=0;
@@ -278,8 +391,10 @@ export class StudioScene {
     this.box(this.world,2.82,.98,.06,3.42,2.72,-6.57,'#314b51');
     this.label(this.world,'CLIENT STORIES',2.55,.24,3.42,3.03,-6.532,'#314b51','#eff0cf',53);
     for(let i=0;i<8;i++) {
-      this.clientTiles.push(this.box(this.world,.5,.23,.026,2.43+(i%4)*.66,2.74-Math.floor(i/4)*.31,-6.515,'#526466'));
-      const token=new THREE.Group();token.position.set(2.25+i*.33,1.02,-6.59);this.world.add(token);
+      const clientTile=this.box(this.world,.5,.23,.026,2.43+(i%4)*.66,2.74-Math.floor(i/4)*.31,-6.515,'#526466');
+      clientTile.userData.keep=true;
+      this.clientTiles.push(clientTile);
+      const token=new THREE.Group();token.position.set(2.25+i*.33,1.02,-6.59);token.userData.keep=true;this.world.add(token);
       this.box(token,.22,.06,.24,0,.04,0,'#31494d');
       this.box(token,.045,.2,.045,0,.16,0,'#d7c46e');
       const award=this.box(token,.16,.16,.07,0,.29,0,'#e2e89c');award.rotation.z=Math.PI/4;
@@ -297,10 +412,13 @@ export class StudioScene {
     shelfSign.userData.keepsakeShelf=true;
     this.shelfGlow=this.box(this.world,2.35,.03,.06,6.25,1.11,-6.64,'#ffe4a6',true);
     this.shelfGlow.material=new THREE.MeshBasicMaterial({color:'#ffe4a6',transparent:true,opacity:.32});
+    this.shelfGlow.userData.keep=true;
     this.keepsakeShelfGroup.position.set(6.25,1.105,-6.41);
     this.keepsakeShelfGroup.userData.keepsakeShelf=true;
+    this.keepsakeShelfGroup.userData.keep=true;
     this.world.add(this.keepsakeShelfGroup);
-    this.memoryDisplay.position.set(6.25,2.08,-6.42);this.world.add(this.memoryDisplay);
+    this.memoryDisplay.position.set(6.25,2.08,-6.42);this.memoryDisplay.userData.keep=true;this.world.add(this.memoryDisplay);
+    this.bakeStatic(this.world);
   }
   private buildAtmosphere() {
     this.world.add(this.sunlight,this.rain);this.rain.userData.softwareBackdrop=true;
@@ -314,10 +432,23 @@ export class StudioScene {
     }
     // Thirty-two short rain strokes sit beyond the glazing, not between the player and the room.
     const rainMaterial=new THREE.MeshBasicMaterial({color:'#a9c1ca',transparent:true,opacity:.64,depthWrite:false});
-    for(let i=0;i<32;i++) {
-      const drop=new THREE.Mesh(this.boxGeo,rainMaterial);drop.scale.set(.019,.18+(i%4)*.055,.014);
-      drop.position.set(-8.25+(i*1.873)%16.5,1.1+(i*.673)%3,-7.72-(i%3)*.14);drop.rotation.z=-.16;
-      this.rain.add(drop);this.rainDrops.push(drop);
+    if(this.isWebGL) {
+      this.rainInstanced=new THREE.InstancedMesh(this.boxGeo,rainMaterial,32);
+      for(let i=0;i<32;i++) {
+        this.instanceDummy.position.set(-8.25+(i*1.873)%16.5,1.1+(i*.673)%3,-7.72-(i%3)*.14);
+        this.instanceDummy.rotation.set(0,0,-.16);
+        this.instanceDummy.scale.set(.019,.18+(i%4)*.055,.014);
+        this.instanceDummy.updateMatrix();
+        this.rainInstanced.setMatrixAt(i,this.instanceDummy.matrix);
+      }
+      this.rainInstanced.instanceMatrix.needsUpdate=true;
+      this.rain.add(this.rainInstanced);
+    } else {
+      for(let i=0;i<32;i++) {
+        const drop=new THREE.Mesh(this.boxGeo,rainMaterial);drop.scale.set(.019,.18+(i%4)*.055,.014);
+        drop.position.set(-8.25+(i*1.873)%16.5,1.1+(i*.673)%3,-7.72-(i%3)*.14);drop.rotation.z=-.16;
+        this.rain.add(drop);this.rainDrops.push(drop);
+      }
     }
     this.rain.visible=false;
   }
@@ -341,14 +472,34 @@ export class StudioScene {
       this.hemisphere.color.set('#fff6e0').lerp(new THREE.Color('#c2d3e2'),late);this.hemisphere.intensity=2.45-late*.6;
       this.fill.intensity=1.05+late*.32;
       if(this.shelfGlow)(this.shelfGlow.material as THREE.MeshBasicMaterial).opacity=period==='evening'?.82:rain?.6:.32;
-      this.cityWindows.forEach((window,i)=>{window.material=this.material(late>.48&&i%3!==0?'#f5cc88':rain?'#cbdcdf':'#e8eedb',true);});
+      if(this.cityWindowsInstanced) {
+        for(let i=0;i<33;i++) {
+          this.cityWindowsInstanced.setColorAt(i,this.instanceColor.set(late>.48&&i%3!==0?'#f5cc88':rain?'#cbdcdf':'#e8eedb'));
+        }
+        if(this.cityWindowsInstanced.instanceColor)this.cityWindowsInstanced.instanceColor.needsUpdate=true;
+      } else {
+        this.cityWindows.forEach((window,i)=>{window.material=this.material(late>.48&&i%3!==0?'#f5cc88':rain?'#cbdcdf':'#e8eedb',true);});
+      }
       for(const lamp of this.lights)lamp.material=this.material(period==='evening'?'#ffd995':'#fff6c5',true);
       const patchMaterial=this.sunPatches[0].material as THREE.MeshBasicMaterial;
       patchMaterial.color.set(gold>.5?'#ffc982':'#fff0b0');patchMaterial.opacity=rain?.045:.21+(1-late)*.055;
       this.sunPatches.forEach((patch,i)=>{patch.position.z=-4.05+minute/165;patch.position.x=-6.38+Math.floor(i/2)*4.24+(i%2?1:-1)*.87-minute/670;patch.scale.y=.78+minute/470;});
       this.rain.visible=rain;
     }
-    if(rain&&!this.reducedMotion)this.rainDrops.forEach((drop,i)=>{drop.position.y=1.1+((i*.673-time*2.1)%3+3)%3;});
+    if(rain&&!this.reducedMotion) {
+      if(this.rainInstanced) {
+        for(let i=0;i<32;i++) {
+          this.instanceDummy.position.set(-8.25+(i*1.873)%16.5,1.1+((i*.673-time*2.1)%3+3)%3,-7.72-(i%3)*.14);
+          this.instanceDummy.rotation.set(0,0,-.16);
+          this.instanceDummy.scale.set(.019,.18+(i%4)*.055,.014);
+          this.instanceDummy.updateMatrix();
+          this.rainInstanced.setMatrixAt(i,this.instanceDummy.matrix);
+        }
+        this.rainInstanced.instanceMatrix.needsUpdate=true;
+      } else {
+        this.rainDrops.forEach((drop,i)=>{drop.position.y=1.1+((i*.673-time*2.1)%3+3)%3;});
+      }
+    }
   }
   private buildProductionBoard() {
     // A fixed architectural fixture: stage cards are readable from the original cutaway camera.
@@ -362,17 +513,59 @@ export class StudioScene {
     names.forEach((name,i)=>this.label(this.productionBoard,name,1.03,.23,-.29+i*1.14,.58,.07,'#243e46','#b8ccc7',65));
     this.label(this.productionBoard,'CLIENT / PROJECT',1.64,.23,-1.83,.58,.07,'#243e46','#b8ccc7',58);
     this.box(this.productionBoard,5.36,.022,.02,0,.39,.074,'#50686a');
+    this.productionCards.userData.keep=true;
     this.productionBoard.add(this.productionCards);
+    this.bakeStatic(this.productionBoard);
   }
-  private clearProductionCards() {
-    // Dynamic text owns its planes, maps and materials; colored cards share the studio geometry cache.
-    this.productionCards.traverse(object=>{
-      if(!(object instanceof THREE.Mesh))return;
-      if(object.geometry!==this.boxGeo)object.geometry.dispose();
-      for(const material of Array.isArray(object.material)?object.material:[object.material]) {
-        if(material instanceof THREE.MeshBasicMaterial&&material.map){material.map.dispose();material.dispose();}
-      }
-    });
+  private createCardSlot(w:number,h:number,x:number,y:number,z:number):ProductionCardSlot {
+    const canvas=document.createElement('canvas');canvas.width=768;canvas.height=Math.round(768*h/w);
+    const ctx=canvas.getContext('2d')!;
+    const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+    const material=new THREE.MeshBasicMaterial({map:texture});
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),material);
+    mesh.position.set(x,y,z);mesh.visible=false;this.productionCards.add(mesh);
+    return {canvas,ctx,texture,material,mesh,signature:''};
+  }
+  private updateCardSlot(slot:ProductionCardSlot,text:string,background:string,color:string,fontSize:number) {
+    slot.mesh.visible=true;
+    const signature=`${text}\0${background}\0${color}\0${fontSize}`;
+    if(slot.signature===signature)return;
+    slot.signature=signature;
+    const {canvas,ctx}=slot;
+    ctx.fillStyle=background;ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle=color;ctx.textBaseline='middle';ctx.font=`700 ${fontSize}px Arial, sans-serif`;ctx.fillText(text,32,canvas.height/2,canvas.width-64);
+    slot.texture.needsUpdate=true;
+  }
+  private createBarMesh(w:number,h:number,d:number,x:number,y:number,z:number,color:string,basic=false) {
+    const mesh=this.box(this.productionCards,w,h,d,x,y,z,color,basic);
+    mesh.visible=false;return mesh;
+  }
+  private hideProductionCards() {
+    for(const slot of this.productionEmptySlots)if(slot)slot.mesh.visible=false;
+    for(const row of this.productionRowPools) {
+      if(row.title)row.title.mesh.visible=false;
+      if(row.subtitle)row.subtitle.mesh.visible=false;
+      if(row.legacy)row.legacy.mesh.visible=false;
+      if(row.legacyTrack)row.legacyTrack.visible=false;
+      if(row.legacyFill)row.legacyFill.visible=false;
+      for(const stage of row.stages)if(stage)stage.mesh.visible=false;
+      for(const track of row.stageTracks)if(track)track.visible=false;
+      for(const fill of row.stageFills)if(fill)fill.visible=false;
+    }
+  }
+  private disposeProductionCards() {
+    const disposeSlot=(slot:ProductionCardSlot|null)=>{
+      if(!slot)return;
+      slot.mesh.geometry.dispose();slot.texture.dispose();slot.material.dispose();
+    };
+    for(let i=0;i<this.productionEmptySlots.length;i++){disposeSlot(this.productionEmptySlots[i]);this.productionEmptySlots[i]=null;}
+    for(const row of this.productionRowPools) {
+      disposeSlot(row.title);row.title=null;
+      disposeSlot(row.subtitle);row.subtitle=null;
+      disposeSlot(row.legacy);row.legacy=null;
+      row.legacyTrack=null;row.legacyFill=null;
+      for(let i=0;i<row.stages.length;i++){disposeSlot(row.stages[i]);row.stages[i]=null;row.stageTracks[i]=null;row.stageFills[i]=null;}
+    }
     this.productionCards.clear();
   }
   private syncProductionBoard(snapshot:StudioSnapshot) {
@@ -380,32 +573,45 @@ export class StudioScene {
     const waiting=projects.filter(project=>project.production?.change?.status==='pending'||project.production?.stages.some(stage=>stage.status==='approval')).length;
     this.productionBoardLabel=waiting?`Production board · ${waiting} decision${waiting===1?'':'s'}`:'Production board';
     const key=JSON.stringify(projects.map(project=>[project.id,project.status,project.production?.change?.status??'',project.production?.stages.map(stage=>[stage.id,stage.status,Math.floor(10*stage.workDone/Math.max(1,stage.workTotal))])??Math.floor(10*project.workDone/Math.max(1,project.workTotal))]));
-    if(key===this.productionBoardKey)return;this.productionBoardKey=key;this.clearProductionCards();
+    if(key===this.productionBoardKey)return;this.productionBoardKey=key;
+    this.hideProductionCards();
     if(!projects.length) {
-      this.label(this.productionCards,'MAKE YOUR NEXT CHAPTER',5.05,.47,0,-.05,.08,'#243e46','#e3eaba',43,false);
-      this.label(this.productionCards,'Win a brief. Build it together. Earn the next one.',5.05,.33,0,-.57,.08,'#243e46','#b8ccc7',36,false);
+      const headline=this.productionEmptySlots[0]??(this.productionEmptySlots[0]=this.createCardSlot(5.05,.47,0,-.05,.08));
+      const subline=this.productionEmptySlots[1]??(this.productionEmptySlots[1]=this.createCardSlot(5.05,.33,0,-.57,.08));
+      this.updateCardSlot(headline,'MAKE YOUR NEXT CHAPTER','#243e46','#e3eaba',43);
+      this.updateCardSlot(subline,'Win a brief. Build it together. Earn the next one.','#243e46','#b8ccc7',36);
       return;
     }
     projects.forEach((project,row)=>{
-      const y=.09-row*.48,blocked=project.production?.change?.status==='pending';
+      const y=.09-row*.48,blocked=project.production?.change?.status==='pending',pool=this.productionRowPools[row];
       const short=project.brief.client.replace(/\b(?:Studio|Company|Collective)\b/g,'').trim().slice(0,23);
-      this.label(this.productionCards,short,1.64,.2,-1.83,y+.09,.086,'#243e46','#eef0d5',63,false);
+      const titleSlot=pool.title??(pool.title=this.createCardSlot(1.64,.2,-1.83,y+.09,.086));
+      this.updateCardSlot(titleSlot,short,'#243e46','#eef0d5',63);
       const subtitle=blocked?'SCOPE DECISION':project.status==='review'?'READY TO DELIVER':project.brief.title.slice(0,29);
-      this.label(this.productionCards,subtitle,1.64,.14,-1.83,y-.11,.086,'#243e46',blocked?'#efb291':'#b8ccc7',51,false);
+      const subtitleSlot=pool.subtitle??(pool.subtitle=this.createCardSlot(1.64,.14,-1.83,y-.11,.086));
+      this.updateCardSlot(subtitleSlot,subtitle,'#243e46',blocked?'#efb291':'#b8ccc7',51);
       if(!project.production) {
         const progress=clamp(project.workDone/Math.max(1,project.workTotal),0,1);
-        this.label(this.productionCards,project.status==='review'?'ORIGINAL COMMISSION / READY':`ORIGINAL COMMISSION / ${Math.round(progress*100)}%`,3.29,.3,.85,y,.09,'#3d5d60','#e4edc8',47,false);
-        this.box(this.productionCards,3.2,.035,.012,.85,y-.18,.09,'#567477');
-        if(progress>0)this.box(this.productionCards,3.2*progress,.035,.015,.85-1.6*(1-progress),y-.18,.1,'#dce88c',true);
+        const legacySlot=pool.legacy??(pool.legacy=this.createCardSlot(3.29,.3,.85,y,.09));
+        this.updateCardSlot(legacySlot,project.status==='review'?'ORIGINAL COMMISSION / READY':`ORIGINAL COMMISSION / ${Math.round(progress*100)}%`,'#3d5d60','#e4edc8',47);
+        const track=pool.legacyTrack??(pool.legacyTrack=this.createBarMesh(3.2,.035,.012,.85,y-.18,.09,'#567477'));
+        track.visible=true;
+        const fill=pool.legacyFill??(pool.legacyFill=this.createBarMesh(3.2,.035,.015,.85,y-.18,.1,'#dce88c',true));
+        if(progress>0){fill.visible=true;fill.scale.set(3.2*progress,.035,.015);fill.position.set(.85-1.6*(1-progress),y-.18,.1);fill.material=this.material('#dce88c',true);}
+        else fill.visible=false;
         return;
       }
       project.production.stages.slice(0,3).forEach((stage,column)=>{
         const x=-.29+column*1.14,progress=clamp(stage.workDone/Math.max(1,stage.workTotal),0,1);
         const color=stage.status==='signed'?'#cbdc8a':stage.status==='approval'?'#dda383':stage.status==='working'?'#80b5ad':'#435c61';
         const label=stage.status==='signed'?'SIGNED':stage.status==='approval'?'REVIEW':stage.status==='locked'?'LOCKED':blocked?'ON HOLD':`${Math.round(progress*100)}%`;
-        this.label(this.productionCards,label,1.02,.29,x,y,.085,color,stage.status==='locked'?'#bfd0c7':'#203d43',83,false);
-        this.box(this.productionCards,1.01,.035,.012,x,y-.18,.088,'#567477');
-        if(progress>0)this.box(this.productionCards,1.01*progress,.035,.015,x-.505*(1-progress),y-.18,.1,color,true);
+        const stageSlot=pool.stages[column]??(pool.stages[column]=this.createCardSlot(1.02,.29,x,y,.085));
+        this.updateCardSlot(stageSlot,label,color,stage.status==='locked'?'#bfd0c7':'#203d43',83);
+        const track=pool.stageTracks[column]??(pool.stageTracks[column]=this.createBarMesh(1.01,.035,.012,x,y-.18,.088,'#567477'));
+        track.visible=true;
+        const fill=pool.stageFills[column]??(pool.stageFills[column]=this.createBarMesh(1.01,.035,.015,x,y-.18,.1,color,true));
+        if(progress>0){fill.visible=true;fill.scale.set(1.01*progress,.035,.015);fill.position.set(x-.505*(1-progress),y-.18,.1);fill.material=this.material(color,true);}
+        else fill.visible=false;
       });
     });
   }
@@ -579,14 +785,23 @@ export class StudioScene {
   private buildGrid() {
     for(let i=0;i<=10;i++)this.box(this.grid,.025,.012,13.6,-8.5+i*CELL,.052,0,'#f1f5c9',true);
     for(let j=0;j<=8;j++)this.box(this.grid,17,.012,.025,0,.053,-6.8+j*CELL,'#f1f5c9',true);
+    this.bakeStatic(this.grid);
   }
   private updateLease() {
     const snap=this.snapshot!;
     for(let row=0;row<8;row++)for(let col=0;col<10;col++) {
       const active=col<snap.cols&&row<snap.rows;
-      if(active&&this.woodTileMat&&this.woodTileAltMat)this.floorTiles[row*10+col].material=(col+row)%2?this.woodTileMat:this.woodTileAltMat;
-      else this.floorTiles[row*10+col].material=this.material(active?['#c9a97b','#d0b184','#c4a275'][(col+row*3)%3]:((col+row)%2?'#87928b':'#8e9990'));
+      const color=active?['#c9a97b','#d0b184','#c4a275'][(col+row*3)%3]:((col+row)%2?'#87928b':'#8e9990');
+      if(this.floorInstanced) {
+        this.floorInstanced.setColorAt(row*10+col,this.instanceColor.set(active&&this.woodTileMat?((col+row)%2?'#f7f3eb':'#ffffff'):color));
+      } else if(active&&this.woodTileMat&&this.woodTileAltMat) {
+        this.floorTiles[row*10+col].material=(col+row)%2?this.woodTileMat:this.woodTileAltMat;
+      } else {
+        this.floorTiles[row*10+col].material=this.material(color);
+      }
     }
+    if(this.floorInstanced?.instanceColor)this.floorInstanced.instanceColor.needsUpdate=true;
+    this.disposeOwnedGeometry(this.construction,true);this.disposeOwnedGeometry(this.leaseRails);
     this.construction.clear();this.leaseRails.clear();
     if(snap.state.expansion>=2)return;
     // Every locked band has physical crate groups. Leasing removes the partitions and reveals clean floor.
@@ -600,7 +815,7 @@ export class StudioScene {
       this.box(this.construction,.05,.44,.62,x+.27,1.19,z-.03,'#e2e77c');
       const cone=new THREE.Mesh(this.coneGeo,this.material('#e4a450'));cone.scale.set(.18,.48,.18);cone.position.set(x-.88,.3,z+.43);this.construction.add(cone);
       this.box(this.construction,.42,.05,.42,x-.88,.07,z+.43,'#384d51');
-      if(i===0)this.label(this.construction,'ROOM TO GROW',1.7,.38,x,1.92,z-.3,'#ddea78','#243b41',65);
+      if(i===0)this.label(this.construction,'ROOM TO GROW',1.7,.38,x,1.92,z-.3,'#ddea78','#243b41',65,false);
     });
     const bx=-8.5+snap.cols*CELL,bz=-6.8+snap.rows*CELL;
     for(let j=0;j<snap.rows;j+=2) {
@@ -611,6 +826,7 @@ export class StudioScene {
       this.box(this.leaseRails,.055,1.02,.055,xOf(i),.53,bz,'#e3e881');
       this.box(this.leaseRails,Math.min(3.4,bx-(xOf(i)-.8)),.06,.025,xOf(i)+.75,.98,bz,'#dce17b');
     }
+    this.bakeStatic(this.construction);this.bakeStatic(this.leaseRails);
   }
   private chair(parent:THREE.Object3D,x:number,z:number,angle=0,color='#536e71') {
     const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=angle;parent.add(g);
@@ -627,7 +843,7 @@ export class StudioScene {
       for(const x of [-1.24,1.24]){this.box(root,.095,.75,.68,x,.43,-.25,'#3e5355');}
       this.box(root,1.08,.035,.49,-.42,.898,-.25,'#546c67');
       this.box(root,.96,.61,.08,-.42,1.23,-.48,'#20373f');
-      screens.push(this.box(root,.86,.49,.014,-.42,1.245,-.432,'#84c5bd',true));
+      const screen=this.box(root,.86,.49,.014,-.42,1.245,-.432,'#84c5bd',true);screen.userData.keep=true;screens.push(screen);
       this.box(root,.1,.19,.08,-.42,.96,-.48,'#2b4248');
       this.box(root,.35,.025,.2,-.42,.9,-.46,'#2b4248');
       this.box(root,.69,.035,.2,-.42,.93,.02,'#dde5d6');
@@ -638,12 +854,12 @@ export class StudioScene {
       this.cylinder(root,.14,.025,.38,.912,-.48,'#53665d');
       this.box(root,.035,.54,.035,.38,1.18,-.48,'#53665d');
       this.box(root,.32,.055,.21,.29,1.44,-.4,'#a79d72').rotation.z=-.2;
-      lampGlow=this.box(root,.26,.019,.16,.29,1.408,-.4,'#f6db95',true);
+      lampGlow=this.box(root,.26,.019,.16,.29,1.408,-.4,'#f6db95',true);lampGlow.userData.keep=true;
       this.chair(root,-.42,.56,0);
       this.box(root,.5,.67,.65,1.15,.41,-.24,'#c5cbb7');
       this.box(root,.13,.045,.025,1.15,.56,.098,'#4f6562');
       // Subtle physical trace shown when a former teammate has vacated this workstation.
-      vacatedProp=new THREE.Group();vacatedProp.visible=false;root.add(vacatedProp);
+      vacatedProp=new THREE.Group();vacatedProp.visible=false;vacatedProp.userData.keep=true;root.add(vacatedProp);
       this.box(vacatedProp,.48,.28,.36,.78,1.02,-.24,'#c6ad86');
       this.box(vacatedProp,.5,.05,.38,.78,1.17,-.24,'#d8c29a');
       this.box(vacatedProp,.3,.018,.22,-.4,.925,-.22,'#f7efda').rotation.y=.18;
@@ -666,7 +882,7 @@ export class StudioScene {
       this.box(root,.81,1.69,.025,0,.99,.46,'#41545b');
       for(let i=0;i<6;i++) {
         this.box(root,.72,.18,.045,0,.34+i*.24,.49,'#203238');
-        screens.push(this.box(root,.055,.045,.011,-.24,.34+i*.24,.52,i%2?'#c9ed8b':'#8bd6c9',true));
+        const led=this.box(root,.055,.045,.011,-.24,.34+i*.24,.52,i%2?'#c9ed8b':'#8bd6c9',true);led.userData.keep=true;screens.push(led);
         this.box(root,.4,.015,.011,.08,.34+i*.24,.52,'#738480');
       }
       this.box(root,1.01,.08,.95,0,1.94,0,'#687877');
@@ -697,10 +913,11 @@ export class StudioScene {
       this.cylinder(root,.29,.025,0,.588,0,'#584f35');
       this.cylinder(root,.035,.96,0,1.03,0,'#60714a');
       for(let i=0;i<5;i++) {
-        const leaf=new THREE.Group();const angle=i*2.399;leaf.position.set(Math.cos(angle)*.17,.87+i*.15,Math.sin(angle)*.17);leaf.rotation.y=angle;root.add(leaf);leaves.push(leaf);
+        const leaf=new THREE.Group();const angle=i*2.399;leaf.position.set(Math.cos(angle)*.17,.87+i*.15,Math.sin(angle)*.17);leaf.rotation.y=angle;leaf.userData.keep=true;root.add(leaf);leaves.push(leaf);
         const blade=this.sphere(leaf,.32,.09,.17,.11,.04,0,i%2?'#5c8155':'#809b62');blade.rotation.z=.3+(i%2)*.3;
       }
     }
+    this.bakeStatic(root);
     return {root,screens,leaves,vacatedProp,lampGlow,data:{id:'',kind,col:0,row:0,rotation:0}};
   }
   private positionFurniture(visual:FurnitureVisual,data:StudioFurniture) {
@@ -722,7 +939,7 @@ export class StudioScene {
       this.updateCamera();
     }
     let layoutChanged=false;
-    for(const [id,visual] of this.furniture)if(!snapshot.state.furniture.some(f=>f.id===id)){this.world.remove(visual.root);this.furniture.delete(id);layoutChanged=true;}
+    for(const [id,visual] of this.furniture)if(!snapshot.state.furniture.some(f=>f.id===id)){this.disposeOwnedGeometry(visual.root);this.world.remove(visual.root);this.furniture.delete(id);layoutChanged=true;}
     for(const item of snapshot.state.furniture) {
       let visual=this.furniture.get(item.id);
       if(!visual){visual=this.model(item.kind);this.furniture.set(item.id,visual);this.world.add(visual.root);layoutChanged=true;}
@@ -1098,10 +1315,12 @@ export class StudioScene {
     this.ghost.position.set(xOf(col+(w-1)/2),.075,zOf(row+(h-1)/2));this.ghost.rotation.y=rotation?Math.PI/2:0;
     this.ghostMaterial.color.set(valid?'#e2f782':'#ed9378');
   }
-  clearGhost(){if(this.ghost)this.world.remove(this.ghost);this.ghost=null;this.ghostKind=null;}
+  clearGhost(){if(this.ghost){this.disposeOwnedGeometry(this.ghost);this.world.remove(this.ghost);}this.ghost=null;this.ghostKind=null;}
   dispose() {
     if(this.disposed)return;this.disposed=true;
-    this.clearProductionCards();this.clearOwnedText(this.memoryDisplay);
+    this.clearGhost();
+    this.disposeProductionCards();this.clearOwnedText(this.memoryDisplay);this.disposeOwnedGeometry(this.construction,true);
+    this.floorInstanced?.dispose();this.cityWindowsInstanced?.dispose();this.rainInstanced?.dispose();
     this.motionQuery?.removeEventListener('change',this.motionChanged);
     this.canvas.removeEventListener('webglcontextlost',this.contextLost);this.canvas.removeEventListener('webglcontextrestored',this.contextRestored);
     const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
