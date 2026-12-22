@@ -1,3 +1,8 @@
+import {writeDiary,restoreDiary,type DiaryPage} from './evening-diary.ts';
+import {officeVault} from './save-vault.ts';
+import {restoreReactions, type WorldReactions} from './world-reactions.ts';
+import {restoreDiscovery, type Discovery} from './discovery.ts';
+import {restoreFirstDay, type FirstDay} from './first-day.ts';
 import {sanitizePersonalLife, type PersonalData} from './personal-life.ts';
 /** Office Hours — deterministic career and life simulation. */
 import { sanitizeFloor, floorWorkPenalty, type FloorData } from './floor-state.ts';
@@ -37,6 +42,10 @@ export interface DailyStats {
   breaks: number; homeSpent: number;
 }
 export interface GameState {
+  diary?: DiaryPage[];
+  reactions?: WorldReactions;
+  discovery?: Discovery;
+  firstDay?: FirstDay;
   version: number; name: string; day: number; minute: number; phase: Phase;
   money: number; xp: number; reputation: number; energy: number; hunger: number;
   stress: number; social: number; tasks: Task[]; relations: Record<string, number>;
@@ -73,7 +82,6 @@ export const COWORKERS = [
   { id: 'leon', name: 'Leon', role: 'Account manager', color: '#9275a6', description: 'Charismatic, ambitious, and trying to learn the difference between visible and useful.' },
 ] as const;
 
-const SAVE_KEY = 'office-hours-save-v1';
 const WORK_START = 540;
 const WORK_END = 1020;
 const HOME_START = 1080;
@@ -226,6 +234,10 @@ function restore(value: unknown): GameState {
   state.inventory = listOf(data.inventory, UPGRADES.map(item => item.id));
   state.achievements = listOf(data.achievements, ACHIEVEMENTS);
   state.storyFlags = listOf(data.storyFlags, FLAGS);
+  state.discovery = restoreDiscovery(data.discovery,state.day);
+  state.reactions = restoreReactions(data.reactions,state.day);
+  state.diary = restoreDiary(data.diary,state.day);
+  state.firstDay = state.day === 1 && state.phase === 'office' ? restoreFirstDay(data.firstDay) : undefined;
   state.focus = data.focus === 'craft' || data.focus === 'people' ? data.focus : 'balance';
   state.endless = data.endless === true;
   const relations = record(data.relations) || {};
@@ -584,6 +596,7 @@ export class Simulation {
     this.state.money += salary - expenses;
     this.state.totalEarned += salary;
     this.state.history.push(summary);
+    this.state.diary=[...(this.state.diary??[]).filter(p=>p.day!==this.state.day),writeDiary(this.state)].slice(-60);
     if (this.state.history.length > 60) this.state.history.splice(0, this.state.history.length - 60);
     const result: ActionResult = { ok: true, title: `Day ${this.state.day} complete · ${grade}`,
       message: `$${salary} salary paid${paidFraction < 1 ? ` (${Math.round(paidFraction * 100)}% of base pay for an early finish; full pay from 15:00)` : ''}; $${expenses} for rent and daily bills. ${reputationPay > 0 ? `Includes a $${reputationPay} reliability bonus. ` : reputationPay < 0 ? `Low reputation reduced pay by $${-reputationPay}. ` : ''}${unfinished ? `${unfinished} unfinished assignment${unfinished === 1 ? '' : 's'} affected your reputation.` : 'Every assignment is complete.'}`, money: salary - expenses, summary };
@@ -637,7 +650,7 @@ export class Simulation {
     this.nextDay();
   }
 
-  save(): string {
+  serialize(): string {
     this.officeSync?.();
     // Personalized names and colors are normalized before saving, too.
     this.state.name = safeText(this.state.name, 'Alex', 28);
@@ -648,27 +661,25 @@ export class Simulation {
     if (this.state.floor) this.state.floor = sanitizeFloor(this.state.floor,this.state.day,this.state.phase,this.state.minute);
     if (this.state.afterHours) this.state.afterHours = sanitizeAfterHours(this.state.afterHours,this.state.day,this.state.phase);
     if(this.state.personalLife)this.state.personalLife=sanitizePersonalLife(this.state.personalLife,this.state.day,this.state.minute,this.state.phase);
-    const json = JSON.stringify(this.state);
-    try {
-      if (typeof localStorage === 'undefined') this.state.storageAvailable = false;
-      else { localStorage.setItem(SAVE_KEY, json); this.state.storageAvailable = true; }
-    } catch { this.state.storageAvailable = false; }
+    if(this.state.diary)this.state.diary=restoreDiary(this.state.diary,this.state.day);
+    if(this.state.reactions)this.state.reactions=restoreReactions(this.state.reactions,this.state.day);
+    return JSON.stringify(this.state);
+  }
+
+  save(checkpoint=false): string {
+    const json=this.serialize();
+    this.state.storageAvailable=officeVault.write(json,{checkpoint}).ok;
     return json;
   }
 
   static load(): Simulation | null {
-    try {
-      if (typeof localStorage === 'undefined') return null;
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw || raw.length > 300_000) return null;
-      const data: unknown = JSON.parse(raw);
-      return validSave(data) ? new Simulation(data) : null;
-    } catch { return null; }
+    const raw=officeVault.read();
+    if(!raw)return null;
+    try{return new Simulation(JSON.parse(raw));}catch{return null;}
   }
 
   reset(): void {
-    this.state = freshState();
-    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(SAVE_KEY); } catch { this.state.storageAvailable = false; }
+    this.state=freshState();officeVault.clear();
   }
 
   private homeAction(action: string): ActionResult {

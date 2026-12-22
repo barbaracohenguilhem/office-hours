@@ -1,3 +1,4 @@
+import {featureKnown} from './discovery.ts';
 import { floorReservedNpc } from './floor-state.ts';
 import type { Simulation, ActionResult, GameState } from './simulation';
 import type { OfficeChoice, OfficePolicy } from './office-contract';
@@ -80,6 +81,7 @@ export class OfficePolitics implements PoliticsBridge {
   }
   private room(minutes=0):string{
     const s=this.state,c=this.data.cycle;
+    if(!featureKnown(s,'elections'))return 'Talk with Theo first; the selection window has not started.';
     if(c.status==='resolved')return 'This appointment is complete. The next five-day contest opens next shift.';
     if(s.day<c.startDay)return `Your full five-day opportunity begins on Day ${c.startDay}.`;
     if(s.phase!=='office')return 'Campaign actions are available during your shift.';
@@ -95,6 +97,7 @@ export class OfficePolitics implements PoliticsBridge {
     if(this.syncing)return;this.syncing=true;
     try{
       const s=this.state,d=this.data,c=d.cycle;
+      if(!featureKnown(s,'elections'))return;
       if(c.status==='open'&&(s.day>c.endDay||(s.day===c.endDay&&(s.minute>=900||s.phase!=='office'))))this.resolve();
       if(d.cycle.status==='resolved'&&s.day>d.cycle.endDay){
         // Fast-forwarded imports get a new full opportunity, never free skipped elections.
@@ -109,6 +112,7 @@ export class OfficePolitics implements PoliticsBridge {
   }
   getEncounter():PoliticsEncounter|null{
     const s=this.state,c=this.data.cycle;
+    if(!featureKnown(s,'elections'))return null;
     if(s.phase!=='office'||s.officeLife?.department!=='studio'||c.status!=='open'||s.day<c.startDay||s.day>c.endDay||this.data.clues.filter(x=>x.day===s.day).length>=2)return null;
     const slot=s.minute>=585&&s.minute<715?0:s.minute>=765&&s.minute<895?1:-1;if(slot<0)return null;
     const id=`contest-${c.id}-d${s.day}-${slot}`;if(this.data.clues.some(x=>x.id===id))return null;
@@ -202,6 +206,7 @@ export class OfficePolitics implements PoliticsBridge {
       currentBoss:{id:d.director??'boss',name:d.director?this.name(d.director):'Morgan',policy:d.director?d.directorPolicy:s.officeLife?.policy??'balanced',detail:d.director==='player'?'You lead the studio. Your appointment brings director pay and expanded management authority.':d.director?`${this.name(d.director)} runs the studio. Your earned specialist or management career remains intact.`:'Morgan runs the studio while the board opens the director position.'},result,history:[...d.history].reverse()};
   }
   act(action:PoliticsAction):ActionResult{
+    if(!featureKnown(this.state,'elections'))return fail('Talk with Theo first','The selection window starts after your conversation.');
     this.sync();const s=this.state,d=this.data,c=d.cycle;
     if(action.type==='listen'){
       const nearby=this.nearby(action.position),e=this.getEncounter();
