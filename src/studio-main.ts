@@ -20,7 +20,7 @@ import { srOnly } from './a11y-ui';
 import { dispatchShortcut } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
-import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
+import type { StudioAction,StudioFurnitureKind,StudioResult } from './studio-contract';
 import { findVisibleFallback } from './focus-manager';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
