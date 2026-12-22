@@ -2,14 +2,14 @@ import * as THREE from 'three';
 
 type SoftwareMaterial = THREE.Material & { color?: THREE.Color; map?: THREE.Texture | null; emissive?: THREE.Color; emissiveIntensity?: number };
 type CachedMesh = {
-  geometry: THREE.BufferGeometry; geometryVersion: number; matrix: number[];
+  geometry: THREE.BufferGeometry; geometryVersion: number; matrix: Float64Array;
   world: Float32Array; projected: Float32Array; indices: ArrayLike<number>;
   normals: Float32Array; uvs?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
   bounds: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number };
 };
 type MeshRecord = {
   start: number; end: number; depth: number; bounds: CachedMesh['bounds']; support: boolean;
-  ordinary: boolean; left: number; right: number; top: number; bottom: number;
+  ordinary: boolean; left: number; right: number; top: number; bottom: number; visitStamp: number;
 };
 type Triangle = {
   ax: number; ay: number; bx: number; by: number; cx: number; cy: number; depth: number;
@@ -40,7 +40,13 @@ export class SoftwareRenderer {
   private palette = new Map<string, string[]>();
   private trianglePool: Triangle[] = [];
   private visible: Triangle[] = [];
-  private meshRecords: MeshRecord[] = [];
+  private recordPool: MeshRecord[] = [];
+  private recordPoolIndex = 0;
+  private supportRecords: MeshRecord[] = [];
+  private ordinaryRecords: MeshRecord[] = [];
+  private spatialGrid = new Map<number, MeshRecord[]>();
+  private usedBuckets: MeshRecord[][] = [];
+  private supportVisitStamp = 0;
   private poolIndex = 0;
   private lightDirection = new THREE.Vector3(.1, .86, -.5);
   private secondaryLight = new THREE.Vector3(-.5, .6, .6).normalize();
@@ -71,31 +77,84 @@ export class SoftwareRenderer {
     let cached = this.cache.get(mesh);
     const version = (position as THREE.BufferAttribute).version ?? 0;
     const matrix = mesh.matrixWorld.elements;
-    const changed = !cached || cached.geometry !== geometry || cached.geometryVersion !== version || matrix.some((n, i) => Math.abs(n - cached!.matrix[i]) > 1e-7);
-    if (!changed) return cached!;
     const length = position.count;
-    const index = geometry.getIndex();
-    const indices: ArrayLike<number> = index ? index.array : Array.from({ length }, (_, i) => i);
-    const world = new Float32Array(length * 3), normals = new Float32Array(Math.floor(indices.length / 3) * 3);
-    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    const geometryChanged = !cached || cached.geometry !== geometry || cached.geometryVersion !== version || cached.world.length !== length * 3;
+    let matrixChanged = geometryChanged;
+    if (!matrixChanged && cached) {
+      const prev = cached.matrix;
+      for (let i = 0; i < 16; i++) {
+        if (Math.abs(matrix[i] - prev[i]) > 1e-7) { matrixChanged = true; break; }
+      }
+    }
+    if (!geometryChanged && !matrixChanged) return cached!;
+
+    let indices: ArrayLike<number>;
+    let world: Float32Array;
+    let projected: Float32Array;
+    let normals: Float32Array;
+    let bounds: CachedMesh['bounds'];
+    let cachedMatrix: Float64Array;
+
+    if (geometryChanged) {
+      const index = geometry.getIndex();
+      if (index) {
+        indices = index.array;
+      } else {
+        const seq = length > 65535 ? new Uint32Array(length) : new Uint16Array(length);
+        for (let i = 0; i < length; i++) seq[i] = i;
+        indices = seq;
+      }
+      world = new Float32Array(length * 3);
+      projected = new Float32Array(length * 3);
+      normals = new Float32Array(Math.floor(indices.length / 3) * 3);
+      bounds = cached ? cached.bounds : { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+      cachedMatrix = cached ? cached.matrix : new Float64Array(16);
+      if (cached) {
+        cached.geometry = geometry;
+        cached.geometryVersion = version;
+        cached.world = world;
+        cached.projected = projected;
+        cached.normals = normals;
+        cached.indices = indices;
+        cached.uvs = geometry.getAttribute('uv');
+      } else {
+        cached = { geometry, geometryVersion: version, matrix: cachedMatrix, world, normals, indices, bounds, projected, uvs: geometry.getAttribute('uv') };
+        this.cache.set(mesh, cached);
+      }
+    } else {
+      indices = cached!.indices;
+      world = cached!.world;
+      projected = cached!.projected;
+      normals = cached!.normals;
+      bounds = cached!.bounds;
+      cachedMatrix = cached!.matrix;
+    }
+
+    bounds.minX = Infinity; bounds.maxX = -Infinity;
+    bounds.minY = Infinity; bounds.maxY = -Infinity;
+    bounds.minZ = Infinity; bounds.maxZ = -Infinity;
     for (let i = 0; i < length; i++) {
       const x = position.getX(i), y = position.getY(i), z = position.getZ(i), o = i * 3;
-      world[o] = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
-      world[o + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
-      world[o + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
-      bounds.minX = Math.min(bounds.minX, world[o]); bounds.maxX = Math.max(bounds.maxX, world[o]);
-      bounds.minY = Math.min(bounds.minY, world[o + 1]); bounds.maxY = Math.max(bounds.maxY, world[o + 1]);
-      bounds.minZ = Math.min(bounds.minZ, world[o + 2]); bounds.maxZ = Math.max(bounds.maxZ, world[o + 2]);
+      const wx = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
+      const wy = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
+      const wz = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
+      world[o] = wx; world[o + 1] = wy; world[o + 2] = wz;
+      if (wx < bounds.minX) bounds.minX = wx; if (wx > bounds.maxX) bounds.maxX = wx;
+      if (wy < bounds.minY) bounds.minY = wy; if (wy > bounds.maxY) bounds.maxY = wy;
+      if (wz < bounds.minZ) bounds.minZ = wz; if (wz > bounds.maxZ) bounds.maxZ = wz;
     }
-    for (let i = 0; i < indices.length; i += 3) {
+    const triEnd = Math.floor(indices.length / 3) * 3;
+    for (let i = 0; i < triEnd; i += 3) {
       const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
       const ux = world[b] - world[a], uy = world[b + 1] - world[a + 1], uz = world[b + 2] - world[a + 2];
       const vx = world[c] - world[a], vy = world[c + 1] - world[a + 1], vz = world[c + 2] - world[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, scale = 1 / (Math.hypot(nx, ny, nz) || 1);
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const lenSq = nx * nx + ny * ny + nz * nz;
+      const scale = lenSq > 0 ? 1 / Math.sqrt(lenSq) : 1;
       normals[i] = nx * scale; normals[i + 1] = ny * scale; normals[i + 2] = nz * scale;
     }
-    cached = { geometry, geometryVersion: version, matrix: matrix.slice(), world, normals, indices, bounds, projected: new Float32Array(length * 3), uvs: geometry.getAttribute('uv') };
-    this.cache.set(mesh, cached); return cached;
+    for (let i = 0; i < 16; i++) cachedMatrix[i] = matrix[i];
+    return cached!;
   }
   private materialPalette(material: SoftwareMaterial) {
     const c = material.color ?? new THREE.Color('#ffffff');
@@ -136,12 +195,8 @@ export class SoftwareRenderer {
     // signs). Their creation order is a more reliable painter order than the centre
     // of a wall-sized triangle, especially for the window collage.
     const objectDepth = backdrop ? 20 - mesh.id * .0000001 : ground ? 10 - bounds.maxY * 3 + centreDepth * .0001 : centreDepth;
-    const record: MeshRecord = {
-      start: this.poolIndex, end: this.poolIndex, depth: objectDepth, bounds,
-      ordinary: !backdrop && !ground,
-      support: !backdrop && !ground && mesh.geometry.type === 'BoxGeometry' && bounds.maxY - bounds.minY < .42 && bounds.maxX - bounds.minX > .65 && bounds.maxZ - bounds.minZ > .65,
-      left: minX, right: maxX, top: minY, bottom: maxY,
-    };
+    const ordinary = !backdrop && !ground;
+    const recordStart = this.poolIndex;
     const materials: SoftwareMaterial[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const groups = mesh.geometry.groups, ranges = materials.length > 1 && groups.length ? groups : [{ start: 0, count: indices.length, materialIndex: 0 }];
     for (const range of ranges) {
@@ -185,23 +240,70 @@ export class SoftwareRenderer {
         this.visible.push(triangle);
       }
     }
-    record.end = this.poolIndex;
-    if (record.end > record.start) this.meshRecords.push(record);
+    const recordEnd = this.poolIndex;
+    if (ordinary && recordEnd > recordStart) {
+      const support = mesh.geometry.type === 'BoxGeometry' && bounds.maxY - bounds.minY < .42 && bounds.maxX - bounds.minX > .65 && bounds.maxZ - bounds.minZ > .65;
+      let record = this.recordPool[this.recordPoolIndex++];
+      if (!record) {
+        record = { start: 0, end: 0, depth: 0, bounds, support: false, ordinary: true, left: 0, right: 0, top: 0, bottom: 0, visitStamp: 0 };
+        this.recordPool.push(record);
+      }
+      record.start = recordStart; record.end = recordEnd; record.depth = objectDepth; record.bounds = bounds;
+      record.ordinary = true; record.support = support;
+      record.left = minX; record.right = maxX; record.top = minY; record.bottom = maxY; record.visitStamp = 0;
+      this.ordinaryRecords.push(record);
+      if (support) this.supportRecords.push(record);
+    }
   }
   private orderSupportedObjects() {
-    const supports = this.meshRecords.filter(record => record.support).sort((a, b) => a.bounds.maxY - b.bounds.maxY);
-    for (const support of supports) for (const object of this.meshRecords) {
-      if (object === support || !object.ordinary) continue;
-      const a = support.bounds, b = object.bounds;
-      // A paper, mug, monitor stand or cushion touching a support's top must paint
-      // after that surface, including objects at its far edge. This is a dependency
-      // between complete convex objects, not an artificial per-triangle height sort.
-      if (b.minY < a.maxY - .065 || b.minY > a.maxY + .6 || b.maxY <= a.maxY + .008) continue;
-      if (Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) < .025 || Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) < .025) continue;
-      if (object.right < support.left || object.left > support.right || object.bottom < support.top || object.top > support.bottom) continue;
-      if (object.depth >= support.depth) {
-        const depth = support.depth - .0000002, change = depth - object.depth; object.depth = depth;
-        for (let i = object.start; i < object.end; i++) this.trianglePool[i].depth += change;
+    const supports = this.supportRecords, ordinary = this.ordinaryRecords;
+    if (supports.length === 0 || ordinary.length === 0) return;
+    supports.sort((a, b) => a.bounds.maxY - b.bounds.maxY);
+    const invCell = 0.5;
+    for (let i = 0; i < this.usedBuckets.length; i++) this.usedBuckets[i].length = 0;
+    this.usedBuckets.length = 0;
+    for (let i = 0; i < ordinary.length; i++) {
+      const object = ordinary[i], b = object.bounds;
+      const minCx = Math.floor(b.minX * invCell), maxCx = Math.floor(b.maxX * invCell);
+      const minCz = Math.floor(b.minZ * invCell), maxCz = Math.floor(b.maxZ * invCell);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const rowKey = (cx + 32768) * 65536;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const key = rowKey + (cz + 32768);
+          let bucket = this.spatialGrid.get(key);
+          if (!bucket) { bucket = []; this.spatialGrid.set(key, bucket); }
+          if (bucket.length === 0) this.usedBuckets.push(bucket);
+          bucket.push(object);
+        }
+      }
+    }
+    for (let s = 0; s < supports.length; s++) {
+      const support = supports[s], a = support.bounds;
+      const stamp = ++this.supportVisitStamp;
+      const minCx = Math.floor(a.minX * invCell), maxCx = Math.floor(a.maxX * invCell);
+      const minCz = Math.floor(a.minZ * invCell), maxCz = Math.floor(a.maxZ * invCell);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const rowKey = (cx + 32768) * 65536;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const bucket = this.spatialGrid.get(rowKey + (cz + 32768));
+          if (!bucket || bucket.length === 0) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const object = bucket[k];
+            if (object === support || object.visitStamp === stamp) continue;
+            object.visitStamp = stamp;
+            const b = object.bounds;
+            // A paper, mug, monitor stand or cushion touching a support's top must paint
+            // after that surface, including objects at its far edge. This is a dependency
+            // between complete convex objects, not an artificial per-triangle height sort.
+            if (b.minY < a.maxY - .065 || b.minY > a.maxY + .6 || b.maxY <= a.maxY + .008) continue;
+            if (Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) < .025 || Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ) < .025) continue;
+            if (object.right < support.left || object.left > support.right || object.bottom < support.top || object.top > support.bottom) continue;
+            if (object.depth >= support.depth) {
+              const depth = support.depth - .0000002, change = depth - object.depth; object.depth = depth;
+              for (let i = object.start; i < object.end; i++) this.trianglePool[i].depth += change;
+            }
+          }
+        }
       }
     }
   }
@@ -224,7 +326,7 @@ export class SoftwareRenderer {
     this.forceFrame = false; this.lastFrame = now;
     scene.updateMatrixWorld(); camera.updateMatrixWorld();
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.visible.length = 0; this.meshRecords.length = 0; this.poolIndex = 0;
+    this.visible.length = 0; this.supportRecords.length = 0; this.ordinaryRecords.length = 0; this.recordPoolIndex = 0; this.poolIndex = 0;
     let directionalFound = false;
     scene.traverseVisible(obj => {
       if (!directionalFound && obj instanceof THREE.DirectionalLight) {
@@ -241,18 +343,30 @@ export class SoftwareRenderer {
     for (const t of this.visible) {
       if (t.image) { flush(); this.paintTexture(t); fill = ''; alpha = -1; calls++; continue; }
       if (fill !== t.fill || alpha !== t.opacity || t.opacity < .99) { flush(); fill = t.fill; alpha = t.opacity; ctx.fillStyle = fill; ctx.globalAlpha = alpha; ctx.beginPath(); open = true; }
-      // A fraction of a pixel of expansion prevents antialias seams in adjoining opaque triangles.
-      const mx = (t.ax + t.bx + t.cx) / 3, my = (t.ay + t.by + t.cy) / 3;
-      const expand = t.opacity >= .99 ? .18 : 0;
-      const da = Math.max(1, Math.hypot(t.ax - mx, t.ay - my)), db = Math.max(1, Math.hypot(t.bx - mx, t.by - my)), dc = Math.max(1, Math.hypot(t.cx - mx, t.cy - my));
-      ctx.moveTo(t.ax + (t.ax - mx) / da * expand, t.ay + (t.ay - my) / da * expand);
-      ctx.lineTo(t.bx + (t.bx - mx) / db * expand, t.by + (t.by - my) / db * expand);
-      ctx.lineTo(t.cx + (t.cx - mx) / dc * expand, t.cy + (t.cy - my) / dc * expand); ctx.closePath();
+      if (t.opacity < .99) {
+        ctx.moveTo(t.ax, t.ay);
+        ctx.lineTo(t.bx, t.by);
+        ctx.lineTo(t.cx, t.cy);
+        ctx.closePath();
+      } else {
+        // A fraction of a pixel of expansion prevents antialias seams in adjoining opaque triangles.
+        const mx = (t.ax + t.bx + t.cx) / 3, my = (t.ay + t.by + t.cy) / 3;
+        const dax = t.ax - mx, day = t.ay - my, daSq = dax * dax + day * day, sa = daSq > 1 ? .18 / Math.sqrt(daSq) : .18;
+        const dbx = t.bx - mx, dby = t.by - my, dbSq = dbx * dbx + dby * dby, sb = dbSq > 1 ? .18 / Math.sqrt(dbSq) : .18;
+        const dcx = t.cx - mx, dcy = t.cy - my, dcSq = dcx * dcx + dcy * dcy, sc = dcSq > 1 ? .18 / Math.sqrt(dcSq) : .18;
+        ctx.moveTo(t.ax + dax * sa, t.ay + day * sa);
+        ctx.lineTo(t.bx + dbx * sb, t.by + dby * sb);
+        ctx.lineTo(t.cx + dcx * sc, t.cy + dcy * sc); ctx.closePath();
+      }
     }
     flush(); ctx.globalAlpha = 1;
     this.info.render.calls = calls; this.info.render.triangles = this.visible.length; this.info.render.frame++;
     // Keep interaction responsive on slower CPUs; simulation and camera continue at their regular rate.
     this.frameBudget = Math.max(1000 / 18, Math.min(120, (performance.now() - now) * 1.05));
   }
-  dispose() { this.cache = new WeakMap(); this.palette.clear(); this.trianglePool.length = 0; this.visible.length = 0; this.meshRecords.length = 0; }
+  dispose() {
+    this.cache = new WeakMap(); this.palette.clear(); this.trianglePool.length = 0; this.visible.length = 0;
+    this.recordPool.length = 0; this.supportRecords.length = 0; this.ordinaryRecords.length = 0;
+    this.spatialGrid.clear(); this.usedBuckets.length = 0;
+  }
 }
