@@ -1,10 +1,10 @@
 import {AfterHours,VENUE_NAMES,type EveningAction} from './after-hours';
 import type {AmbitionId,EveningVenue} from './after-hours-state';
 import {createLiveRegion} from './a11y-ui';
+import {escapeHtml as esc} from './html-escape';
 import './after-hours.css';
 type Tab='tonight'|'ambitions'|'memories';
 interface Options {initialTab?:Tab;venue?:EveningVenue;onResult:(r:ReturnType<AfterHours['act']>)=>void;onVisit:(venue:EveningVenue)=>void;onTravel:(area:'home'|'neighborhood')=>void;onChoice:(id:string,venue:EveningVenue)=>void;onActivity:(id:string,venue:EveningVenue)=>void;onClose:()=>void}
-const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const pct=(n:number,d:number)=>Math.round(Math.min(1,n/Math.max(1,d))*100);
 const venueLetter:Record<EveningVenue,string>={cafe:'01',bookshop:'02',park:'03'};
 export function mountAfterHours(container:HTMLElement,bridge:AfterHours,options:Options){

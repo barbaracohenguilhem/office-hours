@@ -2,6 +2,7 @@ import type { StudioAction, StudioBrief, StudioEngineAPI, StudioFurnitureKind, S
 import './studio-panels.css';
 import { studioStoryActivity, studioStoryCandidateReason } from './studio-stories';
 import { renderStatusIndicator } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 
 export type StudioPanel = 'projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
 export interface StudioPanelOptions {
@@ -15,7 +16,6 @@ export interface StudioPanelOptions {
   initialTab?: string;
 }
 
-const esc = (value:unknown):string => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
 const clamp = (value:number, lo=0, hi=100):number => Math.max(lo, Math.min(hi, Number.isFinite(value) ? value : lo));
 const number = (value:number):string => Math.round(Number.isFinite(value) ? value : 0).toLocaleString('en-US');
 const money = (value:number):string => `${value < 0 ? '−' : ''}$${number(Math.abs(value))}`;

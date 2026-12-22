@@ -48,9 +48,9 @@ import { mountComputer } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
 import { renderProgressBar, updateProgressBar, syncToggleState } from './a11y-ui';
+import { escapeHtml as escape } from './html-escape';
 
 const $ = <T extends HTMLElement = HTMLElement>(q:string,root:ParentNode=document)=>root.querySelector<T>(q)!;
-const escape = (s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const icons:Record<string,string>={
   camera:'<path d="M3 7h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/>',
   bag:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 12h18M10 12v3h4v-3"/>',

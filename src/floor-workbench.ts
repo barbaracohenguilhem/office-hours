@@ -1,6 +1,7 @@
 import { circuitErrors, makeCircuit, makeSequence, makeSignal, readSignal, sequenceErrors, signalAligned, signalPrecision, workbenchQuality } from './floor-workbench-model';
 import type { WorkbenchDifficulty, WorkbenchKind } from './floor-workbench-model';
 import { srOnly } from './a11y-ui';
+import { escapeHtml as escape } from './html-escape';
 import './floor-workbench.css';
 
 export interface FloorWorkbenchOptions {
@@ -11,7 +12,6 @@ export interface FloorWorkbenchOptions {
   onComplete: (quality: number) => void;
   onCancel: () => void;
 }
-const escape = (value: unknown) => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 const icon = (kind: string) => kind === 'up' ? '↑' : kind === 'down' ? '↓' : kind === 'drag' ? '⠿' : '×';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 

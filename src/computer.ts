@@ -1,6 +1,7 @@
 import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Department, CoworkerView } from './office-contract';
 import { createLiveRegion, renderProgressBar } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import './computer.css';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
@@ -36,7 +37,6 @@ const GLYPHS:Record<string,string> = {
   place:'<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
 };
-const esc = (value:unknown):string => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const icon = (name:string):string => `<svg class="mos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[name] || GLYPHS.work}</svg>`;
 const percent = (n:number):number => Math.max(0,Math.min(100,Math.round(Number.isFinite(n) ? n : 0)));
 const currency = (n:number):string => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;

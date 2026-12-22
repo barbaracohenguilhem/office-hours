@@ -1,4 +1,5 @@
 import './minigames.css';
+import { escapeHtml as escape } from './html-escape';
 
 export type MinigameKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
 export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
@@ -71,7 +72,6 @@ function shuffle<T>(items: T[], random: () => number): T[] {
   return result;
 }
 
-const escape = (text: string | number) => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const number = (value: number) => value.toLocaleString('en-US');
 
