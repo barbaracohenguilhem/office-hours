@@ -5,9 +5,17 @@ body:has(.moment-scene) #app,body:has(.moment-scene) #toast-stack{visibility:hid
 @media(max-width:700px){#home-scene-strip{bottom:calc(7px + env(safe-area-inset-bottom))}}
 .inner-thought.has-invite{border-color:#b6c5ac;color:#284d40}
 .inner-thought.has-invite span{color:#315d4d}.inner-thought.has-invite em{font-style:normal}
-.moment-letter{color:#273f35;background:#f6efdf;border:1px solid #cfbea1;border-left:4px solid #b57e50;border-radius:6px;padding:1rem 1.15rem;margin:0 0 1rem}
-.moment-letter .eyebrow{font-size:.75rem;letter-spacing:.1em;color:#5c6549}
-.moment-letter p,.moment-line{font-size:1.05rem;line-height:1.55;margin:.4rem 0 1rem}
+.moment-letter{color:#273f35;background:#f8f3e6;border:1px solid #d5cab2;border-radius:8px;padding:1rem 1.15rem;margin:0 0 1rem;box-shadow:0 2px 10px #1f33270d}
+.moment-letter.is-strained{background:#f7ebe5;border-color:#d9b8aa;color:#3d251d}
+.moment-letter.is-strained .eyebrow{color:#8c4731}
+.moment-letter.is-guarded{background:#f6f0e2;border-color:#d8c9a8;color:#393022}
+.moment-letter.is-guarded .eyebrow{color:#7d6233}
+.moment-letter.is-warm{background:#eef4e5;border-color:#bfd0b0;color:#213d2f}
+.moment-letter.is-warm .eyebrow{color:#416847}
+.moment-letter .eyebrow{font-size:.72rem;letter-spacing:.12em;font-weight:700;color:#5c6549}
+.moment-letter p,.moment-line{font-size:1.05rem;line-height:1.55;margin:.4rem 0 .7rem}
+.moment-letter-reason,.moment-reason-note{display:block;font-size:.82rem;line-height:1.45;color:#6d5144;margin:0 0 .85rem}
+.moment-letter.is-guarded .moment-letter-reason{color:#6a5a3c}
 .moment-letter>div{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
 .moment-letter>button+.moment-answer{margin-top:.35rem}
 .moment-scene.modal-backdrop{align-items:flex-end;justify-content:center;background:linear-gradient(to bottom,transparent 32%,#21372a33);backdrop-filter:none;padding:max(14px,env(safe-area-inset-bottom)) 16px}
