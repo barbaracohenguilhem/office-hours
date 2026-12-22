@@ -2,10 +2,10 @@ import type { Department, DeskStyle, OfficePolicy, RoomLayout, RoomPalette } fro
 import { CASE_DEFINITIONS } from './office-cases.ts';
 
 export interface LifeCase { id:string; day:number; definition:number; deadline:number; status:'open'|'resolved'|'missed'; choice:string; callbackDone:boolean; read:boolean }
-export interface LifeMemory { id:string; day:number; title:string; body:string }
-export interface LifeChat { id:string; day:number; minute:number; channel:string; speaker:string; body:string }
-export interface LifeColleague { trust:number; rivalry:number; workload:number; mood:number; observedRelation:number; memories:LifeMemory[] }
-export interface LifeDelegation { taskId:string; day:number; title:string; npcId:string; due:number; status:'working'|'complete'; quality:number }
+interface LifeMemory { id:string; day:number; title:string; body:string }
+interface LifeChat { id:string; day:number; minute:number; channel:string; speaker:string; body:string }
+interface LifeColleague { trust:number; rivalry:number; workload:number; mood:number; observedRelation:number; memories:LifeMemory[] }
+interface LifeDelegation { taskId:string; day:number; title:string; npcId:string; due:number; status:'working'|'complete'; quality:number }
 export interface OfficeLifeData {
   version:2; day:number; phase:string; department:Department;
   policy:OfficePolicy; morale:number; confidence:number; budget:number;

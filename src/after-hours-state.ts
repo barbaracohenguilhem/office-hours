@@ -2,7 +2,7 @@ export type EveningVenue='cafe'|'park'|'bookshop';
 export type AmbitionId='craft'|'connection'|'independence';
 export type EveningPerson='maya'|'theo'|'jules'|'leon';
 export interface EveningAppointment {id:string;day:number;npcId:EveningPerson;chapterId:string;venue:EveningVenue;status:'planned'|'kept'|'missed'|'cancelled';choice:string}
-export interface EveningMemory {id:string;day:number;title:string;body:string}
+interface EveningMemory {id:string;day:number;title:string;body:string}
 export interface AfterHoursData {
  version:1;day:number;phase:string;area:'home'|'neighborhood';ambition:AmbitionId;fulfillment:number;reserve:number;
  chapters:Record<EveningPerson,number>;lastMet:Record<EveningPerson,number>;appointments:EveningAppointment[];
@@ -10,7 +10,7 @@ export interface AfterHoursData {
  kept:number;missed:number;activitiesToday:string[];homeSeen:string[];restfulEvenings:number;followups:{id:string;due:number;title:string;body:string}[];
 }
 export const EVENING_PEOPLE:EveningPerson[]=['maya','theo','jules','leon'];
-export const EVENING_VENUES:EveningVenue[]=['cafe','park','bookshop'];
+const EVENING_VENUES:EveningVenue[]=['cafe','park','bookshop'];
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const num=(v:unknown,f=0,max=100000)=>typeof v==='number'&&Number.isFinite(v)?Math.floor(Math.max(0,Math.min(max,v))):f;
 const str=(v:unknown,f='',max=600)=>typeof v==='string'?v.replace(/[<>\u0000-\u001f]/g,'').slice(0,max):f;

@@ -2,8 +2,8 @@ import type { StudioAction, StudioBrief, StudioEngineAPI, StudioFurnitureKind, S
 import './studio-panels.css';
 import { studioStoryActivity, studioStoryCandidateReason } from './studio-stories';
 
-export type StudioPanel = 'projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
-export interface StudioPanelOptions {
+type StudioPanel = 'projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
+interface StudioPanelOptions {
   onAction: (action:StudioAction)=>void;
   onRefresh: ()=>void;
   onBuild: (kind:StudioFurnitureKind)=>void;

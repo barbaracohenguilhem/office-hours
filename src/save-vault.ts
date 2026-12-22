@@ -1,10 +1,10 @@
-export type SaveMode='office'|'studio';
-export interface SaveCopy {raw:string;at:number}
-export interface SaveStatus {ok:boolean;at:number|null;backupOK:boolean;error?:string}
+type SaveMode='office'|'studio';
+interface SaveCopy {raw:string;at:number}
+interface SaveStatus {ok:boolean;at:number|null;backupOK:boolean;error?:string}
 type Store=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 const MAX=1_000_000;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-export function validGame(value:unknown,mode:SaveMode):value is Record<string,unknown>{
+function validGame(value:unknown,mode:SaveMode):value is Record<string,unknown>{
  if(!object(value)||value.version!==1||typeof value.day!=='number'||!Number.isInteger(value.day)||value.day<1||value.day>10000||typeof value.name!=='string')return false;
  if(mode==='office')return ['office','home','summary','ending'].includes(String(value.phase))&&Array.isArray(value.tasks)&&typeof value.money==='number'&&Number.isFinite(value.money);
  return ['playing','review','won','closed'].includes(String(value.phase))&&Array.isArray(value.workers)&&Array.isArray(value.furniture)&&Array.isArray(value.projects)&&typeof value.cash==='number'&&Number.isFinite(value.cash);

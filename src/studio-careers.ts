@@ -1,7 +1,7 @@
 import type { StudioCareer, StudioData, StudioLog, StudioResult, StudioSkill, StudioStaffRequest, StudioWorker } from './studio-contract';
 
 /** Career counters track actual activity after this feature is introduced. */
-export type StudioCareerEmitter = (title:string,text:string,kind:StudioLog['kind'])=>void;
+type StudioCareerEmitter = (title:string,text:string,kind:StudioLog['kind'])=>void;
 const SKILLS:StudioSkill[]=['design','analysis','engineering','people'];
 const LIMIT=1_000_000_000;
 const ACTIVE = new Set<StudioStaffRequest['status']>(['open','promised']);

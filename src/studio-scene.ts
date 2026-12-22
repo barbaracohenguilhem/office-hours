@@ -13,10 +13,10 @@ const hash = (s:string) => [...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
 type Cell = {col:number;row:number};
 type WorkerVisual = {root:THREE.Group; body:THREE.Group; head:THREE.Group; leftArm:THREE.Group;rightArm:THREE.Group;leftLeg:THREE.Group;rightLeg:THREE.Group;cup:THREE.Group;book:THREE.Group;phone:THREE.Group;portfolio:THREE.Group;working:boolean;holding:boolean;shadow:THREE.Mesh; data:StudioWorker; path:THREE.Vector3[]; destination:string; activity:string; wait:number; sitting:boolean; targetYaw:number;arrivalYaw:number;session:StudioSession|null; story:StudioStoryView|null; storyArrivalBy:number; sessionArrivalBy:number; sessionRouteSpeed:number; phase:number;};
 type FurnitureVisual = {root:THREE.Group; screens:THREE.Mesh[]; leaves:THREE.Group[]; data:StudioFurniture};
-export interface StudioPick {col:number;row:number;furnitureId?:string;workerId?:string;}
-export interface StudioWorkerLabel {id:string;x:number;y:number;activity:string;progress:number;}
-export interface StudioProductionBoardLabel {x:number;y:number;label:string;}
-export interface StudioAtmosphere {label:string;period:'morning'|'afternoon'|'evening';weather:'clear'|'rain';}
+interface StudioPick {col:number;row:number;furnitureId?:string;workerId?:string;}
+interface StudioWorkerLabel {id:string;x:number;y:number;activity:string;progress:number;}
+interface StudioProductionBoardLabel {x:number;y:number;label:string;}
+interface StudioAtmosphere {label:string;period:'morning'|'afternoon'|'evening';weather:'clear'|'rain';}
 type StoryStage = {view:StudioStoryView;slots:Cell[];center:THREE.Vector3};
 type CameraState = {focus:THREE.Vector3;angle:number;elevation:number;zoom:number};
 

@@ -4,8 +4,8 @@ import type {
 } from './pressure-contract';
 import './pressure-ui.css';
 
-export type PressureTab = 'work' | 'pace' | 'record';
-export interface PressureOptions {
+type PressureTab = 'work' | 'pace' | 'record';
+interface PressureOptions {
   onResult: (result:ReturnType<PressureBridge['act']>) => void;
   onWork: (projectId:string,stageId:string,approach:WorkApproach) => void;
   onClose?: () => void;

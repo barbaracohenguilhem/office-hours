@@ -5,9 +5,9 @@ export const PEOPLE = ['maya','theo','jules','leon'] as const;
 export type Person = typeof PEOPLE[number];
 export type Value = 'curiosity'|'connection'|'freedom'|'care';
 export type Pursuit = 'zine'|'garden'|'music'|'community';
-export interface LifeMemory { id:string; day:number; title:string; body:string; kind:'moment'|'person'|'reflection'|'milestone' }
-export interface PersonalMessage { id:string; day:number; from:string; title:string; body:string; kind:'family'|'person'|'invitation'; person?:Person; answered:string; due:number; resolved:boolean }
-export interface PersonalProject { id:Pursuit; stage:number; sessions:number; total:number; direction:string; completed:number; sharedWith:string }
+interface LifeMemory { id:string; day:number; title:string; body:string; kind:'moment'|'person'|'reflection'|'milestone' }
+interface PersonalMessage { id:string; day:number; from:string; title:string; body:string; kind:'family'|'person'|'invitation'; person?:Person; answered:string; due:number; resolved:boolean }
+interface PersonalProject { id:Pursuit; stage:number; sessions:number; total:number; direction:string; completed:number; sharedWith:string }
 export interface PersonalData {
  moments:MomentHistory;
  version:1; day:number; lastMinute:number; phase:string; value:Value; needs:{novelty:number;belonging:number;purpose:number;comfort:number};

@@ -3,7 +3,7 @@
  * Construction and update never unlock audio: call toggle directly from a user
  * gesture. The controller owns preferences and passes actual simulation activity.
  */
-export interface StudioSoundState {
+interface StudioSoundState {
   minute: number;
   day: number;
   weather: 'clear' | 'rain';

@@ -5,8 +5,8 @@ export interface HeardClue {
   id:string; definition:number; cycle:number; day:number; title:string; body:string;
   choice:string; consequence:string;
 }
-export interface CampaignEndorsement { requested:boolean; pledged:CandidateId|null }
-export interface PoliticsCycle {
+interface CampaignEndorsement { requested:boolean; pledged:CandidateId|null }
+interface PoliticsCycle {
   id:number; startDay:number; endDay:number; status:'open'|'resolved';
   applied:boolean; platform:OfficePolicy; preparation:number; preparationDays:number[];
   baselineCompleted:number; evidence:number; influence:{maya:number;theo:number};

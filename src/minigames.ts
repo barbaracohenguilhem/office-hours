@@ -1,10 +1,10 @@
 import './minigames.css';
 
 export type MinigameKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
-export type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
+type MinigameOptions = { difficulty?: 'relaxed' | 'standard' | 'demanding' };
 
 type Choice = { label: string; detail?: string; score: number; feedback: string };
-export type Round = {
+type Round = {
   tag: string;
   title: string;
   body: string;

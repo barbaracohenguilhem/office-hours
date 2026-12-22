@@ -9,8 +9,8 @@ export interface PressureProjectData {
  extended:boolean;escalated:boolean;reward:number;outcome:string;
 }
 export interface PressureJobData {id:string;projectId:string;stageId:string;npcId:string;day:number;dueDay:number;dueMinute:number;quality:number;status:'working'|'complete'|'interrupted'}
-export interface PressureNote {id:string;day:number;title:string;body:string}
-export interface PressureHistory {id:string;day:number;title:string;outcome:string;quality:number;reward:number;status:'delivered'|'missed'}
+interface PressureNote {id:string;day:number;title:string;body:string}
+interface PressureHistory {id:string;day:number;title:string;outcome:string;quality:number;reward:number;status:'delivered'|'missed'}
 export interface PressureData {
  version:4;day:number;phase:Phase;startsDay:number;difficulty:PressureDifficulty;pendingDifficulty:PressureDifficulty|null;
  fatigue:number;standing:number;nextOfferDay:number;serial:number;projects:PressureProjectData[];jobs:PressureJobData[];journal:PressureNote[];history:PressureHistory[];

@@ -2,7 +2,7 @@ import { circuitErrors, makeCircuit, makeSequence, makeSignal, readSignal, seque
 import type { WorkbenchDifficulty, WorkbenchKind } from './floor-workbench-model';
 import './floor-workbench.css';
 
-export interface FloorWorkbenchOptions {
+interface FloorWorkbenchOptions {
   kind: WorkbenchKind;
   seed: number;
   difficulty: WorkbenchDifficulty;

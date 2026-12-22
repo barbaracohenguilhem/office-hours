@@ -1,5 +1,5 @@
 /** Only new stories opt in. Missing state means an existing player, not a restart. */
-export type FirstDayStep = 'walk' | 'work' | 'coffee' | 'ready' | 'complete' | 'skipped';
+type FirstDayStep = 'walk' | 'work' | 'coffee' | 'ready' | 'complete' | 'skipped';
 export interface FirstDay { step: FirstDayStep }
 export type FirstDayEvent = 'arrived' | 'worked' | 'shared' | 'finish' | 'skip';
 const STEPS: readonly FirstDayStep[] = ['walk', 'work', 'coffee', 'ready', 'complete', 'skipped'];

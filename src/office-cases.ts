@@ -30,7 +30,7 @@ export interface CaseChoiceDef {
   requiresCarry?: boolean;
 }
 
-export interface CaseDef {
+interface CaseDef {
   id: string;
   title: string;
   summary: string;

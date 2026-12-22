@@ -2,9 +2,9 @@ import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Department, CoworkerView } from './office-contract';
 import './computer.css';
 
-export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
+type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
 type WorkKind = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
-export interface ComputerOptions {
+interface ComputerOptions {
   onResult:(result:ActionResult)=>void;
   onClose:()=>void;
   onWork:(kind:WorkKind)=>void;
