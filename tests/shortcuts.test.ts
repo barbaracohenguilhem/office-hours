@@ -17,6 +17,12 @@ import {
   shortcutModeLabel,
   type StorageLike,
 } from '../src/shortcuts.ts';
+import {
+  dispatchShortcut,
+  renderKeyboardGuide,
+  type ShortcutEventLike,
+  type ShortcutHandlers,
+} from '../src/keyboard-shortcuts.ts';
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>(Object.entries(initial));
@@ -183,4 +189,81 @@ test('shortcut label formatting matches single, alt, and off modes with zero sta
   assert.match(offGuide, /<kbd>Esc<\/kbd> Close/);
   assert.doesNotMatch(offGuide, /<kbd>[A-Z]<\/kbd>/);
   assert.doesNotMatch(offGuide, /Alt\+/);
+});
+
+test('dispatchShortcut and renderKeyboardGuide honor single, alt, and off shortcutMode settings', () => {
+  const makeEvent = (
+    key: string,
+    opts: { code?: string; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; repeat?: boolean } = {},
+  ): ShortcutEventLike & { defaultPrevented: boolean } => ({
+    key,
+    code: opts.code,
+    altKey: opts.altKey ?? false,
+    ctrlKey: opts.ctrlKey ?? false,
+    metaKey: opts.metaKey ?? false,
+    repeat: opts.repeat ?? false,
+    target: null,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+  });
+
+  const calls: string[] = [];
+  const handlers: ShortcutHandlers = {
+    projects: () => calls.push('projects'),
+    journal: () => calls.push('journal'),
+    pause: () => calls.push('pause'),
+    'build-rotate': () => calls.push('build-rotate'),
+    'build-confirm': () => calls.push('build-confirm'),
+  };
+
+  // In 'off' mode, single-character shortcuts are blocked while Space / Enter remain active
+  assert.equal(dispatchShortcut('office', makeEvent('p'), handlers, { shortcutMode: 'off' }), null);
+  assert.equal(dispatchShortcut('studio', makeEvent('j', { altKey: true }), handlers, { shortcutMode: 'off' }), null);
+  assert.equal(
+    dispatchShortcut('studio', makeEvent('r'), handlers, { scope: 'build', shortcutMode: 'off' }),
+    null,
+  );
+  assert.equal(dispatchShortcut('office', makeEvent(' '), handlers, { shortcutMode: 'off' }), 'pause');
+  assert.equal(
+    dispatchShortcut('studio', makeEvent('Enter'), handlers, { scope: 'build', shortcutMode: 'off' }),
+    'build-confirm',
+  );
+
+  // In 'alt' mode, bare single letters are ignored, Alt+key and macOS Option codes match
+  assert.equal(dispatchShortcut('office', makeEvent('p'), handlers, { shortcutMode: 'alt' }), null);
+  const optP = makeEvent('π', { code: 'KeyP', altKey: true });
+  assert.equal(dispatchShortcut('office', optP, handlers, { shortcutMode: 'alt' }), 'projects');
+  assert.equal(optP.defaultPrevented, true);
+
+  const altR = makeEvent('®', { code: 'KeyR', altKey: true });
+  assert.equal(
+    dispatchShortcut('studio', altR, handlers, { scope: 'build', shortcutMode: 'alt' }),
+    'build-rotate',
+  );
+  assert.equal(altR.defaultPrevented, true);
+
+  assert.deepEqual(calls, ['pause', 'build-confirm', 'projects', 'build-rotate']);
+
+  // renderKeyboardGuide dynamically formats Office and Studio guides for alt and off modes
+  const officeAlt = renderKeyboardGuide('office', 'alt');
+  assert.match(officeAlt, /<kbd>Alt\+P<\/kbd> Projects/);
+  assert.match(officeAlt, /<kbd>Alt\+WASD<\/kbd><kbd>Arrows<\/kbd> Move/);
+
+  const officeOff = renderKeyboardGuide('office', 'off');
+  assert.match(officeOff, /<kbd>Arrows<\/kbd> Move/);
+  assert.match(officeOff, /<kbd>Space<\/kbd> Pause/);
+  assert.match(officeOff, /Character shortcuts off \(change in Pause\)/);
+  assert.doesNotMatch(officeOff, /<kbd>[A-Z]<\/kbd>/);
+  assert.doesNotMatch(officeOff, /WASD/);
+
+  const studioAlt = renderKeyboardGuide('studio', 'alt');
+  assert.match(studioAlt, /<kbd>Alt\+B<\/kbd> Build/);
+  assert.match(studioAlt, /<kbd>Alt\+R<\/kbd> Rotate placement/);
+
+  const studioOff = renderKeyboardGuide('studio', 'off');
+  assert.match(studioOff, /<kbd>Arrows<\/kbd> Move placement/);
+  assert.match(studioOff, /<kbd>Enter<\/kbd> Confirm placement/);
+  assert.doesNotMatch(studioOff, /<kbd>[A-Z]<\/kbd>/);
 });
