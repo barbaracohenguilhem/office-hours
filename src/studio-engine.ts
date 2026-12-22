@@ -49,6 +49,19 @@ function fresh(name='Second Floor Studio'):StudioData {
   return {careers:[],life:newLife(),version:1,name:name.trim().slice(0,48)||'Second Floor Studio',seed:74019,day:1,minute:0,phase:'playing',cash:1400,reputation:38,delivered:0,missed:0,revenue:0,debt:0,debtUsed:false,expansion:0,policy:'balanced',workers:[founder],furniture:[{id:'desk-founder',kind:'desk',col:1,row:1,rotation:0},{id:'desk-spare',kind:'desk',col:3,row:1,rotation:0},{id:'coffee-start',kind:'coffee',col:5,row:0,rotation:0}],briefs:[],projects:[{id:'starter-project',brief,scope:'full',approach:'balanced',workDone:0,workTotal:45,qualitySum:0,qualityWeight:0,deadline:DAY*3,fee:650,requiredQuality:66,status:'active',rework:0,manualDay:0}],incident:null,logs:[{id:'welcome',day:1,title:'The keys are yours',text:'Your first client is already signed. Your founder works automatically; hire a specialist, assign a project, and leave room to reach every workstation.',kind:'info'}],reviews:[],serial:1,dayRevenue:0,rivalWins:0,wonCelebrated:false};
 }
 
+export function validateStudioLayout(furniture:StudioFurniture[],expansion:0|1|2):{ok:boolean;reason:string} {
+  const [cols,rows]=GRID[expansion];const occupied=new Set<number>();
+  for(const f of furniture){const item=CATALOG[f.kind];if(!item||!Object.hasOwn(CATALOG,f.kind))return{ok:false,reason:'Unknown furniture.'}; const w=f.rotation?item.height:item.width,h=f.rotation?item.width:item.height;
+    if(!Number.isInteger(f.col)||!Number.isInteger(f.row)||![0,1].includes(f.rotation)||f.col<0||f.row<0||f.col+w>cols||f.row+h>rows)return{ok:false,reason:'Keep the whole item inside the studio.'};
+    for(let y=f.row;y<f.row+h;y++)for(let x=f.col;x<f.col+w;x++){const key=y*cols+x;if(occupied.has(key))return{ok:false,reason:'Another item occupies that space.'};occupied.add(key);}}
+  const entry=(rows-1)*cols;if(occupied.has(entry))return{ok:false,reason:'Leave the entrance in the lower-left corner clear.'};
+  const reached=new Set([entry]);const queue=[entry];for(let i=0;i<queue.length;i++){const key=queue[i],x=key%cols,y=Math.floor(key/cols);for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){const n=ny*cols+nx;if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&!occupied.has(n)&&!reached.has(n)){reached.add(n);queue.push(n);}}}
+  for(const f of furniture){const item=CATALOG[f.kind],w=f.rotation?item.height:item.width,h=f.rotation?item.width:item.height;let accessible=false;
+    for(let y=f.row;y<f.row+h;y++)for(let x=f.col;x<f.col+w;x++)for(const [nx,ny]of[[x-1,y],[x+1,y],[x,y-1],[x,y+1]])if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&reached.has(ny*cols+nx))accessible=true;
+    if(!accessible)return{ok:false,reason:`Keep a walkable route from the entrance to every ${item.name.toLowerCase()}.`};}
+  return{ok:true,reason:'Everyone can reach this layout.'};
+}
+
 /** Deterministic simulation. Minutes are elapsed office time; it never reads a wall clock. */
 export class StudioEngine implements StudioEngineAPI {
   state:StudioData;
@@ -180,16 +193,7 @@ export class StudioEngine implements StudioEngineAPI {
     return this.layoutValid(furniture,this.state.expansion);
   }
   private layoutValid(furniture:StudioFurniture[],expansion:0|1|2):{ok:boolean;reason:string} {
-    const [cols,rows]=GRID[expansion];const occupied=new Set<number>();
-    for(const f of furniture){const item=CATALOG[f.kind];if(!item)return{ok:false,reason:'Unknown furniture.'}; const w=f.rotation?item.height:item.width,h=f.rotation?item.width:item.height;
-      if(f.col<0||f.row<0||f.col+w>cols||f.row+h>rows)return{ok:false,reason:'Keep the whole item inside the studio.'};
-      for(let y=f.row;y<f.row+h;y++)for(let x=f.col;x<f.col+w;x++){const key=y*cols+x;if(occupied.has(key))return{ok:false,reason:'Another item occupies that space.'};occupied.add(key);}}
-    const entry=(rows-1)*cols;if(occupied.has(entry))return{ok:false,reason:'Leave the entrance in the lower-left corner clear.'};
-    const reached=new Set([entry]);const queue=[entry];for(let i=0;i<queue.length;i++){const key=queue[i],x=key%cols,y=Math.floor(key/cols);for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){const n=ny*cols+nx;if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&!occupied.has(n)&&!reached.has(n)){reached.add(n);queue.push(n);}}}
-    for(const f of furniture){const item=CATALOG[f.kind],w=f.rotation?item.height:item.width,h=f.rotation?item.width:item.height;let accessible=false;
-      for(let y=f.row;y<f.row+h;y++)for(let x=f.col;x<f.col+w;x++)for(const [nx,ny]of[[x-1,y],[x+1,y],[x,y-1],[x,y+1]])if(nx>=0&&nx<cols&&ny>=0&&ny<rows&&reached.has(ny*cols+nx))accessible=true;
-      if(!accessible)return{ok:false,reason:`Keep a walkable route from the entrance to every ${item.name.toLowerCase()}.`};}
-    return{ok:true,reason:'Everyone can reach this layout.'};
+    return validateStudioLayout(furniture,expansion);
   }
   tick(minutes:number):void {this.advanceTime(minutes);}
   private advanceTime(minutes:number,onFinish?:()=>void):void {
@@ -407,6 +411,55 @@ export class StudioEngine implements StudioEngineAPI {
         if(f.kind==='meeting'&&this.count('meeting')===1&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return this.result(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
         if(f.kind==='desk'&&this.count('desk')<=s.workers.length)return this.result(false,'Every person needs a seat','Only spare workstations can be sold.');
         const amount=Math.round(CATALOG[f.kind].price*.6);s.furniture=s.furniture.filter(x=>x.id!==f.id);s.cash+=amount;this.assignDesks();return this.result(true,'Furniture sold',`${money(amount)} recovered: 60% of the purchase price.`);
+      }
+      case 'apply-layout':{
+        if(!Array.isArray(action.furniture))return this.result(false,'Invalid layout','Provide a valid studio floor layout.');
+        if(action.furniture.length>60)return this.result(false,'The floor is full','Keep the studio at 60 items or fewer.');
+        const baselineById=new Map(s.furniture.map(f=>[f.id,f]));
+        const seenIds=new Set<string>();
+        const normalized:StudioFurniture[]=[];
+        for(const raw of action.furniture){
+          if(!raw||typeof raw!=='object')return this.result(false,'Invalid layout','Every furniture item must be valid.');
+          if(typeof raw.id!=='string'||!raw.id.trim()||raw.id.length>80)return this.result(false,'Invalid layout','Every furniture item needs a valid identifier.');
+          if(seenIds.has(raw.id))return this.result(false,'Invalid layout','Duplicate furniture identifiers are not allowed.');
+          if(!Object.hasOwn(CATALOG,raw.kind))return this.result(false,'Unknown item','Select furniture from the studio catalog.');
+          if(!Number.isInteger(raw.col)||!Number.isInteger(raw.row)||(raw.rotation!==0&&raw.rotation!==1))return this.result(false,'Invalid layout','Choose valid grid coordinates and rotation.');
+          const existing=baselineById.get(raw.id);
+          if(existing&&existing.kind!==raw.kind)return this.result(false,'Invalid layout','Existing furniture cannot change type.');
+          seenIds.add(raw.id);
+          normalized.push({id:raw.id,kind:raw.kind,col:raw.col,row:raw.row,rotation:raw.rotation});
+        }
+        const check=this.layoutValid(normalized,s.expansion);
+        if(!check.ok)return this.result(false,'This layout does not work',check.reason);
+        const deskCount=normalized.filter(f=>f.kind==='desk').length;
+        if(deskCount<s.workers.length)return this.result(false,'Every person needs a seat','Keep at least one workstation for every person on your team.');
+        const meetingCount=normalized.filter(f=>f.kind==='meeting').length;
+        if(meetingCount===0&&s.life.sessions.some(x=>x.kind==='mediation'||x.kind==='project-review'))return this.result(false,'The table is in use','Finish the scheduled conversation or client review before selling the last meeting table.');
+        if(meetingCount===0&&s.stories?.moments.some(m=>m.place==='meeting'&&m.ends>now(s)))return this.result(false,'The conversation needs its table','Let the client conversation finish before removing the last meeting table.');
+        const added=normalized.filter(f=>!baselineById.has(f.id));
+        const removed=s.furniture.filter(f=>!seenIds.has(f.id));
+        const moved=normalized.filter(f=>{const prev=baselineById.get(f.id);return !!prev&&(prev.col!==f.col||prev.row!==f.row||prev.rotation!==f.rotation);});
+        const addedCost=added.reduce((sum,f)=>sum+CATALOG[f.kind].price,0);
+        const soldCredit=removed.reduce((sum,f)=>sum+Math.round(CATALOG[f.kind].price*.6),0);
+        const netCost=addedCost-soldCredit;
+        if(s.cash<netCost)return this.result(false,'Not enough cash',`This layout needs ${money(netCost)} net cash.`);
+        const keptIds=new Set(normalized.filter(f=>baselineById.has(f.id)).map(f=>f.id));
+        const committed:StudioFurniture[]=normalized.map(f=>{
+          if(baselineById.has(f.id))return{...f};
+          let id=`furniture-${s.serial++}`;
+          while(keptIds.has(id))id=`furniture-${s.serial++}`;
+          keptIds.add(id);
+          return{...f,id};
+        });
+        s.furniture=committed;
+        s.cash-=netCost;
+        this.assignDesks();
+        const parts:string[]=[];
+        if(added.length)parts.push(`${added.length} added`);
+        if(moved.length)parts.push(`${moved.length} moved`);
+        if(removed.length)parts.push(`${removed.length} sold`);
+        const costText=netCost>0?`${money(netCost)} paid`:netCost<0?`${money(-netCost)} credited`:'no cash change';
+        return this.result(true,'Layout applied',parts.length?`${parts.join(' · ')} (${costText}).`:'No layout changes were needed.');
       }
       case 'hire':{
         const c=CANDIDATES.find(c=>c.id===action.id);if(!c||s.workers.some(w=>w.id===action.id))return this.result(false,'Candidate unavailable','This person is already on your team or is not in the candidate pool.');
