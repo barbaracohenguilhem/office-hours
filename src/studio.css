@@ -24,3 +24,4 @@
 .studio-review-alert.is-danger{border-color:#9c3b29;background:#f7e5de;color:#6e2618}
 #studio-build-note.is-caution{color:#7a500c;font-weight:600}
 #studio-build-note.is-danger{color:#8f2e1d;font-weight:700}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
