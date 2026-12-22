@@ -1,7 +1,7 @@
-import type { StudioSkill, StudioFurnitureKind, StudioPolicy, StudioPhase, StudioFurniture, StudioWorker, StudioBrief, StudioProject, StudioIncident, StudioData, StudioCatalogItem, StudioResult, StudioAction, StudioBidPreview, StudioSnapshot, StudioEngineAPI, StudioLife, StudioClient, StudioBond, StudioSession, StudioStage, StudioProduction, StudioCareer, StudioCashflowDay, StudioCashflowMilestone } from './studio-contract.ts';
+import type { StudioSkill, StudioFurnitureKind, StudioFurniture, StudioWorker, StudioBrief, StudioProject, StudioIncident, StudioData, StudioCatalogItem, StudioResult, StudioAction, StudioBidPreview, StudioSnapshot, StudioEngineAPI, StudioLife, StudioClient, StudioBond, StudioSession, StudioStage, StudioProduction, StudioCareer, StudioCashflowDay, StudioCashflowMilestone } from './studio-contract.ts';
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
-import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason, studioStoryActivity } from './studio-stories.ts';
+import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason } from './studio-stories.ts';
 
 const DAY = 480;
 const CLIENT_NAMES = ['Common Ground Café','Clover Books','Juniper Health','Northline Bikes','Saffron Market','Civic Lab','Moss & Co.','Lumen Studio','Good Hours'];
