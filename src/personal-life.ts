@@ -51,6 +51,12 @@ export type PersonalAction={type:'value';id:Value}|{type:'ritual';id:keyof typeo
 export class PersonalLife {
  private syncing=false;
  private sim:Simulation;
+ private lastSyncRev=-1;
+ private lastSyncDay=-1;
+ private lastSyncMinute=-1;
+ private lastSyncPhase='';
+ private lastSyncHome=-1;
+ private lastSyncRelSum=-1;
  constructor(sim:Simulation){this.sim=sim;sim.state.personalLife=sanitizePersonalLife(sim.state.personalLife,sim.state.day,sim.state.minute,sim.state.phase);this.sync();}
  get data(){return this.sim.state.personalLife!;}
  private get s(){return this.sim.state;}
@@ -58,8 +64,14 @@ export class PersonalLife {
  private habit(id:string){const h=this.data.habits[id];if(!h||h.lastDay===this.s.day)return;h.total++;h.streak=h.lastDay===this.s.day-1?h.streak+1:1;h.lastDay=this.s.day;if(h.streak===3||h.streak===7)this.note('A rhythm of your own',`${h.streak} days making time for ${id}. Familiarity now gives a little extra comfort.`,'milestone');}
  private need(key:keyof PersonalData['needs'],amount:number){this.data.needs[key]=clamp(this.data.needs[key]+amount);}
  private relation(id:Person,amount:number){this.s.relations[id]=clamp(this.s.relations[id]+amount);const c=this.s.officeLife?.colleagues[id];if(c){c.trust=clamp(c.trust+amount);c.observedRelation=this.s.relations[id];}this.data.people[id].lastObservedRelation=this.s.relations[id];}
- sync(){if(this.syncing)return;this.syncing=true;try{
-  const s=this.s,d=this.data;
+ sync(){
+  if(this.syncing)return;
+  const s=this.s,rev=this.sim.revision,minFloor=Math.floor(s.minute),homeLen=s.dailyStats.homeActivities.length;
+  const relSum=(s.relations.maya??0)+(s.relations.theo??0)+(s.relations.jules??0)+(s.relations.leon??0);
+  if(this.lastSyncRev===rev&&this.lastSyncDay===s.day&&this.lastSyncMinute===minFloor&&this.lastSyncPhase===s.phase&&this.lastSyncHome===homeLen&&this.lastSyncRelSum===relSum)return;
+  this.syncing=true;
+  try{
+  const d=this.data;
   if(d.day<s.day){
    const old=d.day;
    for(const person of CAST){
@@ -93,9 +105,12 @@ export class PersonalLife {
   for(const a of s.afterHours?.appointments||[]){const key=`appointment-${a.id}`;if(a.day===s.day&&a.status==='kept'&&!d.observed.includes(key)){d.observed.push(key);this.need('belonging',12);this.note('A plan became a memory',`You showed up for ${NPC_LIVES[a.npcId].name}. The evening becomes part of the life you share.`,'person');}}
   if(d.phase==='home'&&s.phase==='ending'){const bedtime=d.lastMinute;d.sleep={hours:clamp((1920-bedtime)/60,6,10),quality:'Your last evening of the first week',bedtime};}
   d.lastMinute=s.minute;d.phase=s.phase;
- }finally{this.syncing=false;}}
+ }finally{
+  this.lastSyncRev=this.sim.revision;this.lastSyncDay=s.day;this.lastSyncMinute=minFloor;this.lastSyncPhase=s.phase;this.lastSyncHome=homeLen;this.lastSyncRelSum=(s.relations.maya??0)+(s.relations.theo??0)+(s.relations.jules??0)+(s.relations.leon??0);
+  this.syncing=false;
+ }}
  get invitation(){return invitation(this.data.moments,this.s.day,this.s.minute,this.s.phase);}
- passInvitation(person:Person){if(this.invitation?.person!==person)return false;this.data.moments.offeredDay=this.s.day;return true;}
+ passInvitation(person:Person){if(this.invitation?.person!==person)return false;this.data.moments.offeredDay=this.s.day;this.sim.bumpRevision();return true;}
  shareMoment(person:Person,answer:Answer):ActionResult{
   const visit=this.invitation;
   if(!visit||visit.person!==person||!['listen','share'].includes(answer))return {ok:false,title:'Another time',message:'This moment is no longer waiting.'};
@@ -104,6 +119,7 @@ export class PersonalLife {
   if(!m.shelf[person])m.shelf[person]={...entry,used:0};
   this.relation(person,3);this.need('belonging',5);d.people[person].lastContact=s.day;
   this.note(visit.story.name+' · '+visit.script.title,response.label+' '+response.reply,'person','shared-'+person+'-'+s.day);
+  this.sim.bumpRevision();
   this.sim.tick(8);
   return {ok:true,title:visit.script.title,message:response.reply};
  }
@@ -113,6 +129,7 @@ export class PersonalLife {
   const reason=this.spend(10);if(reason)return {ok:false,title:'Tomorrow is fine',message:reason};
   item.used=this.s.day;this.need('comfort',5);
   this.note(story.item,story.evening,'moment','home-keepsake-'+person);
+  this.sim.bumpRevision();
   return {ok:true,title:story.item,message:story.evening};
  }
  private sendDailyMessage(){const s=this.s,d=this.data;if(d.messages.some(m=>m.day===s.day))return;const index=(s.day-1)%6;
@@ -124,7 +141,7 @@ export class PersonalLife {
  reason(minutes:number,cost=0){return this.s.phase!=='home'?'Available after your shift.':this.s.minute+minutes>1440?'Leave this for tomorrow; the evening is almost over.':this.s.money<cost?`Needs $${cost}.`:'';}
  private spend(minutes:number,cost=0){const reason=this.reason(minutes,cost);if(reason)return reason;this.s.money-=cost;this.s.dailyStats.homeSpent+=cost;this.sim.advanceEvening(minutes);return '';}
  act(action:PersonalAction):ActionResult {
-  this.sync();const d=this.data,s=this.s;const fail=(message:string):ActionResult=>({ok:false,title:'A little room first',message});const done=(title:string,message:string):ActionResult=>{this.sync();return {ok:true,title,message};};
+  this.sync();const d=this.data,s=this.s;const fail=(message:string):ActionResult=>({ok:false,title:'A little room first',message});const done=(title:string,message:string):ActionResult=>{this.sim.bumpRevision();this.sync();return {ok:true,title,message};};
   if(!['office','home'].includes(s.phase))return fail('Resume your day before making a choice.');
   if(action.type==='value'){if(!Object.hasOwn(VALUES,action.id))return fail('Choose a personal direction.');d.value=action.id;return done('A direction, not a score',VALUES[action.id].detail);}
   if(action.type==='start'){if(!Object.hasOwn(PROJECTS,action.id)||d.projects.some(p=>p.id===action.id))return fail('This project is already part of your life.');d.projects.push({id:action.id,stage:0,sessions:0,total:0,direction:'',completed:0,sharedWith:''});this.note('A beginning of your own',`You started ${PROJECTS[action.id].name.toLowerCase()}. It has no deadline.`);this.need('purpose',5);return done('A small beginning','You can return to this project on any evening. Progress stays when you try something else.');}

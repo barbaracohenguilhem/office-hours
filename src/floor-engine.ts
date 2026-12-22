@@ -24,9 +24,40 @@ const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
 const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 type Point={x:number;z:number};
 export type FloorAction={type:'step';eventId:string;position:Point;department:string}|{type:'repair';eventId:string;quality:number;position:Point;department:string}|{type:'help';eventId:string;npcId:FloorPerson;mode:'carry'|'extend';payment:'budget'|'favor'}|{type:'upgrade';id:FloorUpgrade};
+export interface FloorActiveView {
+ id:string;day:number;scenario:FloorScenario;started:number;deadline:number;step:0|1|2;attempts:number;helpUsed:boolean;seed:number;
+ title:string;body:string;npcId:FloorPerson;speaker:string;remaining:number;station:FloorStation;source:FloorStation;target:FloorStation;
+ stationName:string;instruction:string;item:string;carrying:boolean;
+ puzzle:{kind:FloorPuzzle;seed:number;difficulty:'relaxed'|'standard'|'demanding';threshold:number};
+ assistant:{npcId:FloorPerson;mode:'carry'|'extend';due:number;step:number;station:FloorStation;payment:'budget'|'favor'|'initiative';name:string;remaining:number}|null;
+}
 export class FloorEngine {
  private syncing=false;
  private sim:Simulation;
+ private lastSyncRev=-1;
+ private lastSyncDay=-1;
+ private lastSyncMinute=-1;
+ private lastSyncPhase='';
+ private lastSyncGate=false;
+ private cachedActive:FloorActiveView|null=null;
+ private cachedActiveEvent:FloorEvent|null=null;
+ private cachedActiveStep=-1;
+ private cachedActiveRem=-1;
+ private cachedActiveAssist:FloorEvent['assistant']=null;
+ private cachedActiveAssistRem=-1;
+ private cachedActiveDiff='';
+ private cachedSnapshot:ReturnType<FloorEngine['buildSnapshot']>|null=null;
+ private cachedSnapRev=-1;
+ private cachedSnapDay=-1;
+ private cachedSnapMin=-1;
+ private cachedSnapPhase='';
+ private cachedSnapActive:FloorActiveView|null=null;
+ private cachedSnapNextIn=-2;
+ private cachedSnapXp=-1;
+ private cachedSnapHealth=-1;
+ private cachedSnapPoints=-1;
+ private cachedSnapBudget=-1;
+ private cachedSnapColSig=-1;
  constructor(sim:Simulation){this.sim=sim;this.state.floor=sanitizeFloor(this.state.floor,sim.state.day,sim.state.phase,sim.state.minute);this.sync();}
  private get state(){return this.sim.state as GameState&{floor?:FloorData};}
  get data():FloorData {return this.state.floor??(this.state.floor=sanitizeFloor(undefined,this.state.day,this.state.phase,this.state.minute));}
@@ -49,20 +80,28 @@ export class FloorEngine {
   if(resolved)result.quality=quality;return result;
  }
  sync():void {
-  if(this.syncing)return;this.syncing=true;
-  try {const d=this.data,s=this.state;
+  if(this.syncing)return;
+  const s=this.state;
+  const rev=this.sim.revision;
+  const minFloor=Math.floor(s.minute);
+  const gated=firstDayActive(s.firstDay)||!featureKnown(s,'equipment');
+  if(this.lastSyncRev===rev&&this.lastSyncDay===s.day&&this.lastSyncMinute===minFloor&&this.lastSyncPhase===s.phase&&this.lastSyncGate===gated)return;
+  this.syncing=true;
+  let mutated=false;
+  try {const d=this.data;
    // Let new players find their feet before introducing a timed repair.
-   if(firstDayActive(s.firstDay)||!featureKnown(s,'equipment')){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
-   if(d.day!==s.day){if(d.active)this.finishEvent(d.active,false);d.day=s.day;d.phase=s.phase;d.spawned=0;d.seenToday=[];d.nextSpawn=s.minute<=880?s.minute+3:1021;d.serviceHealth=clamp(d.serviceHealth+5,25,100);}
-   if(s.phase!=='office'){if(d.active)this.finishEvent(d.active,false);d.phase=s.phase;d.lastMinute=s.minute;return;}
-   d.phase=s.phase;
+   if(gated){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
+   if(d.day!==s.day){if(d.active)this.finishEvent(d.active,false);d.day=s.day;d.phase=s.phase;d.spawned=0;d.seenToday=[];d.nextSpawn=s.minute<=880?s.minute+3:1021;d.serviceHealth=clamp(d.serviceHealth+5,25,100);mutated=true;}
+   if(s.phase!=='office'){if(d.active){this.finishEvent(d.active,false);mutated=true;}if(d.phase!==s.phase){d.phase=s.phase;mutated=true;}d.lastMinute=s.minute;return;}
+   if(d.phase!==s.phase){d.phase=s.phase;mutated=true;}
    const e=d.active;
    if(e?.assistant&&e.assistant.due<=s.minute&&e.assistant.due<e.deadline){
     const helper={...e.assistant};this.release(e);
     if(helper.mode==='carry'&&e.step===helper.step&&e.step<2){e.step=(e.step+1) as 1|2;this.note(`${e.id}-helper-done`,`${NAMES[helper.npcId]} handled the handover`,e.step===1?`The ${this.definition(e).item} is collected and ready for you to carry.`:'The parts are in place. You can do the final calibration.');}
     else {e.deadline=Math.min(1015,e.deadline+35);this.note(`${e.id}-helper-done`,`${NAMES[helper.npcId]} bought you some time`,'The team coordinated a workaround. The incident deadline moves 35 minutes later, no later than 16:55.');}
+    mutated=true;
    }
-   if(d.active&&s.minute>=d.active.deadline)this.finishEvent(d.active,false);
+   if(d.active&&s.minute>=d.active.deadline){this.finishEvent(d.active,false);mutated=true;}
    // New incidents start at the observed present, even after a large time jump. No catch-up cascade.
    if(!d.active&&s.minute>=d.nextSpawn&&s.minute<=880&&d.spawned<this.dailyLimit){
     const candidates=FLOOR_DEFINITIONS.filter(def=>!d.seenToday.includes(def.id));
@@ -70,14 +109,23 @@ export class FloorEngine {
     const def=d.serial===0?FLOOR_DEFINITIONS.find(d=>d.id==='printer')!:candidates[hash%candidates.length],improved=d.upgrades.includes(def.upgrade);d.spawned++;d.serial++;d.seenToday.push(def.id);
     d.active={id:`floor-${s.day}-${d.serial}`,day:s.day,scenario:def.id,started:s.minute,deadline:Math.min(1015,s.minute+def.window+(improved?30:0)),step:0,attempts:0,helpUsed:false,assistant:null,seed:hash%2147483647};
     this.note(`${d.active.id}-open`,`${NAMES[def.npcId]}: ${def.title}`,`${def.body} Start at ${FLOOR_STATIONS[def.source].name}.`);
+    mutated=true;
    }
    const live=d.active;
    if(live&&!live.helpUsed&&live.step>0&&d.successes>0&&s.minute+30<live.deadline){
     const colleague=([this.definition(live).npcId,...Object.keys(NAMES)] as FloorPerson[]).find(id=>(s.officeLife?.colleagues[id]?.trust??0)>=60&&!this.helperReason(id));
-    if(colleague){live.helpUsed=true;live.assistant={npcId:colleague,mode:'extend',due:s.minute+30,step:live.step,station:this.definition(live).target,payment:'initiative'};s.officeLife!.colleagues[colleague].workload=clamp(s.officeLife!.colleagues[colleague].workload+12);this.note(`${live.id}-initiative`,`${NAMES[colleague]} notices your effort`,'“You have helped us before. I will cover the room while you fix this.” They reserve thirty minutes of their own schedule to secure a deadline extension.');}
+    if(colleague){live.helpUsed=true;live.assistant={npcId:colleague,mode:'extend',due:s.minute+30,step:live.step,station:this.definition(live).target,payment:'initiative'};s.officeLife!.colleagues[colleague].workload=clamp(s.officeLife!.colleagues[colleague].workload+12);this.note(`${live.id}-initiative`,`${NAMES[colleague]} notices your effort`,'“You have helped us before. I will cover the room while you fix this.” They reserve thirty minutes of their own schedule to secure a deadline extension.');mutated=true;}
    }
    d.lastMinute=s.minute;
-  } finally {this.syncing=false;}
+  } finally {
+   if(mutated)this.sim.bumpRevision();
+   this.lastSyncRev=this.sim.revision;
+   this.lastSyncDay=s.day;
+   this.lastSyncMinute=minFloor;
+   this.lastSyncPhase=s.phase;
+   this.lastSyncGate=gated;
+   this.syncing=false;
+  }
  }
  private currentStation(e:FloorEvent):FloorStation {const def=this.definition(e);return e.step===0?def.source:def.target;}
  private near(e:FloorEvent,position:Point,department:string){const target=FLOOR_STATIONS[this.currentStation(e)];return department==='studio'&&Number.isFinite(position?.x)&&Number.isFinite(position?.z)&&Math.hypot(position.x-target.x,position.z-target.z)<=2;}
@@ -102,6 +150,7 @@ export class FloorEngine {
    d.upgrades.push(action.id);d.servicePoints-=2;d.serviceHealth=clamp(d.serviceHealth+8,25,100);
    if(d.active&&this.definition(d.active).upgrade===action.id)d.active.deadline=Math.min(1015,d.active.deadline+30);
    this.note(`upgrade-${action.id}`,upgrade.title,upgrade.description);
+   this.sim.bumpRevision();
    return this.spend({ok:true,title:'An office that learns',message:`${upgrade.description} Two service points spent; service health +8.`},8);
   }
   const e=d.active;if(!e||e.id!==action.eventId)return fail('This situation has moved on','Check the current incident before acting.');
@@ -118,6 +167,7 @@ export class FloorEngine {
    else return fail('Choose how to arrange it','Use team budget or ask for a favor.');
    e.helpUsed=true;e.assistant={npcId:action.npcId,mode:action.mode,due:s.minute+12,step:e.step,station:this.currentStation(e),payment:action.payment};s.officeLife!.colleagues[action.npcId].workload=clamp(s.officeLife!.colleagues[action.npcId].workload+12);
    this.note(`${e.id}-helper`,`${NAMES[action.npcId]} is on the way`,`${action.mode==='carry'?'They will complete the next collection or delivery step.':'They will coordinate 35 extra minutes.'} Their capacity is reserved until this handover ends.`);
+   this.sim.bumpRevision();
    return {ok:true,title:'You have backup',message:`${NAMES[action.npcId]} will help in twelve game minutes. ${action.payment==='budget'?'$8 of team budget used.':'A favor costs 3 relationship and 1 trust.'}`};
   }
   if(!this.near(e,action.position,action.department))return fail('Get close to the station',`Walk to ${FLOOR_STATIONS[this.currentStation(e)].name} on the studio floor.`);
@@ -140,12 +190,60 @@ export class FloorEngine {
  private puzzleDifficulty(upgrade:FloorUpgrade):'relaxed'|'standard'|'demanding' {const current=this.state.pressure?.difficulty??'standard';return this.data.upgrades.includes(upgrade)?current==='demanding'?'standard':'relaxed':current;}
  private get tier(){return TIERS.filter(t=>this.data.successes>=t.successes||this.state.xp>=t.xp).length;}
  private get dailyLimit(){return this.tier>=1&&this.state.day%3===0?3:2;}
- getSnapshot(){
-  this.sync();const d=this.data,s=this.state,e=d.active,def=e?this.definition(e):null;
-  const active=e&&def?{...e,title:def.title,body:def.body,npcId:def.npcId,speaker:NAMES[def.npcId],remaining:Math.max(0,Math.ceil(e.deadline-s.minute)),station:this.currentStation(e),source:def.source,target:def.target,stationName:FLOOR_STATIONS[this.currentStation(e)].name,instruction:def.steps[e.step],item:def.item,carrying:e.step===1,puzzle:{kind:def.puzzle,seed:e.seed,difficulty:this.puzzleDifficulty(def.upgrade),threshold:.65},assistant:e.assistant?{...e.assistant,name:NAMES[e.assistant.npcId],remaining:Math.max(0,Math.ceil(e.assistant.due-s.minute))}:null}:null;
+ getActiveIncident():FloorActiveView|null {
+  this.sync();
+  const d=this.data,s=this.state,e=d.active;
+  if(!e){this.cachedActive=null;this.cachedActiveEvent=null;return null;}
+  const def=this.definition(e);
+  const remaining=Math.max(0,Math.ceil(e.deadline-s.minute));
+  const assistRem=e.assistant?Math.max(0,Math.ceil(e.assistant.due-s.minute)):-1;
+  const difficulty=this.puzzleDifficulty(def.upgrade);
+  if(this.cachedActive&&this.cachedActiveEvent===e&&this.cachedActiveStep===e.step&&this.cachedActiveRem===remaining&&this.cachedActiveAssist===e.assistant&&this.cachedActiveAssistRem===assistRem&&this.cachedActiveDiff===difficulty){
+   return this.cachedActive;
+  }
+  const station=this.currentStation(e);
+  const view:FloorActiveView={...e,title:def.title,body:def.body,npcId:def.npcId,speaker:NAMES[def.npcId],remaining,station,source:def.source,target:def.target,stationName:FLOOR_STATIONS[station].name,instruction:def.steps[e.step],item:def.item,carrying:e.step===1,puzzle:{kind:def.puzzle,seed:e.seed,difficulty,threshold:.65},assistant:e.assistant?{...e.assistant,name:NAMES[e.assistant.npcId],remaining:assistRem}:null};
+  this.cachedActive=view;
+  this.cachedActiveEvent=e;
+  this.cachedActiveStep=e.step;
+  this.cachedActiveRem=remaining;
+  this.cachedActiveAssist=e.assistant;
+  this.cachedActiveAssistRem=assistRem;
+  this.cachedActiveDiff=difficulty;
+  return view;
+ }
+ private buildSnapshot(active:FloorActiveView|null){
+  const d=this.data,s=this.state,e=d.active;
   return {active,serviceHealth:Math.round(d.serviceHealth),servicePoints:d.servicePoints,successes:d.successes,misses:d.misses,tier:this.tier,tierTitle:this.tier?TIERS[this.tier-1].title:'Make your mark',nextTier:TIERS[this.tier]??null,workPenalty:floorWorkPenalty(d),
    upgrades:FLOOR_UPGRADES.map(u=>({...u,detail:u.description,cost:2,owned:d.upgrades.includes(u.id),available:this.tier>=1&&d.servicePoints>=2&&!d.upgrades.includes(u.id),reason:d.upgrades.includes(u.id)?'Already installed.':this.tier<1?'Resolve two incidents or earn 135 XP.':d.servicePoints<2?'Needs two service points.':''})),
    helpers:(Object.keys(NAMES) as FloorPerson[]).map(npcId=>({npcId,name:NAMES[npcId],trust:Math.round(s.officeLife?.colleagues[npcId]?.trust??0),available:!!e&&!e.helpUsed&&!this.helperReason(npcId)&&s.minute+12<e.deadline,reason:!e?'No active incident.':e.helpUsed?'Help already arranged.':s.minute+12>=e.deadline?'Not enough time for a handover.':this.helperReason(npcId),budgetAvailable:(s.officeLife?.budget??0)>=8,budgetCost:8,favorCost:{relationship:3,trust:1},minutes:12,modes:e?.step===2?['extend'] as const:['carry','extend'] as const})),notices:d.notices.map(n=>({...n})),history:d.history.map(h=>({...h})),nextIncidentIn:!e&&d.spawned<this.dailyLimit&&d.nextSpawn<=880?Math.max(0,Math.ceil(d.nextSpawn-s.minute)):null};
  }
- getScene(){const snap=this.getSnapshot(),a=snap.active,def=a?FLOOR_DEFINITIONS.find(d=>d.id===a.scenario)!:null;return {active:a&&def?{id:a.id,station:a.station,source:def.source,target:def.target,step:a.step,severity:a.remaining<30?'urgent' as const:'attention' as const,npcId:a.npcId,assistant:a.assistant,carrying:a.carrying}:null,serviceHealth:snap.serviceHealth,tier:snap.tier,upgrades:this.data.upgrades.slice()};}
+ getSnapshot(){
+  const active=this.getActiveIncident();
+  const d=this.data,s=this.state,e=d.active;
+  const rev=this.sim.revision;
+  const minFloor=Math.floor(s.minute);
+  const nextIn=!e&&d.spawned<this.dailyLimit&&d.nextSpawn<=880?Math.max(0,Math.ceil(d.nextSpawn-s.minute)):-1;
+  const budget=s.officeLife?.budget??-1;
+  const cols=s.officeLife?.colleagues;
+  const colSig=cols?(cols.maya?.trust??0)+(cols.theo?.trust??0)+(cols.jules?.trust??0)+(cols.leon?.trust??0)+(cols.maya?.workload??0)+(cols.theo?.workload??0)+(cols.jules?.workload??0)+(cols.leon?.workload??0):-1;
+  if(this.cachedSnapshot&&this.cachedSnapRev===rev&&this.cachedSnapDay===s.day&&this.cachedSnapMin===minFloor&&this.cachedSnapPhase===s.phase&&this.cachedSnapActive===active&&this.cachedSnapNextIn===nextIn&&this.cachedSnapXp===s.xp&&this.cachedSnapHealth===d.serviceHealth&&this.cachedSnapPoints===d.servicePoints&&this.cachedSnapBudget===budget&&this.cachedSnapColSig===colSig){
+   return this.cachedSnapshot;
+  }
+  const snap=this.buildSnapshot(active);
+  this.cachedSnapshot=snap;
+  this.cachedSnapRev=rev;
+  this.cachedSnapDay=s.day;
+  this.cachedSnapMin=minFloor;
+  this.cachedSnapPhase=s.phase;
+  this.cachedSnapActive=active;
+  this.cachedSnapNextIn=nextIn;
+  this.cachedSnapXp=s.xp;
+  this.cachedSnapHealth=d.serviceHealth;
+  this.cachedSnapPoints=d.servicePoints;
+  this.cachedSnapBudget=budget;
+  this.cachedSnapColSig=colSig;
+  return snap;
+ }
+ getScene(){const a=this.getActiveIncident(),d=this.data;return {active:a?{id:a.id,station:a.station,source:a.source,target:a.target,step:a.step,severity:a.remaining<30?'urgent' as const:'attention' as const,npcId:a.npcId,assistant:a.assistant,carrying:a.carrying}:null,serviceHealth:Math.round(d.serviceHealth),tier:this.tier,upgrades:d.upgrades.slice()};}
 }

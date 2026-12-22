@@ -54,6 +54,24 @@ const CONVERSATIONS:Conversation[]=[
 export class OfficePolitics implements PoliticsBridge {
   private syncing=false;
   private readonly sim:Simulation;
+  private lastSyncRev=-1;
+  private lastSyncDay=-1;
+  private lastSyncMinute=-1;
+  private lastSyncPhase='';
+  private lastSyncKnown=false;
+  private cachedSnapshot:PoliticsSnapshot|null=null;
+  private cachedSnapRev=-1;
+  private cachedSnapDay=-1;
+  private cachedSnapMin=-1;
+  private cachedSnapPhase='';
+  private cachedSnapKnown=false;
+  private cachedSnapXp=-1;
+  private cachedSnapRep=-1;
+  private cachedSnapCompleted=-1;
+  private cachedSnapStatus='';
+  private cachedSnapApplied=false;
+  private cachedSnapClues=-1;
+  private cachedSnapTrustSum=-1;
   constructor(sim:Simulation){
     this.sim=sim;
     const s=this.state;s.politics=sanitizePolitics(s.politics,s.day,s.phase,s.minute,s.completed);
@@ -90,25 +108,36 @@ export class OfficePolitics implements PoliticsBridge {
     return '';
   }
   private finish(title:string,message:string,minutes=0,impact:{energy?:number;reputation?:number}={}):ActionResult{
+    this.sim.bumpRevision();
     const result=this.sim.applyOfficeImpact(impact,title,message),advanced=minutes?this.sim.tick(minutes):null;
     this.sync();if(advanced?.summary){result.summary=advanced.summary;result.message+=' Your shift is now complete.';}return result;
   }
   sync():void{
-    if(this.syncing)return;this.syncing=true;
+    if(this.syncing)return;
+    const s=this.state,rev=this.sim.revision,minFloor=Math.floor(s.minute),known=featureKnown(s,'elections');
+    if(this.lastSyncRev===rev&&this.lastSyncDay===s.day&&this.lastSyncMinute===minFloor&&this.lastSyncPhase===s.phase&&this.lastSyncKnown===known)return;
+    this.syncing=true;let mutated=false;
     try{
-      const s=this.state,d=this.data,c=d.cycle;
-      if(!featureKnown(s,'elections'))return;
-      if(c.status==='open'&&(s.day>c.endDay||(s.day===c.endDay&&(s.minute>=900||s.phase!=='office'))))this.resolve();
+      const d=this.data,c=d.cycle;
+      if(!known)return;
+      if(c.status==='open'&&(s.day>c.endDay||(s.day===c.endDay&&(s.minute>=900||s.phase!=='office')))){this.resolve();mutated=true;}
       if(d.cycle.status==='resolved'&&s.day>d.cycle.endDay){
         // Fast-forwarded imports get a new full opportunity, never free skipped elections.
         d.cycle=freshPoliticsCycle(d.cycle.id+1,s.phase==='office'&&s.minute<=600?s.day:s.day+1,s.completed);
+        mutated=true;
       }
       if(s.day>=d.cycle.startDay&&d.cycle.status==='open'){
         const id=`contest-${d.cycle.id}-announced`;
+        const hadNote=s.officeLife?.journal.some(n=>n.id===id)??true;
         const body=`Applications are open for Studio director. ${s.name}, Maya and Theo can compete. The board decides on Day ${d.cycle.endDay} at 15:00; an early final-day departure closes your evidence as it stands. Delivery, pitch preparation, judgment and endorsements all count. Apply from the computer’s Promotion app.`;
         this.note(id,'One position. Three possible futures.',body);this.post(id,body);
+        if(!hadNote)mutated=true;
       }
-    }finally{this.syncing=false;}
+    }finally{
+      if(mutated)this.sim.bumpRevision();
+      this.lastSyncRev=this.sim.revision;this.lastSyncDay=s.day;this.lastSyncMinute=minFloor;this.lastSyncPhase=s.phase;this.lastSyncKnown=known;
+      this.syncing=false;
+    }
   }
   getEncounter():PoliticsEncounter|null{
     const s=this.state,c=this.data.cycle;
@@ -193,17 +222,26 @@ export class OfficePolitics implements PoliticsBridge {
     return {id:def.id,label:def.label,detail:`${def.detail} ${def.minutes} min${def.budget?` · team budget −$${-def.budget}`:''}.`,...(reason?{disabled:true,reason}:{})};
   }
   getSnapshot():PoliticsSnapshot{
-    this.sync();const s=this.state,d=this.data,c=d.cycle,status=c.status==='resolved'?'resolved':s.day<c.startDay?'upcoming':'open';
+    this.sync();const s=this.state,d=this.data,c=d.cycle,known=featureKnown(s,'elections');
+    const rev=this.sim.revision,minFloor=Math.floor(s.minute);
+    const trustSum=this.trust('maya')+this.trust('theo')+this.trust('jules')+this.trust('leon')+this.trust('boss');
+    if(this.cachedSnapshot&&this.cachedSnapRev===rev&&this.cachedSnapDay===s.day&&this.cachedSnapMin===minFloor&&this.cachedSnapPhase===s.phase&&this.cachedSnapKnown===known&&this.cachedSnapXp===s.xp&&this.cachedSnapRep===s.reputation&&this.cachedSnapCompleted===s.completed&&this.cachedSnapStatus===c.status&&this.cachedSnapApplied===c.applied&&this.cachedSnapClues===d.clues.length&&this.cachedSnapTrustSum===trustSum){
+      return this.cachedSnapshot;
+    }
+    const status=c.status==='resolved'?'resolved':s.day<c.startDay?'upcoming':'open';
     const action=(id:string,label:string,detail:string,minutes:number,extra=''):OfficeChoice=>{const reason=this.room(minutes)||extra;return{id,label,detail,...(reason?{disabled:true,reason}:{})};};
     const result=d.history.find(v=>v.id===`contest-${c.id}`)??null,active=this.getEncounter();
     let candidates=this.candidates();
     if(result)candidates=candidates.map(candidate=>{const saved=result.scores.find(v=>v.id===candidate.id);return {...candidate,score:saved?.score??candidate.score,breakdown:saved?.breakdown??candidate.breakdown,endorsedBy:result.endorsements.filter(e=>e.candidate===candidate.id).map(e=>e.name),standing:candidate.id===result.winner?'Appointed Studio director':'Final result'};});
-    return {day:s.day,time:time(s.minute),title:'The Studio director appointment',status,cycle:c.id,startDay:c.startDay,endDay:c.endDay,deadline:`Day ${c.endDay} · 15:00`,daysRemaining:Math.max(0,c.endDay-s.day),briefing:status==='resolved'?result?.body??'The board has decided.':status==='upcoming'?`A full five-day contest starts on Day ${c.startDay}. Your existing career is preserved.`:'One director position, three candidates. Deliver useful work, prepare your pitch on three different days, earn endorsements and decide how to use what you hear. Scores are live; endorsements can change with trust.',applied:c.applied,platform:c.platform,preparation:c.preparation,evidence:c.evidence,
+    const snap:PoliticsSnapshot={day:s.day,time:time(s.minute),title:'The Studio director appointment',status,cycle:c.id,startDay:c.startDay,endDay:c.endDay,deadline:`Day ${c.endDay} · 15:00`,daysRemaining:Math.max(0,c.endDay-s.day),briefing:status==='resolved'?result?.body??'The board has decided.':status==='upcoming'?`A full five-day contest starts on Day ${c.startDay}. Your existing career is preserved.`:'One director position, three candidates. Deliver useful work, prepare your pitch on three different days, earn endorsements and decide how to use what you hear. Scores are live; endorsements can change with trust.',applied:c.applied,platform:c.platform,preparation:c.preparation,evidence:c.evidence,
       actions:[action('apply','Apply for Studio director','Put your name on the shortlist. 10 min.',10,c.applied?'Your application is already on the shortlist.':''),action('prepare','Prepare your leadership pitch',`${c.preparation}/3 sessions completed. One session per day; 25 min and 6 energy.`,25,!c.applied?'Apply first.':c.preparation>=3?'Your three-part pitch is ready.':c.preparationDays.includes(s.day)?'You prepared today. Let the work inform your next session.':''),...(['balanced','craft','growth'] as OfficePolicy[]).map(p=>action(`platform-${p}`,p[0].toUpperCase()+p.slice(1),PLATFORMS[p],0,!c.applied?'Apply first.':c.platform===p?'This is your current platform.':''))],
       candidates,endorsements:ENDORSERS.map(id=>{const candidate=result?.endorsements.find(e=>e.name===this.name(id))?.candidate??this.endorsement(id);return{id,name:this.name(id),preference:id==='jules'?'Fair workload. Balanced platform needs 45 trust; other platforms need 60.':id==='leon'?'Credible growth. Growth platform needs 45 trust; other platforms need 60.':'Delivery and judgment: 58 reputation, one pitch session and 25 relationship.',requested:c.endorsements[id].requested,candidate,status:result?`${this.name(id)} endorsed ${this.name(candidate)} in the final vote.`:c.endorsements[id].requested?`${this.name(candidate)} currently has ${this.name(id)}’s backing. It can change before the vote.`:'You have not asked for an endorsement.',action:action(`endorsement-${id}`,`Ask ${this.name(id)}`, 'Discuss your case for leadership. 15 min; support depends on earned trust.',15,!c.applied?'Apply first.':c.endorsements[id].requested?'You have asked. Improve the work and trust; their final choice remains live.':'')};}),
       clues:d.clues.map(clue=>{const def=CONVERSATIONS[clue.definition];return{id:clue.id,title:clue.title,body:clue.body,heardDay:clue.day,location:LOCATIONS[def.station],speakers:def.people.map(id=>this.name(id)),resolved:!!clue.choice,chosen:clue.choice||undefined,consequence:clue.consequence||undefined,choices:def.choices.map(choice=>this.choice(choice,clue))};}),
       overheardToday:d.clues.filter(x=>x.day===s.day).length,listeningHint:active?`A quiet conversation is happening near the ${LOCATIONS[active.station].toLowerCase()} until ${time(active.end)}. Walk over and choose Listen.`:status!=='open'?'The next contest will bring new conversations.':'Keep an ear out in the studio, 09:45–11:55 and 12:45–14:55. Only conversations you actually hear enter your notebook.',activeEncounter:active,
       currentBoss:{id:d.director??'boss',name:d.director?this.name(d.director):'Morgan',policy:d.director?d.directorPolicy:s.officeLife?.policy??'balanced',detail:d.director==='player'?'You lead the studio. Your appointment brings director pay and expanded management authority.':d.director?`${this.name(d.director)} runs the studio. Your earned specialist or management career remains intact.`:'Morgan runs the studio while the board opens the director position.'},result,history:[...d.history].reverse()};
+    this.cachedSnapshot=snap;this.cachedSnapRev=rev;this.cachedSnapDay=s.day;this.cachedSnapMin=minFloor;this.cachedSnapPhase=s.phase;this.cachedSnapKnown=known;
+    this.cachedSnapXp=s.xp;this.cachedSnapRep=s.reputation;this.cachedSnapCompleted=s.completed;this.cachedSnapStatus=c.status;this.cachedSnapApplied=c.applied;this.cachedSnapClues=d.clues.length;this.cachedSnapTrustSum=trustSum;
+    return snap;
   }
   act(action:PoliticsAction):ActionResult{
     if(!featureKnown(this.state,'elections'))return fail('Talk with Theo first','The selection window starts after your conversation.');
@@ -213,6 +251,7 @@ export class OfficePolitics implements PoliticsBridge {
       if(!nearby||!e||nearby.encounterId!==action.encounterId)return fail('Move closer to the conversation','Listen while the colleagues are nearby, in the studio, during the conversation’s time window.');
       const definition=this.definitionForEncounter(e.id),def=CONVERSATIONS[definition];
       d.clues.push({id:e.id,definition,cycle:c.id,day:s.day,title:def.title,body:this.transcript(definition),choice:'',consequence:''});d.clues=d.clues.slice(-30);
+      this.sim.bumpRevision();
       return {ok:true,title:def.title,message:'You heard the conversation. It is now in your private notebook; decide how to respond.'};
     }
     if(action.type==='clue'){

@@ -339,6 +339,10 @@ const choice = (label: string, description: string, reply: string, impact: Impac
 export class Simulation {
   state: GameState;
   private officeSync?: () => void;
+  private _revision = 0;
+
+  get revision(): number { return this._revision; }
+  bumpRevision(): void { this._revision++; }
 
   setOfficeSync(sync: () => void): void { this.officeSync = sync; }
 
@@ -372,7 +376,7 @@ export class Simulation {
   /** Evenings advance through deliberate activities, never while reading or exploring. */
   advanceEvening(minutes:number):boolean {
     if(this.state.phase!=='home'||!Number.isFinite(minutes)||minutes<0||this.state.minute+minutes>1440)return false;
-    this.state.minute+=minutes;this.officeSync?.();return true;
+    this.state.minute+=minutes;this.bumpRevision();this.officeSync?.();return true;
   }
 
   act(action: string, quality = 0.65, target?: string): ActionResult {
@@ -446,6 +450,7 @@ export class Simulation {
     this.bump({ reputation:impact.reputation??0, energy:impact.energy??0, hunger:impact.hunger??0, stress:impact.stress??0, social:impact.social??0 });
     const result:ActionResult={ok:true,title,message,...(money?{money}:{}),...(xp?{xp}:{})};
     this.notePromotion(before,result);
+    this.bumpRevision();
     return result;
   }
 
@@ -495,6 +500,7 @@ export class Simulation {
     this.notePromotion(careerBefore, result);
     if (this.state.tasks.every(item => item.done)) this.award('Clean sweep', result);
     if (this.state.perfectTasks >= 10) this.award('Quality control', result);
+    this.bumpRevision();
     return delegated ? result : this.finish(result, minutes);
   }
 
@@ -549,6 +555,7 @@ export class Simulation {
     this.state.dailyStats.homeSpent += item.price;
     const result: ActionResult = { ok: true, title: 'A worthwhile upgrade', message: `${item.name} is yours. ${item.description}`, money: -item.price };
     if (id === 'plant') this.award('A little greener', result);
+    this.bumpRevision();
     return result;
   }
 
@@ -566,6 +573,7 @@ export class Simulation {
     // Settle open decisions when leaving early, before their consequences enter payroll.
     // Ready delegations were delivered by the office sync above; unfinished ones are not paid.
     this.state.phase = 'summary';
+    this.bumpRevision();
     this.officeSync?.();
     const completed = this.state.tasks.filter(task => task.done).length;
     const total = this.state.tasks.length;
@@ -612,6 +620,7 @@ export class Simulation {
     this.state.phase = 'home';
     this.state.minute = HOME_START;
     this.bump({ stress: -8, social: -2 });
+    this.bumpRevision();
     this.officeSync?.();
   }
 
@@ -620,6 +629,7 @@ export class Simulation {
     this.officeSync?.();
     if (this.state.day >= 5 && !this.state.endless) {
       this.state.phase = 'ending';
+      this.bumpRevision();
       this.officeSync?.();
       this.state.ending = makeEnding(this.state);
       return { ok: true, title: this.state.ending.title, message: this.state.ending.description };
@@ -638,6 +648,7 @@ export class Simulation {
     this.state.goal = this.state.day <= 5 ? DAY_GOALS[this.state.day - 1] : `Day ${this.state.day}: build a career and a life you can sustain.`;
     this.state.dailyStats = freshDaily(this.state.reputation);
     this.state.ending = null;
+    this.bumpRevision();
     this.officeSync?.();
     return { ok: true, title: `Day ${this.state.day} · ${this.dayName()}`, message: `${this.state.goal} ${cooked ? 'Dinner left you a proper breakfast.' : 'Breakfast was a little improvised; remember to eat lunch.'}` };
   }
@@ -679,7 +690,7 @@ export class Simulation {
   }
 
   reset(): void {
-    this.state=freshState();officeVault.clear();
+    this.state=freshState();this.bumpRevision();officeVault.clear();
   }
 
   private homeAction(action: string): ActionResult {
@@ -713,19 +724,31 @@ export class Simulation {
       result.money = -cost;
     }
     this.notePromotion(careerBefore, result);
+    this.bumpRevision();
     return result;
   }
 
   private advanceOffice(minutes: number): ActionResult | null {
+    const prevMinute = Math.floor(this.state.minute);
+    const prevLowEnergy = this.state.energy < 25;
+    const prevLowHunger = this.state.hunger < 25;
+    const prevHighStress = this.state.stress > 75;
     const elapsed = Math.min(Math.max(0, minutes), WORK_END - this.state.minute);
     this.state.minute += elapsed;
     this.bump({ energy: -elapsed * 0.034, hunger: -elapsed * 0.08, social: -elapsed * 0.022,
       stress: elapsed * (this.state.hunger < 20 || this.state.energy < 20 ? 0.028 : 0.008) + (this.state.social < 20 ? elapsed * 0.012 : 0) });
-    this.officeSync?.();
-    return this.state.minute >= WORK_END - 0.0001 ? this.endDay() : null;
+    const atEnd = this.state.minute >= WORK_END - 0.0001;
+    const minuteChanged = Math.floor(this.state.minute) !== prevMinute;
+    const thresholdChanged = (this.state.energy < 25) !== prevLowEnergy || (this.state.hunger < 25) !== prevLowHunger || (this.state.stress > 75) !== prevHighStress;
+    if (minuteChanged || thresholdChanged || atEnd) {
+      this.bumpRevision();
+      this.officeSync?.();
+    }
+    return atEnd ? this.endDay() : null;
   }
 
   private finish(result: ActionResult, minutes: number): ActionResult {
+    this.bumpRevision();
     const ending = this.advanceOffice(minutes);
     if (ending?.summary) {
       result.summary = ending.summary;
