@@ -301,4 +301,9 @@
 .studio-panels .stp-voice-why { margin: 0; font-size: 13px; line-height: 1.45; color: var(--stp-muted); }
 .studio-panels .stp-voice-echo { display: block; margin-top: 7px; padding-top: 6px; border-top: 1px solid #17233414; font-size: 12px; line-height: 1.45; font-style: italic; color: #475563; }
 .studio-panels .stp-tag.is-guarded { background: #f3ebda; color: #755627; border-color: #d7c39c; }
+.studio-panels .keyboard-guide-groups { display: grid; gap: 12px; }
+.studio-panels .keyboard-guide-subheading { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--stp-muted); margin-top: 4px; }
+.studio-panels .keyboard-guide { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; color: var(--stp-ink); }
+.studio-panels .keyboard-guide > span { display: inline-flex; gap: 6px; align-items: center; }
+.studio-panels .keyboard-guide kbd { font: 600 11px/1.2 "Avenir Next", "Trebuchet MS", sans-serif; display: inline-block; padding: 4px 7px; background: #e9ece1; border: 1px solid #ced6c6; border-radius: 4px; box-shadow: 0 1px 0 #bcc8b3; color: var(--stp-ink); }
 

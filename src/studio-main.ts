@@ -13,6 +13,7 @@ import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioSt
 import { studioWorkerVoice } from './studio-world-voice';
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
+import { dispatchShortcut } from './keyboard-shortcuts';
 import './studio-stories-ui.css';
 import { readOfficeLegacyFromStorage, legacyBonus } from './career-bridge';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
@@ -233,10 +234,32 @@ canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
  if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
- if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement||modalOpen)return;
- if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
- if(activeBuild){const dirs:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(dirs[e.key]){e.preventDefault();moveGhost(...dirs[e.key]);}if(e.key.toLowerCase()==='r'){e.preventDefault();activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}if(e.key==='Enter'){e.preventDefault();commitBuild();}return;}
- if(!started||e.repeat)return;const key=e.key.toLowerCase();if(key===' '){e.preventDefault();togglePause();}if(key==='b')showPanel('build');if(key==='p')showPanel('projects');if(key==='t')showPanel('team');if(key==='m')showPanel('market');if(key==='q')scene.rotate(-Math.PI/4);if(key==='r')scene.rotate(Math.PI/4);
+ if(modalOpen)return;
+ if(activeBuild){
+  dispatchShortcut('studio',e,{
+   'build-move-up':()=>moveGhost(0,-1),
+   'build-move-down':()=>moveGhost(0,1),
+   'build-move-left':()=>moveGhost(-1,0),
+   'build-move-right':()=>moveGhost(1,0),
+   'build-rotate':()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}},
+   'build-confirm':()=>commitBuild(),
+  },{scope:'build'});
+  return;
+ }
+ if(!started)return;
+ dispatchShortcut('studio',e,{
+  'speed-1':()=>{speed=1;syncView();},
+  'speed-2':()=>{speed=2;syncView();},
+  'speed-4':()=>{speed=4;syncView();},
+  pause:()=>togglePause(),
+  build:()=>showPanel('build'),
+  projects:()=>showPanel('projects'),
+  journal:()=>showChronicle(),
+  people:()=>showPanel('team'),
+  clients:()=>showPanel('market'),
+  'rotate-left':()=>scene.rotate(-Math.PI/4),
+  'rotate-right':()=>scene.rotate(Math.PI/4),
+ });
 });
 labels.addEventListener('click',e=>{const emptyDesk=(e.target as Element).closest<HTMLButtonElement>('[data-empty-desk]');if(emptyDesk){const id=emptyDesk.dataset.emptyDesk!;scene.setSelection(id);showPanel('furniture',id);return;}const story=(e.target as Element).closest<HTMLButtonElement>('[data-story]');if(story){showStory(story.dataset.story!);return;}if((e.target as Element).closest('[data-production-board]')){showPanel('projects');return;}const button=(e.target as Element).closest<HTMLButtonElement>('[data-person]');if(button){const view=getStudioStoryViews(engine.state).find(item=>item.status==='decision'&&item.workerIds.includes(button.dataset.person!));if(view)showStory(view.id);else showPanel('team');}});
 window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started)save();});
@@ -353,7 +376,6 @@ function updateSound(){
  sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
 document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
-document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
  if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);

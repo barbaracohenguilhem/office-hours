@@ -1,7 +1,11 @@
 export type ShortcutMode = 'office' | 'studio';
 export type ShortcutScope = 'gameplay' | 'build';
+export type GameSpeed = 1 | 2 | 4;
 
 export type ShortcutActionId =
+  | 'speed-1'
+  | 'speed-2'
+  | 'speed-4'
   | 'projects'
   | 'journal'
   | 'rotate-left'
@@ -69,11 +73,14 @@ export interface GuideOnlyHint {
  */
 export const KEYBOARD_SHORTCUTS: readonly ShortcutBinding[] = [
   // Shared across both modes
+  { id: 'speed-1', key: '1', keyLabel: '1', label: 'Speed', modes: ['office', 'studio'], scope: 'gameplay', guideGroup: { keyLabels: ['1', '2', '3'], label: 'Speed' } },
+  { id: 'speed-2', key: '2', keyLabel: '2', label: 'Speed', modes: ['office', 'studio'], scope: 'gameplay', guideGroup: { keyLabels: ['1', '2', '3'], label: 'Speed' } },
+  { id: 'speed-4', key: '3', keyLabel: '3', label: 'Speed', modes: ['office', 'studio'], scope: 'gameplay', guideGroup: { keyLabels: ['1', '2', '3'], label: 'Speed' } },
   { id: 'projects', key: 'p', keyLabel: 'P', label: 'Projects', modes: ['office', 'studio'], scope: 'gameplay' },
   { id: 'journal', key: 'j', keyLabel: 'J', label: 'Journal', modes: ['office', 'studio'], scope: 'gameplay' },
   { id: 'rotate-left', key: 'q', keyLabel: 'Q', label: 'Rotate left', modes: ['office', 'studio'], scope: 'gameplay' },
   { id: 'rotate-right', key: 'r', keyLabel: 'R', label: 'Rotate right', modes: ['office', 'studio'], scope: 'gameplay' },
-  { id: 'pause', key: ' ', keyLabel: 'Space', label: 'Pause', modes: ['office', 'studio'], scope: 'gameplay', preventDefault: true },
+  { id: 'pause', key: ' ', keyLabel: 'Space', label: 'Pause / resume', modes: ['office', 'studio'], scope: 'gameplay', preventDefault: true },
   { id: 'escape', key: 'escape', keyLabel: 'Esc', label: 'Close or pause', modes: ['office', 'studio'], scope: 'gameplay', guideOnly: true },
 
   // Office life specific
@@ -196,6 +203,14 @@ const esc = (value: unknown): string =>
     '"': '&quot;',
     "'": '&#39;',
   }[char]!));
+
+/** Maps simulation speed keys ('1', '2', '3') to game speeds (1, 2, 4). */
+export function speedFromKey(key: string): GameSpeed | null {
+  if (key === '1') return 1;
+  if (key === '2') return 2;
+  if (key === '3') return 4;
+  return null;
+}
 
 /** Returns all shortcut bindings for a mode, optionally filtered by scope. */
 export function getShortcutsForMode(

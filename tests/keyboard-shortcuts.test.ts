@@ -8,6 +8,7 @@ import {
   isInteractiveActivationTarget,
   renderKeyboardGuide,
   shouldIgnoreShortcutEvent,
+  speedFromKey,
   type ShortcutEventLike,
   type ShortcutHandlers,
 } from '../src/keyboard-shortcuts.ts';
@@ -264,5 +265,31 @@ describe('keyboard-shortcuts registry and dispatcher', () => {
     assert.ok(studioGuide.includes('<kbd>R</kbd> Rotate placement'));
     assert.ok(studioGuide.includes('<kbd>Enter</kbd> Confirm placement'));
     assert.ok(studioGuide.includes('<kbd>Esc</kbd> Cancel placement'));
+    assert.ok(officeGuide.includes('<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Speed'));
+    assert.ok(studioGuide.includes('<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Speed'));
+    assert.ok(officeGuide.includes('<kbd>Space</kbd> Pause / resume'));
+    assert.ok(studioGuide.includes('<kbd>Space</kbd> Pause / resume'));
+  });
+
+  it('maps 1, 2, and 3 to simulation speeds 1, 2, and 4 and dispatches them in both modes', () => {
+    assert.equal(speedFromKey('1'), 1);
+    assert.equal(speedFromKey('2'), 2);
+    assert.equal(speedFromKey('3'), 4);
+    assert.equal(speedFromKey('4'), null);
+    assert.equal(speedFromKey('0'), null);
+    assert.equal(speedFromKey(' '), null);
+
+    for (const mode of ['office', 'studio'] as const) {
+      const speeds: number[] = [];
+      const handlers: ShortcutHandlers = {
+        'speed-1': () => speeds.push(1),
+        'speed-2': () => speeds.push(2),
+        'speed-4': () => speeds.push(4),
+      };
+      assert.equal(dispatchShortcut(mode, makeEvent('1'), handlers), 'speed-1');
+      assert.equal(dispatchShortcut(mode, makeEvent('2'), handlers), 'speed-2');
+      assert.equal(dispatchShortcut(mode, makeEvent('3'), handlers), 'speed-4');
+      assert.deepEqual(speeds, [1, 2, 4]);
+    }
   });
 });
