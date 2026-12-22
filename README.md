@@ -212,9 +212,10 @@ The world clock pauses during menus and work challenges. Progress is saved local
 
 ## Run locally
 
-Requires Node.js 22.12+ (or a later supported LTS).
+Requires Node.js 22.12+ (or a later supported LTS), pinned in `.nvmrc` and `package.json` (`engines.node`).
 
 ```sh
+nvm use # or `fnm use` to activate the Node.js version in .nvmrc
 npm ci
 npm run dev
 ```
