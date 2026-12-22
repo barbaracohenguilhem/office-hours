@@ -1,6 +1,7 @@
 import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, CoworkerView } from './office-contract';
 import type { WorkdayTab } from './workday-bridge';
+import type { AggregatedJournalEntry } from './life-book-adapter';
 import { aggregateSchedule, type AggregatedSchedule, type ScheduleActionTarget, type ScheduleEntry } from './schedule-aggregator';
 import { createLiveRegion } from './a11y-ui';
 import './computer.css';
@@ -13,6 +14,7 @@ export interface ComputerOptions {
   initialChannel?: string;
   onWorkdayDesk?: (tab?: WorkdayTab) => void;
   onPolitics?: () => void;
+  getJournal?: () => AggregatedJournalEntry[];
   onProjects?: () => void;
   onFloor?: () => void;
   onEvening?: () => void;
@@ -241,13 +243,18 @@ export function mountComputer(container: HTMLElement, bridge: OfficeBridge, opti
     }<div class="mos-focus-summary"><span>Open assignments<strong>${snapshot.tasks.filter(t => !t.done).length}</strong></span><span>Open situations<strong>${snapshot.cases.filter(c => c.status === 'open').length}</strong></span><span>Scheduled deadlines<strong>${schedule.upcomingExternalCount}</strong></span></div></aside></div></div>`;
   }
   function journalHTML(): string {
-    const entries = [...snapshot.journal].reverse();
+    const entries = options.getJournal
+      ? options.getJournal()
+      : [...snapshot.journal].reverse().map((e, i) => ({
+          ...e,
+          sourceLabel: i === 0 ? 'LATEST ENTRY' : 'YOUR STORY',
+        }));
     return `<div class="mos-page">${sectionHead('A RECORD OF WHAT MATTERED', 'Some things stay with people.', 'Your decisions, their consequences, and the moments that follow you into the next day.')}<div class="mos-journal">${
       entries.length
         ? entries
             .map(
               (e, i) =>
-                `<article class="mos-journal-entry"><aside><span>DAY</span><strong>${e.day}</strong><i></i></aside><div><span class="mos-kicker">${i === 0 ? 'LATEST ENTRY' : 'YOUR STORY'}</span><h3>${esc(e.title)}</h3><p>${esc(e.body)}</p></div></article>`,
+                `<article class="mos-journal-entry"><aside><span>DAY</span><strong>${e.day}</strong><i></i></aside><div><span class="mos-kicker">${esc(e.sourceLabel || (i === 0 ? 'LATEST ENTRY' : 'YOUR STORY'))}</span><h3>${esc(e.title)}</h3><p>${esc(e.body)}</p></div></article>`,
             )
             .join('')
         : empty(
