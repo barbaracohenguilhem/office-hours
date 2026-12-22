@@ -26,7 +26,7 @@ test('a v11 save acquires invitations without resetting the player, finances or 
 test('letting an invitation go is free and does not hold up the next person',()=>{
  let g=game();const minute=g.sim.state.minute,relation={...g.sim.state.relations},money=g.sim.state.money;
  assert(g.life.passInvitation('maya'));assert.equal(g.life.invitation,null);assert.deepEqual(g.sim.state.relations,relation);
- assert.equal(g.sim.state.minute,minute);assert.equal(g.sim.state.money,money);g=reload(g);assert.equal(g.life.invitation,null);
+ assert.equal(g.sim.state.minute,minute);assert.equal(g.sim.state.money,money);g=reload(g);const reloadedInvitation=g.life.invitation;assert.equal(reloadedInvitation,null);
  goHome(g);next(g);assert.equal(g.life.invitation?.person,'theo');assert.deepEqual(g.life.data.moments.shelf,{});
  assert(!g.life.data.memories.some(m=>m.id.startsWith('morning-visit')));
 });
