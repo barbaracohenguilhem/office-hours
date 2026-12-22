@@ -1,5 +1,6 @@
 import type { ActionResult } from './simulation';
 import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Department, CoworkerView } from './office-contract';
+import { aggregateSchedule, computeReservedShiftMinutes, type AggregatedSchedule, type ScheduleActionTarget, type ScheduleEntry } from './schedule-aggregator';
 import './computer.css';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'work' | 'team' | 'journal' | 'sheets';
@@ -12,6 +13,9 @@ export interface ComputerOptions {
   initialApp?:ComputerApp;
   onPolitics?:()=>void;
   onProjects?:()=>void;
+  onFloor?:()=>void;
+  onEvening?:()=>void;
+  getSchedule?:()=>AggregatedSchedule;
 }
 type SheetRow = { id:string; title:string; units:number; minutes:number };
 const APPS:{id:ComputerApp; label:string; glyph:string}[] = [
@@ -51,6 +55,8 @@ export function mountComputer(container:HTMLElement, bridge:OfficeBridge, option
   let active:ComputerApp=options.initialApp || 'mail';
   let renderedApp:ComputerApp|null=null;
   let snapshot=bridge.getSnapshot();
+  let schedule:AggregatedSchedule=options.getSchedule?options.getSchedule():aggregateSchedule({office:snapshot});
+  let selectedCalendarDay=snapshot.day;
   let selectedMail='';
   let selectedChannel='general';
   let showDetail=false;
@@ -124,8 +130,29 @@ export function mountComputer(container:HTMLElement, bridge:OfficeBridge, option
     const topics=[{id:'help',title:'Offer a hand',detail:'18 min · Ease their workload'},{id:'credit',title:'Give them credit',detail:'10 min · Recognize their work publicly'},{id:'coffee',title:'Invite for coffee',detail:'12 min · $3 · Take a proper break'},{id:'boundary',title:'Set a boundary',detail:'10 min · Agree on your capacity'}];
     return `<div class="mos-split mos-chat-split ${showDetail?'mos-show-detail':''}"><aside class="mos-list-pane"><div class="mos-list-heading"><div><span class="mos-kicker">THE PEOPLE BEHIND THE WORK</span><h2>Team chat</h2></div></div><div class="mos-channel-list"><button class="mos-channel ${selectedChannel==='general'?'is-selected':''}" data-channel="general" aria-pressed="${selectedChannel==='general'}"><span class="mos-hash">#</span><span><strong>All activity</strong><small>The office, as it happens</small></span></button>${publicChannels().map(channel=>`<button class="mos-channel mos-public-channel ${selectedChannel===channel?'is-selected':''}" data-channel="${esc(channel)}" aria-pressed="${selectedChannel===channel}"><span class="mos-hash">#</span><span><strong>${esc(channel.replace(/^#/,''))}</strong><small>${snapshot.chats.filter(c=>c.channel===channel).length} updates</small></span></button>`).join('')}<span class="mos-channel-caption">DIRECT CONVERSATIONS</span>${snapshot.coworkers.map(c=>`<button class="mos-channel ${selectedChannel===c.id?'is-selected':''}" data-channel="${esc(c.id)}" aria-pressed="${selectedChannel===c.id}">${avatar(c)}<span><strong>${esc(c.name)}</strong><small>${esc(c.activity)}</small></span><i class="mos-presence ${c.available?'is-available':''}" title="${c.available?'Available':'Busy'}"></i></button>`).join('')}</div></aside><article class="mos-detail-pane mos-chat-detail"><button class="mos-back" data-ui="back">${icon('back')} All conversations</button><div class="mos-chat-header">${person?avatar(person):'<span class="mos-hash">#</span>'}<div><h2 tabindex="-1">${esc(person?.name || (selectedChannel==='general'?'All activity':selectedChannel))}</h2><p>${person?`${esc(person.mood)} · ${esc(person.activity)}`:'Decisions, handovers and the office’s running conversation.'}</p></div></div>${person?`<div class="mos-person-context"><p>${esc(person.personality)}</p><span>Trust ${percent(person.trust)} <b>·</b> ${esc(person.ambition)}</span></div>`:''}<div class="mos-chat-feed" aria-label="Conversation history">${chats.length?chats.map(c=>`<div class="mos-chat-post ${c.speaker===snapshot.playerName?'mos-own-post':''}"><div class="mos-chat-post-meta"><strong>${esc(c.speaker)}</strong><time>${esc(c.stamp)}</time>${selectedChannel==='general'?`<small>${esc(c.channel)}</small>`:''}</div><p>${esc(c.body)}</p></div>`).join(''):empty(person?'Say something that matters.':'A quiet moment.','New messages appear as the day unfolds.','chat')}</div>${person?`<div class="mos-compose"><span class="mos-kicker">${isCheckedIn?'TODAY’S CHECK-IN IS COMPLETE':'START A CONVERSATION'}</span>${isCheckedIn?'<p class="mos-checkin-note">Give this conversation room. You can still find them in the office for their daily conversation.</p>':`<div class="mos-topic-grid">${topics.map(topic=>`<button data-chat="${topic.id}" data-npc="${esc(person.id)}"${disabled(snapshot.phase!=='office')}><strong>${topic.title}</strong><small>${topic.detail}</small></button>`).join('')}</div>`}<p class="mos-fine">One personal check-in per colleague per day. People remember how you treat them.</p></div>`:`<div class="mos-inline-note">${icon('team')} Select a colleague to talk privately. Team updates appear here automatically.</div>`}</article></div>`;
   }
+  function canJump(target?:ScheduleActionTarget):boolean {
+    if(!target)return false;
+    if(target==='projects')return !!options.onProjects;
+    if(target==='politics')return !!options.onPolitics;
+    if(target==='floor')return !!options.onFloor;
+    if(target==='evening')return !!options.onEvening;
+    return false;
+  }
+  function calendarEventHTML(e:ScheduleEntry):string {
+    const jump=e.actionTarget&&canJump(e.actionTarget)?`<button type="button" class="mos-button mos-button-compact mos-event-jump" data-cal-jump="${esc(e.actionTarget)}">${esc(e.actionLabel||'Open')} ${icon('arrow')}</button>`:'';
+    return `<article class="mos-event mos-event-${esc(e.source)}${e.urgent?' is-urgent':''}"><div class="mos-event-time"><strong>${esc(e.start)}</strong><span>${esc(e.end)}</span></div><div class="mos-event-track"><i></i></div><div class="mos-event-content"><span class="mos-kicker">${esc(e.kind)}</span><h3>${esc(e.title)}</h3><p>${esc(e.detail)}</p>${jump}</div></article>`;
+  }
   function calendarHTML():string {
-    return `<div class="mos-page">${sectionHead(`DAY ${snapshot.day} · ${snapshot.time}`,'Make room for good work.','Meetings, commitments and a little protected time to think.')}<div class="mos-calendar-layout"><div class="mos-agenda">${snapshot.calendar.length?[...snapshot.calendar].sort((a,b)=>(Number.isFinite(minutesAt(a.start))?minutesAt(a.start):0)-(Number.isFinite(minutesAt(b.start))?minutesAt(b.start):0)).map(e=>`<article class="mos-event"><div class="mos-event-time"><strong>${esc(e.start)}</strong><span>${esc(e.end)}</span></div><div class="mos-event-track"><i></i></div><div class="mos-event-content"><span class="mos-kicker">${esc(e.kind)}</span><h3>${esc(e.title)}</h3><p>${esc(e.detail)}</p></div></article>`).join(''):empty('Your calendar is clear.','Use the day to move your work forward.','calendar')}</div><aside class="mos-focus-card"><span class="mos-focus-icon">${icon('sun')}</span><span class="mos-kicker">PROTECT YOUR ATTENTION</span><h3>${snapshot.focusScheduled?'A little breathing room.':'One thing at a time.'}</h3><p>${snapshot.focusScheduled?'Your next two self-completed assignments receive an 8% quality multiplier bonus. The team can see your focus commitment.':'Spend five minutes planning. Your next two self-completed assignments receive an 8% quality multiplier bonus.'}</p><button class="mos-button mos-button-primary" data-office-action="focus"${disabled(snapshot.focusScheduled || snapshot.phase!=='office')}>${snapshot.focusScheduled?icon('check'):icon('calendar')}${snapshot.focusScheduled?'Focus scheduled':'Schedule focus · 5 min'}</button>${snapshot.phase!=='office'?'<span class="mos-fine">Scheduling opens during office hours.</span>':''}<div class="mos-focus-summary"><span>Open assignments<strong>${snapshot.tasks.filter(t=>!t.done).length}</strong></span><span>Open situations<strong>${snapshot.cases.filter(c=>c.status==='open').length}</strong></span></div></aside></div></div>`;
+    if(!schedule.days.includes(selectedCalendarDay))selectedCalendarDay=snapshot.day;
+    const dayEntries=schedule.byDay[selectedCalendarDay]??[];
+    const dayTabs=schedule.days.map(day=>{
+      const count=(schedule.byDay[day]??[]).length;
+      const isToday=day===snapshot.day;
+      const isActive=day===selectedCalendarDay;
+      return `<button type="button" class="mos-day-tab${isActive?' is-active':''}" data-cal-day="${day}" aria-pressed="${isActive}"><strong>${isToday?'Today':`Day ${day}`}</strong><span>${isToday?`Day ${day}`:`${count} ${count===1?'deadline':'deadlines'}`}</span></button>`;
+    }).join('');
+    const headingKicker=selectedCalendarDay===snapshot.day?`DAY ${snapshot.day} · ${snapshot.time}`:`UPCOMING · DAY ${selectedCalendarDay}`;
+    return `<div class="mos-page">${sectionHead(headingKicker,'Make room for good work.','Meetings, deadlines, floor timers and evening plans in one view.')}<div class="mos-calendar-days" role="group" aria-label="Select calendar day">${dayTabs}</div><div class="mos-calendar-layout"><div class="mos-agenda">${dayEntries.length?dayEntries.map(calendarEventHTML).join(''):empty('Your calendar is clear.','Use the day to move your work forward.','calendar')}</div><aside class="mos-focus-card"><span class="mos-focus-icon">${icon('sun')}</span><span class="mos-kicker">PROTECT YOUR ATTENTION</span><h3>${snapshot.focusScheduled?'A little breathing room.':'One thing at a time.'}</h3><p>${snapshot.focusScheduled?'Your next two self-completed assignments receive an 8% quality multiplier bonus. The team can see your focus commitment.':'Spend five minutes planning. Your next two self-completed assignments receive an 8% quality multiplier bonus.'}</p><button class="mos-button mos-button-primary" data-office-action="focus"${disabled(snapshot.focusScheduled || snapshot.phase!=='office')}>${snapshot.focusScheduled?icon('check'):icon('calendar')}${snapshot.focusScheduled?'Focus scheduled':'Schedule focus · 5 min'}</button>${snapshot.phase!=='office'?'<span class="mos-fine">Scheduling opens during office hours.</span>':''}<div class="mos-focus-summary"><span>Open assignments<strong>${snapshot.tasks.filter(t=>!t.done).length}</strong></span><span>Open situations<strong>${snapshot.cases.filter(c=>c.status==='open').length}</strong></span><span>Scheduled deadlines<strong>${schedule.upcomingExternalCount}</strong></span></div></aside></div></div>`;
   }
   function taskRow(task:OfficeSnapshot['tasks'][number]):string {
     const kind=isWorkKind(task.action)?task.action:null;
@@ -148,11 +175,9 @@ export function mountComputer(container:HTMLElement, bridge:OfficeBridge, option
   function sheetNumbers():{total:number;capacity:number;remaining:number;done:number;open:number;reserved:number} {
     const total=sheetRows.reduce((sum,row)=>sum+row.units*row.minutes,0);
     const now=minutesAt(snapshot.time);
-    // Coworkers' routines and asynchronous handovers do not consume the player's capacity.
-    // Merge real personal reservations so overlapping commitments are counted only once.
-    const intervals=snapshot.calendar.filter(e=>!['Team routine','Delegated','Delivered','resolved','missed','Focus','Shift'].includes(e.kind)).map(e=>[Math.max(now,minutesAt(e.start)),Math.min(1020,minutesAt(e.end))]).filter(([start,end])=>Number.isFinite(start)&&Number.isFinite(end)&&end>start).sort((a,b)=>a[0]-b[0]);
-    let reserved=0,lastEnd=now;
-    for(const [start,end] of intervals){reserved+=Math.max(0,end-Math.max(start,lastEnd));lastEnd=Math.max(lastEnd,end);}
+    // Only blocking current-day reservations consume the player's shift capacity.
+    // Informational deadlines, routines, delegated work and evening plans remain non-blocking.
+    const reserved=computeReservedShiftMinutes(schedule.entries,now,snapshot.day);
     const capacity=snapshot.phase==='office'?Math.max(0,17*60-now-reserved):0;
     return {total,capacity,remaining:capacity-total,done:snapshot.tasks.filter(t=>t.done).length,open:snapshot.tasks.filter(t=>!t.done).length,reserved};
   }
@@ -171,6 +196,7 @@ export function mountComputer(container:HTMLElement, bridge:OfficeBridge, option
     const focusData=focused?{id:focused.id,data:{...focused.dataset}}:null;
     const scroll=[...shell.querySelectorAll<HTMLElement>('.mos-app-content,.mos-detail-pane,.mos-list-pane,.mos-chat-feed')].map(el=>({className:el.className,top:el.scrollTop}));
     snapshot=bridge.getSnapshot();
+    schedule=options.getSchedule?options.getSchedule():aggregateSchedule({office:snapshot});
     const countUnread=snapshot.messages.filter(m=>!m.read).length;
     const countCases=snapshot.cases.filter(c=>c.status==='open').length;
     const app=APPS.find(a=>a.id===active)!;
@@ -187,6 +213,11 @@ export function mountComputer(container:HTMLElement, bridge:OfficeBridge, option
     if(!target||!shell.contains(target)||target.disabled)return;
     const d=target.dataset;
     if(d.app){active=d.app as ComputerApp;showDetail=false;localNotice='';render();return;}
+    if(d.calDay){const dayNum=Number(d.calDay);if(Number.isInteger(dayNum)){selectedCalendarDay=dayNum;render();}return;}
+    if(d.calJump==='projects'){options.onProjects?.();return;}
+    if(d.calJump==='politics'){options.onPolitics?.();return;}
+    if(d.calJump==='floor'){options.onFloor?.();return;}
+    if(d.calJump==='evening'){options.onEvening?.();return;}
     if(d.ui==='projects'){options.onProjects?.();return;}
     if(d.ui==='politics'){options.onPolitics?.();return;}
     if(d.ui==='close'){options.onClose();return;}
