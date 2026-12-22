@@ -33,7 +33,7 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
  #studio-mobile-next{flex:1;min-width:0;text-align:left;font-size:16px}#studio-mobile-more{min-width:78px;font-size:16px}
  body .studio-nav,body .studio-camera,body .studio-objective,body .studio-floor-caption,body .studio-guide,body .studio-living-controls,body .studio-footer{display:none}
  body.studio-is-building .studio-mobile-bar{display:none}
- body .studio-story-invitation{bottom:110px;max-width:calc(100vw - 24px)}
+ body .studio-story-invitation{top:auto;bottom:110px;max-width:calc(100vw - 24px)}
  body .studio-header{right:12px;left:12px;gap:10px}body .studio-day{top:65px}body .studio-clock-controls{top:68px}
  body .studio-alert{top:220px;font-size:14px;max-width:calc(100vw - 24px)}
 }
