@@ -5,20 +5,25 @@ import { StudioEngine } from '../src/studio-engine.ts';
 
 type FakeCanvas2D = {
   fillStyle: string;
+  strokeStyle: string;
+  lineWidth: number;
   textBaseline: string;
   textAlign: string;
   font: string;
   globalAlpha: number;
   fillTextCalls: string[];
   fillRect: (...args: number[]) => void;
+  strokeRect: (...args: number[]) => void;
   fillText: (text: string, ...args: number[]) => void;
   measureText: (text: string) => { width: number };
   setTransform: (...args: number[]) => void;
   beginPath: () => void;
   moveTo: (...args: number[]) => void;
   lineTo: (...args: number[]) => void;
+  bezierCurveTo: (...args: number[]) => void;
   closePath: () => void;
   fill: () => void;
+  stroke: () => void;
   save: () => void;
   restore: () => void;
   clip: () => void;
@@ -29,20 +34,25 @@ type FakeCanvas2D = {
 function makeFake2DContext(): FakeCanvas2D {
   const ctx: FakeCanvas2D = {
     fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
     textBaseline: 'alphabetic',
     textAlign: 'start',
     font: '',
     globalAlpha: 1,
     fillTextCalls: [],
     fillRect() {},
+    strokeRect() {},
     fillText(text: string) { ctx.fillTextCalls.push(text); },
     measureText(text: string) { return { width: text.length * 10 }; },
     setTransform() {},
     beginPath() {},
     moveTo() {},
     lineTo() {},
+    bezierCurveTo() {},
     closePath() {},
     fill() {},
+    stroke() {},
     save() {},
     restore() {},
     clip() {},
