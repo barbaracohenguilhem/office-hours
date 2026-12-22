@@ -21,9 +21,9 @@ import { dispatchShortcut } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
 import type { StudioAction,StudioFurnitureKind,StudioResult } from './studio-contract';
+import { escapeHtml as esc } from './html-escape';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
-const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const money=(value:number)=>`${value<0?'−':''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;
 const app=$('#studio-app'),modal=$('#studio-modal'),labels=$('#studio-labels'),canvas=$<HTMLCanvasElement>('#studio-world');
 let restored:unknown=null, storageOK=true;

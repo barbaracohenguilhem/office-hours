@@ -1,3 +1,5 @@
+import { escapeHtml as esc } from './html-escape.ts';
+
 export type ShortcutMode = 'office' | 'studio';
 export type ShortcutScope = 'gameplay' | 'build';
 
@@ -187,15 +189,6 @@ export type ShortcutHandlers = Partial<Record<ShortcutActionId, (event: Shortcut
 export interface DispatchShortcutOptions {
   scope?: ShortcutScope;
 }
-
-const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[char]!));
 
 /** Returns all shortcut bindings for a mode, optionally filtered by scope. */
 export function getShortcutsForMode(

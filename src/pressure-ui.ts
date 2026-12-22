@@ -3,6 +3,7 @@ import type {
   PressureProjectView, PressureSnapshot, PressureStageView, ProjectScope, WorkApproach,
 } from './pressure-contract';
 import { createLiveRegion } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import './pressure-ui.css';
 
 export type PressureTab = 'work' | 'pace' | 'record';
@@ -13,7 +14,6 @@ export interface PressureOptions {
   initialTab?: PressureTab;
 }
 
-const esc=(value:unknown):string=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const num=(value:number):number=>Number.isFinite(value)?Math.round(value*10)/10:0;
 const pct=(value:number):number=>Math.max(0,Math.min(100,num(value)));
 const quality=(value:number):string=>`${num(value*100)}%`;

@@ -1,4 +1,5 @@
 import { createLiveRegion, renderProgressBar } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import type { FloorEngine } from './floor-engine';
 import type { FloorUpgrade } from './floor-state';
 import type { Department, OfficeBridge, OfficeCase, OfficePolicy } from './office-contract';
@@ -38,9 +39,6 @@ export interface WorkdayDeskOptions {
   onTravelDepartment: (department: Department) => void;
   onOpenChat: (npcId: string) => void;
 }
-
-const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const pct = (value: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
 const cash = (value: number): string => `${value < 0 ? '−' : ''}$${Math.abs(Math.round(value)).toLocaleString('en-US')}`;

@@ -1,8 +1,8 @@
 import { PersonalLife, VALUES, PROJECTS, NPC_LIVES, PEOPLE, LIFE_ACTIONS, type Value, type Pursuit, type PersonalAction } from './personal-life';
 import type { ActionResult } from './simulation';
 import { createLiveRegion } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import './personal-life.css';
-const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Tab='today'|'pursuits'|'people'|'memories';
 export function mountPersonalLife(host:HTMLElement,life:PersonalLife,onResult:(r:ActionResult)=>void,onEvening:()=>void,initial:Tab='today',perform?:(action:PersonalAction)=>boolean){
  let tab=initial,notice='',disposed=false,index=0;let handlers=new Map<string,()=>void>();

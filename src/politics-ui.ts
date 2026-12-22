@@ -5,6 +5,7 @@ import type {
   PoliticsEncounter, PoliticsVerdict,
 } from './politics-contract';
 import { createLiveRegion } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import './politics-ui.css';
 
 export type PoliticsTab = 'promotion' | 'notes' | 'results';
@@ -19,7 +20,6 @@ export interface OverheardOptions {
   onClose?: () => void;
 }
 
-const esc = (value:unknown):string => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const signed = (n:number):string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n * 10) / 10)}`;
 const safeNumber = (n:number):number => Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
 const policyLabel = (policy:OfficePolicy):string => ({craft:'Quality & craft',balanced:'A healthier team',growth:'Growth & delivery'})[policy];

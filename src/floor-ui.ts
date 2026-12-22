@@ -1,7 +1,7 @@
 import type { ActionResult } from './simulation';
 import type { FloorEngine } from './floor-engine';
 import { FLOOR_DEFINITIONS } from './floor-engine';
-const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+import { escapeHtml as esc } from './html-escape';
 export function renderFloorBoard(host:HTMLElement,engine:FloorEngine,options:{onGo:()=>void;onResult:(r:ActionResult)=>void;onRefresh:()=>void}){
  const s=engine.getSnapshot(),a=s.active;let mode:'carry'|'extend'=a?.step===2?'extend':'carry';
  host.classList.add('floor-board');

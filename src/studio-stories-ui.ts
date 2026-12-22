@@ -1,8 +1,8 @@
 import type { StudioData } from './studio-contract';
 import type { StudioStoryKind, StudioStoryMemory, StudioStoryView } from './studio-stories-contract';
 import { getStudioStoryViews } from './studio-stories';
+import { escapeHtml as esc } from './html-escape';
 
-const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 const initials = (name: string): string => name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => Array.from(part)[0] ?? '').join('').toUpperCase();
 const quotation = (value: string): string => /^[“"‘]/.test(value.trim()) ? esc(value) : `“${esc(value)}”`;
 const places = { coffee: 'By the coffee machine', meeting: 'Around the table', desk: 'At the desk', entrance: 'At the door' };

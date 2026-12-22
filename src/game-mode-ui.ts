@@ -1,7 +1,7 @@
 import {GAME_MODES,SEPARATE_STORIES,sharedTerms,modeProgress,switchGameMode,type GameMode} from './game-modes';
 import {officeVault,studioVault} from './save-vault';
+import {escapeHtml as esc} from './html-escape';
 import './game-chrome.css';
-const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function modeGuide(mode:GameMode):string{
  const info=GAME_MODES[mode];
  return `<section class="game-mode-guide" aria-label="${esc(info.name)} goals"><span class="game-eyebrow">OFFICE HOURS / ${esc(info.name.toUpperCase())}</span><h3>${esc(info.role)}</h3><p>${esc(info.goal)}</p><p>${esc(info.money)}</p><details><summary>Familiar controls, a different responsibility</summary><dl>${sharedTerms(mode).map(item=>`<div><dt>${esc(item.term)}</dt><dd>${esc(item.meaning)}</dd></div>`).join('')}</dl></details></section>`;

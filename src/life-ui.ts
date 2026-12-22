@@ -1,8 +1,8 @@
 import {reactionWhy} from './world-reactions';
 import type { OfficeBridge, Department, OfficeAction } from './office-contract';
 import type { ActionResult } from './simulation';
+import { escapeHtml as esc } from './html-escape';
 
-const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Result=(r:ActionResult)=>void;
 
 export function renderCoworkers(host:HTMLElement,life:OfficeBridge,onMeet:(id:string,topic?:string)=>void){

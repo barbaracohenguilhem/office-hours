@@ -3,6 +3,7 @@ import type { OfficeBridge, OfficeSnapshot, OfficeAction, OfficeChoice, Coworker
 import type { WorkdayTab } from './workday-bridge';
 import { aggregateSchedule, type AggregatedSchedule, type ScheduleActionTarget, type ScheduleEntry } from './schedule-aggregator';
 import { createLiveRegion } from './a11y-ui';
+import { escapeHtml as esc } from './html-escape';
 import './computer.css';
 
 export type ComputerApp = 'mail' | 'chat' | 'calendar' | 'journal';
@@ -38,8 +39,6 @@ const GLYPHS: Record<string, string> = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
 };
-const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const icon = (name: string): string =>
   `<svg class="mos-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[name] || GLYPHS.work}</svg>`;
 const percent = (n: number): number => Math.max(0, Math.min(100, Math.round(Number.isFinite(n) ? n : 0)));

@@ -1,6 +1,6 @@
 import {SaveVault,parseGame,exportGame,lastSaved} from './save-vault';
+import {escapeHtml as esc} from './html-escape';
 import './save-ui.css';
-const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 /** Validates and previews first; only an explicit second click can replace local progress. */
 export function mountSaveUI(host:HTMLElement,vault:SaveVault,current:()=>string|null,normalize:(value:unknown)=>string,onRestore:(raw:string)=>void):()=>void{
  let disposed=false,url:string|null=null,pending:string|null=null;
