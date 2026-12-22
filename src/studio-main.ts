@@ -16,6 +16,7 @@ import { mountFloorWorkbench } from './floor-workbench';
 import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioStoryBusy } from './studio-stories';
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
+import { reconcileStudioLabels, type StudioOverlayLabel } from './studio-labels';
 import './studio-stories-ui.css';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
 
@@ -36,7 +37,7 @@ let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
 let pointerDown:{x:number;y:number}|null=null;
 let guideDismissed=!!restored;
-let lastWorkerMarkup='';
+const labelNodes=new Map<string,HTMLElement>();
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
 const sound=new StudioSound();
@@ -173,7 +174,7 @@ function openModal(title:string,kicker:string,closable=true,wide=false){
  requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
 }
 function disposePanel(){panelCleanup?.();panelCleanup=null;workbenchCleanup?.();workbenchCleanup=null;document.body.classList.remove('studio-workbench-open','studio-story-open');if(focusedStoryId){focusedStoryId=null;scene.focusStory(null);}}
-function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
+function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(started&&!activeBuild)labels.hidden=false;if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
 function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
@@ -280,14 +281,22 @@ window.addEventListener('resize',()=>scene?.resize());window.addEventListener('p
 function updateWorkerLabels(){
  if(!started||modalOpen||activeBuild){labels.hidden=true;return;}labels.hidden=false;
  const visible=scene.getWorkers().filter(worker=>worker.x>30&&worker.x<innerWidth-30&&worker.y>145&&worker.y<innerHeight-160);
- let markup=visible.map(worker=>{const person=engine.state.workers.find(w=>w.id===worker.id);if(!person)return'';const project=engine.state.projects.find(p=>p.id===person.projectId);const session=engine.state.life?.sessions.find(item=>item.workerIds.includes(person.id));const remaining=session?Math.max(0,Math.ceil(session.ends-((engine.state.day-1)*480+engine.state.minute))):0;const status=session?`${session.kind==='training'?'Practising '+session.skill:session.kind==='mediation'?'Working things out':session.kind==='project-review'?'Client review':'Client check-in'} · ${remaining} min`:person.onBreak?'Taking a break':project&&['Working','Planning','Reviewing work'].includes(worker.activity)?`${Math.floor(project.workDone/project.workTotal*100)}% · ${project.brief.skill}`:worker.activity;return`<button class="studio-person ${session?'in-session':person.fatigue>75?'tired':''}" data-person="${esc(worker.id)}" style="left:${Math.round(worker.x)}px;top:${Math.round(worker.y)}px" aria-label="${esc(person.name+' · '+status)}"><span>${esc(person.founder?'You':person.name)}</span><small>${esc(status)}</small></button>`;}).join('');
+ const items:StudioOverlayLabel[]=[];
+ for(const worker of visible){
+  const person=engine.state.workers.find(w=>w.id===worker.id);if(!person)continue;
+  const project=engine.state.projects.find(p=>p.id===person.projectId);
+  const session=engine.state.life?.sessions.find(item=>item.workerIds.includes(person.id));
+  const remaining=session?Math.max(0,Math.ceil(session.ends-((engine.state.day-1)*480+engine.state.minute))):0;
+  const status=session?`${session.kind==='training'?'Practising '+session.skill:session.kind==='mediation'?'Working things out':session.kind==='project-review'?'Client review':'Client check-in'} · ${remaining} min`:person.onBreak?'Taking a break':project&&['Working','Planning','Reviewing work'].includes(worker.activity)?`${Math.floor(project.workDone/project.workTotal*100)}% · ${project.brief.skill}`:worker.activity;
+  items.push({key:`person:${worker.id}`,kind:'person',id:worker.id,x:worker.x,y:worker.y,name:person.founder?'You':person.name,status,ariaLabel:`${person.name} · ${status}`,tone:session?'in-session':person.fatigue>75?'tired':'default'});
+ }
  const board=scene.getProductionBoardLabel?.();
- if(board&&board.x>80&&board.x<innerWidth-80&&board.y>120&&board.y<innerHeight-155)markup+=`<button class="studio-board-label" data-production-board style="left:${Math.round(board.x)}px;top:${Math.round(board.y)}px" aria-label="Open production board"><span>PRODUCTION</span><strong>${esc(board.label)}</strong></button>`;
+ if(board&&board.x>80&&board.x<innerWidth-80&&board.y>120&&board.y<innerHeight-155)items.push({key:'board',kind:'board',x:board.x,y:board.y,label:board.label,ariaLabel:'Open production board'});
  const marker=scene.getStoryMarker();
- if(marker&&marker.x>50&&marker.x<innerWidth-50&&marker.y>150&&marker.y<innerHeight-130)markup+=`<button class="studio-story-marker" data-story="${esc(marker.storyId)}" style="left:${Math.round(marker.x)}px;top:${Math.round(marker.y)}px" aria-label="Focus on ${esc(marker.title)}">${icon('story')}<span>Listen</span></button>`;
+ if(marker&&marker.x>50&&marker.x<innerWidth-50&&marker.y>150&&marker.y<innerHeight-130)items.push({key:`story:${marker.storyId}`,kind:'story',storyId:marker.storyId,x:marker.x,y:marker.y,ariaLabel:`Focus on ${marker.title}`,iconMarkup:icon('story')});
  const whisper=getStudioWhispers(engine.state)[0],speaker=whisper&&visible.find(worker=>worker.id===whisper.workerId);
- if(speaker&&!marker)markup+=`<div class="studio-whisper" style="left:${Math.round(speaker.x)}px;top:${Math.round(speaker.y+10)}px"><q>${esc(whisper.text)}</q></div>`;
- if(markup!==lastWorkerMarkup){lastWorkerMarkup=markup;labels.innerHTML=markup;}
+ if(speaker&&!marker)items.push({key:'whisper',kind:'whisper',x:speaker.x,y:speaker.y+10,text:whisper.text});
+ reconcileStudioLabels(labels,labelNodes,items,{fallbackFocus:()=>{const objective=document.getElementById('studio-objective');if(objective&&objective.offsetParent!==null)return objective;return document.getElementById('studio-story-invitation')??objective;}});
 }
 function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
