@@ -32,6 +32,7 @@ let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
 let visualTime=0,lastFrame=performance.now(),hudClock=0,saveClock=0,lastPhase=engine.state.phase;
 let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
+let keepPlacing=true;
 let pointerDown:{x:number;y:number}|null=null;
 let guideDismissed=!!restored;
 let lastWorkerMarkup='';
@@ -51,6 +52,7 @@ function notify(title:string,message:string,bad=false){const host=$('#studio-toa
 function receive(result:StudioResult){for(const log of engine.state.logs)seenLogs.add(log.id);notify(result.title,result.message,!result.ok);save();syncView();if(engine.state.phase!=='playing')checkPhase();}
 function resultAction(action:StudioAction){
  if(action.type==='dismiss'){const person=engine.state.workers.find(w=>w.id===action.id);if(!person)return;confirmAction(`Let ${person.name} go?`,`Pay ${money(person.salary)} severance. Team morale falls by 4; reassign their unfinished work.`,()=>applyAction(action),'Confirm dismissal');return;}
+ if(action.type==='sell'){const item=engine.state.furniture.find(f=>f.id===action.id);if(!item)return;const catalog=engine.getSnapshot().catalog.find(c=>c.kind===item.kind),price=catalog?.price??0,refund=Math.round(price*.6),loss=price-refund;confirmAction(`Sell ${catalog?.name??item.kind}?`,`Receive ${money(refund)} (60% resale refund) and lose ${money(loss)} (40% of the ${money(price)} purchase price).`,()=>applyAction(action),'Confirm sale');return;}
  applyAction(action);
 }
 function applyAction(action:StudioAction){const result=engine.act(action);receive(result);if(result.ok&&['train','bond-session','client-care','stage-review'].includes(action.type)){closeModal();return;}if(modalOpen&&currentPanel&&engine.state.phase==='playing')showPanel(currentPanel,selectedFurniture);}
@@ -202,38 +204,103 @@ function openManual(projectId:string){
  const body=openModal(project.brief.title,'FOUNDER / HANDS ON',true,true);document.body.classList.add('studio-workbench-open');let completed=false;
  workbenchCleanup=mountFloorWorkbench(body,{kind,seed:engine.state.seed+project.id.split('').reduce((sum,c)=>sum+c.charCodeAt(0),0)+engine.state.day*17,difficulty:project.requiredQuality>=80?'demanding':'standard',title:`Focus session · ${project.brief.title}`,onCancel:closeModal,onComplete:quality=>{if(completed)return;completed=true;closeModal();receive(engine.act({type:'manual',projectId,quality}));}});
 }
+function findNearestValidTile(kind:StudioFurnitureKind,fromCol:number,fromRow:number,rotation:0|1):{col:number;row:number;rotation:0|1}|null{
+ const snap=engine.getSnapshot();
+ for(const rot of [rotation,rotation?0:1] as const){
+  let best:{col:number;row:number;rotation:0|1;dist:number}|null=null;
+  for(let row=0;row<snap.rows;row++)for(let col=0;col<snap.cols;col++){
+   if(!engine.canPlace(kind,col,row,rot).ok)continue;
+   const dist=Math.abs(col-fromCol)+Math.abs(row-fromRow);
+   if(!best||dist<best.dist)best={col,row,rotation:rot,dist};
+  }
+  if(best)return {col:best.col,row:best.row,rotation:best.rotation};
+ }
+ return null;
+}
+function runBuildHistory(type:'undo-build'|'redo-build'){
+ if(!started||engine.state.phase!=='playing'||modalOpen)return;
+ const snap=engine.getSnapshot();
+ if(type==='undo-build'?!snap.canUndoBuild:!snap.canRedoBuild)return;
+ const r=engine.act({type});
+ if(activeBuild?.id&&!engine.state.furniture.some(f=>f.id===activeBuild!.id))cancelBuild();
+ receive(r);
+}
 function beginBuild(kind:StudioFurnitureKind){
- closeModal();const snap=engine.getSnapshot();activeBuild={kind,col:0,row:0,rotation:0};
- outer:for(let row=0;row<snap.rows;row++)for(let col=0;col<snap.cols;col++)if(engine.canPlace(kind,col,row,0).ok){activeBuild.col=col;activeBuild.row=row;break outer;}
+ closeModal();const next=findNearestValidTile(kind,0,0,0);activeBuild={kind,col:next?.col??0,row:next?.row??0,rotation:next?.rotation??0};
  scene.setBuildMode(true);guideDismissed=true;syncView();updateGhost();$('#studio-build-confirm')?.focus();
 }
 function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
 function cancelBuild(){if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
-function updateGhost(){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(engine.getSnapshot().catalog.find(item=>item.kind===b.kind)?.price||0)}`:valid.reason;}
+function updateGhost(){
+ if(!activeBuild)return;
+ const b=activeBuild,snap=engine.getSnapshot(),price=snap.catalog.find(item=>item.kind===b.kind)?.price||0;
+ const valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id),canAfford=!!b.id||snap.state.cash>=price;
+ scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok&&canAfford);
+ const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok||!canAfford;
+ const note=$('#studio-build-note');if(note)note.textContent=!canAfford?`Not enough cash (${money(price)} needed)`:valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(price)}`:valid.reason;
+ const undoBtn=$<HTMLButtonElement>('#studio-build-undo');if(undoBtn)undoBtn.disabled=!snap.canUndoBuild;
+ const redoBtn=$<HTMLButtonElement>('#studio-build-redo');if(redoBtn)redoBtn.disabled=!snap.canRedoBuild;
+ const toggleBtn=$<HTMLButtonElement>('#studio-keep-placing');if(toggleBtn){toggleBtn.setAttribute('aria-checked',String(keepPlacing));toggleBtn.classList.toggle('is-on',keepPlacing);}
+ const cancelBtn=$<HTMLButtonElement>('#studio-build-cancel');if(cancelBtn)cancelBtn.textContent=!b.id&&keepPlacing?'Done':'Cancel';
+}
 function renderBuildDock(){
- const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,item=engine.getSnapshot().catalog.find(i=>i.kind===b.kind);
- const signature=`${b.kind}:${b.id||''}`;if(dock.dataset.signature!==signature||!dock.innerHTML){dock.dataset.signature=signature;dock.innerHTML=`<div><span class="studio-kicker">${b.id?'REARRANGE':'BUILD MODE'}</span><strong>${esc(item?.name||b.kind)}</strong><p id="studio-build-note"></p></div><div class="studio-build-directions" aria-label="Move placement cursor"><button data-grid="0,-1" aria-label="Move placement back">↑</button><button data-grid="-1,0" aria-label="Move placement left">←</button><button data-grid="0,1" aria-label="Move placement forward">↓</button><button data-grid="1,0" aria-label="Move placement right">→</button></div><button id="studio-build-rotate" class="studio-secondary">Rotate <kbd>R</kbd></button><button id="studio-build-confirm" class="studio-primary">${b.id?'Move here':'Place here'}</button><button id="studio-build-cancel" class="studio-secondary">Cancel</button><small>Tap a floor tile · Arrows move · Enter confirms</small>`;
- $('#studio-build-rotate').onclick=()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}};$('#studio-build-confirm').onclick=commitBuild;$('#studio-build-cancel').onclick=()=>{cancelBuild();syncView();};dock.querySelectorAll<HTMLButtonElement>('[data-grid]').forEach(button=>button.onclick=()=>{const [x,z]=button.dataset.grid!.split(',').map(Number);moveGhost(x,z);});}
+ const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,snap=engine.getSnapshot(),item=snap.catalog.find(i=>i.kind===b.kind);
+ const signature=`${b.kind}:${b.id||''}`;if(dock.dataset.signature!==signature||!dock.innerHTML){dock.dataset.signature=signature;dock.innerHTML=`<div><span class="studio-kicker">${b.id?'REARRANGE':'BUILD MODE'}</span><strong>${esc(item?.name||b.kind)}</strong><p id="studio-build-note"></p></div><div class="studio-build-directions" role="group" aria-label="Move placement cursor"><button data-grid="0,-1" aria-label="Move placement back">↑</button><button data-grid="-1,0" aria-label="Move placement left">←</button><button data-grid="0,1" aria-label="Move placement forward">↓</button><button data-grid="1,0" aria-label="Move placement right">→</button></div>${b.id?'':`<button id="studio-keep-placing" type="button" class="studio-secondary studio-build-toggle ${keepPlacing?'is-on':''}" role="switch" aria-checked="${keepPlacing}"><i></i><span>Keep placing</span></button>`}<button id="studio-build-undo" type="button" class="studio-secondary">Undo <kbd>Ctrl+Z</kbd></button><button id="studio-build-redo" type="button" class="studio-secondary">Redo <kbd>Ctrl+Y</kbd></button><button id="studio-build-rotate" type="button" class="studio-secondary">Rotate <kbd>R</kbd></button><button id="studio-build-confirm" type="button" class="studio-primary">${b.id?'Move here':'Place here'}</button><button id="studio-build-cancel" type="button" class="studio-secondary">${!b.id&&keepPlacing?'Done':'Cancel'}</button><small>Tap a floor tile · Arrows move · Enter confirms · Alt+click clones · Ctrl+Z undoes</small>`;
+ $('#studio-build-rotate').onclick=()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}};$('#studio-build-confirm').onclick=commitBuild;$('#studio-build-cancel').onclick=()=>{cancelBuild();syncView();};$('#studio-build-undo').onclick=()=>runBuildHistory('undo-build');$('#studio-build-redo').onclick=()=>runBuildHistory('redo-build');const toggle=$<HTMLButtonElement>('#studio-keep-placing');if(toggle)toggle.onclick=()=>{keepPlacing=!keepPlacing;updateGhost();};dock.querySelectorAll<HTMLButtonElement>('[data-grid]').forEach(button=>button.onclick=()=>{const [x,z]=button.dataset.grid!.split(',').map(Number);moveGhost(x,z);});}
  updateGhost();
 }
 function moveGhost(dx:number,dz:number){if(!activeBuild)return;const snap=engine.getSnapshot();activeBuild.col=Math.max(0,Math.min(snap.cols-1,activeBuild.col+dx));activeBuild.row=Math.max(0,Math.min(snap.rows-1,activeBuild.row+dz));updateGhost();}
-function commitBuild(){if(!activeBuild)return;const b={...activeBuild};const action:StudioAction=b.id?{type:'move',id:b.id,col:b.col,row:b.row,rotation:b.rotation}:{type:'place',kind:b.kind,col:b.col,row:b.row,rotation:b.rotation};const r=engine.act(action);if(r.ok){cancelBuild();guideDismissed=true;}receive(r);}
-function handlePick(clientX:number,clientY:number){
+function commitBuild(){
+ if(!activeBuild)return;
+ const b={...activeBuild};
+ const action:StudioAction=b.id?{type:'move',id:b.id,col:b.col,row:b.row,rotation:b.rotation}:{type:'place',kind:b.kind,col:b.col,row:b.row,rotation:b.rotation};
+ const r=engine.act(action);
+ if(r.ok){
+  guideDismissed=true;
+  if(b.id){cancelBuild();}
+  else{
+   const snap=engine.getSnapshot(),price=snap.catalog.find(item=>item.kind===b.kind)?.price||0;
+   const next=keepPlacing&&snap.state.cash>=price?findNearestValidTile(b.kind,b.col,b.row,b.rotation):null;
+   if(next)activeBuild={kind:b.kind,col:next.col,row:next.row,rotation:next.rotation};
+   else cancelBuild();
+  }
+ }
+ receive(r);
+}
+function handlePick(clientX:number,clientY:number,altKey=false){
  if(modalOpen||!started||engine.state.phase!=='playing')return;
  const picked=scene.pick(clientX,clientY);if(!picked)return;
- if(activeBuild){activeBuild.col=picked.col;activeBuild.row=picked.row;updateGhost();return;}
+ if(activeBuild){
+  if(altKey&&picked.furnitureId){
+   const target=engine.state.furniture.find(f=>f.id===picked.furnitureId);
+   if(target){
+    const catalog=engine.getSnapshot().catalog.find(c=>c.kind===target.kind),price=catalog?.price??0;
+    if(engine.state.cash<price){notify('Not enough cash',`${catalog?.name??target.kind} costs ${money(price)}.`,true);return;}
+    activeBuild={kind:target.kind,col:picked.col,row:picked.row,rotation:target.rotation};
+    scene.setSelection(null);
+    renderBuildDock();
+    return;
+   }
+  }
+  activeBuild.col=picked.col;activeBuild.row=picked.row;updateGhost();return;
+ }
  if(picked.keepsakeShelf){showChronicle('meridian');return;}
  if(picked.workerId){const story=getStudioStoryViews(engine.state).find(view=>view.status==='decision'&&view.workerIds.includes(picked.workerId!));if(story)showStory(story.id);else showPanel('team');return;}
  if(picked.furnitureId){scene.setSelection(picked.furnitureId);showPanel('furniture',picked.furnitureId);return;}
 }
 canvas.addEventListener('pointerdown',e=>{pointerDown={x:e.clientX,y:e.clientY};});
-canvas.addEventListener('pointerup',e=>{if(pointerDown&&Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y)<10)handlePick(e.clientX,e.clientY);pointerDown=null;});
+canvas.addEventListener('pointerup',e=>{if(pointerDown&&Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y)<10)handlePick(e.clientX,e.clientY,e.altKey);pointerDown=null;});
 canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touch'||modalOpen)return;const pick=scene.pick(e.clientX,e.clientY);if(pick){activeBuild.col=pick.col;activeBuild.row=pick.row;updateGhost();}});
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
  if(e.key==='Escape'){if(modalOpen){closeModal();return;}if(activeBuild){cancelBuild();syncView();return;}togglePause();return;}
- if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement||modalOpen)return;
+ if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement||(e.target instanceof HTMLElement&&e.target.isContentEditable)||modalOpen)return;
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&started&&engine.state.phase==='playing'){
+  const modKey=e.key.toLowerCase();
+  if(modKey==='z'&&!e.shiftKey){e.preventDefault();runBuildHistory('undo-build');return;}
+  if((modKey==='z'&&e.shiftKey)||(modKey==='y'&&!e.shiftKey)){e.preventDefault();runBuildHistory('redo-build');return;}
+ }
  if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
  if(activeBuild){const dirs:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(dirs[e.key]){e.preventDefault();moveGhost(...dirs[e.key]);}if(e.key.toLowerCase()==='r'){e.preventDefault();activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}if(e.key==='Enter'){e.preventDefault();commitBuild();}return;}
  if(!started||e.repeat)return;const key=e.key.toLowerCase();if(key===' '){e.preventDefault();togglePause();}if(key==='b')showPanel('build');if(key==='p')showPanel('projects');if(key==='t')showPanel('team');if(key==='m')showPanel('market');if(key==='q')scene.rotate(-Math.PI/4);if(key==='r')scene.rotate(Math.PI/4);

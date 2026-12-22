@@ -96,3 +96,147 @@ test('legal overspending and ignored promises exhaust the rescue credit and clos
 test('saved identifiers cannot collide with the next purchased item',()=>{
  const e=new StudioEngine();const raw=JSON.parse(e.save());raw.serial=1;raw.furniture[2].id='furniture-900';const loaded=new StudioEngine(raw);assert.ok(loaded.state.serial>900);assert.equal(loaded.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);assert.equal(new Set(loaded.state.furniture.map(f=>f.id)).size,loaded.state.furniture.length);
 });
+
+test('build undo and redo reverse place, move, and sell with exact cash and desk invariants',()=>{
+ const e=new StudioEngine();
+ assert.equal(e.getSnapshot().canUndoBuild,false);
+ assert.equal(e.getSnapshot().canRedoBuild,false);
+ assert.equal(e.act({type:'undo-build'}).ok,false);
+ assert.equal(e.act({type:'redo-build'}).ok,false);
+
+ // Place -> Undo -> Redo
+ const startCash=e.state.cash;
+ const startCount=e.state.furniture.length;
+ assert.equal(e.act({type:'place',kind:'desk',col:0,row:0,rotation:0}).ok,true);
+ const placed=e.state.furniture.at(-1)!;
+ assert.equal(e.state.cash,startCash-240);
+ assert.equal(e.getSnapshot().canUndoBuild,true);
+ assert.equal(e.getSnapshot().canRedoBuild,false);
+
+ assert.equal(e.act({type:'undo-build'}).ok,true);
+ assert.equal(e.state.cash,startCash);
+ assert.equal(e.state.furniture.length,startCount);
+ assert.equal(e.getSnapshot().canUndoBuild,false);
+ assert.equal(e.getSnapshot().canRedoBuild,true);
+
+ assert.equal(e.act({type:'redo-build'}).ok,true);
+ assert.equal(e.state.cash,startCash-240);
+ assert.equal(e.state.furniture.at(-1)?.id,placed.id);
+ assert.equal(e.getSnapshot().canUndoBuild,true);
+ assert.equal(e.getSnapshot().canRedoBuild,false);
+
+ // Move -> Undo -> Redo
+ assert.equal(e.act({type:'move',id:placed.id,col:0,row:2,rotation:1}).ok,true);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.col,0);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.row,2);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.rotation,1);
+
+ assert.equal(e.act({type:'undo-build'}).ok,true);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.col,0);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.row,0);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.rotation,0);
+
+ assert.equal(e.act({type:'redo-build'}).ok,true);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.row,2);
+ assert.equal(e.state.furniture.find(f=>f.id===placed.id)?.rotation,1);
+
+ // Sell -> Undo -> Redo (preserving original id and assignDesks)
+ const cashBeforeSell=e.state.cash;
+ const founderBefore=e.state.workers[0].deskId;
+ assert.equal(e.act({type:'sell',id:'desk-founder'}).ok,true);
+ assert.equal(e.state.cash,cashBeforeSell+Math.round(240*0.6));
+ assert.equal(e.state.furniture.some(f=>f.id==='desk-founder'),false);
+ assert.ok(e.state.workers[0].deskId && e.state.workers[0].deskId!=='desk-founder');
+
+ assert.equal(e.act({type:'undo-build'}).ok,true);
+ assert.equal(e.state.cash,cashBeforeSell);
+ const restoredDesk=e.state.furniture.find(f=>f.id==='desk-founder');
+ assert.ok(restoredDesk);
+ assert.equal(restoredDesk.col,1);
+ assert.equal(restoredDesk.row,1);
+ assert.ok(e.state.workers[0].deskId);
+ assert.ok(founderBefore);
+
+ // Redo sell -> Undo sell -> New build action clears redo stack
+ assert.equal(e.getSnapshot().canRedoBuild,true);
+ assert.equal(e.act({type:'redo-build'}).ok,true);
+ assert.equal(e.state.furniture.some(f=>f.id==='desk-founder'),false);
+ assert.equal(e.act({type:'undo-build'}).ok,true);
+ assert.equal(e.state.furniture.some(f=>f.id==='desk-founder'),true);
+ assert.equal(e.getSnapshot().canRedoBuild,true);
+ assert.equal(e.act({type:'place',kind:'plant',col:5,row:4,rotation:0}).ok,true);
+ assert.equal(e.getSnapshot().canRedoBuild,false);
+
+ // Save schema remains unchanged and does not persist build history
+ const saved=JSON.parse(e.save());
+ assert.equal('undoStack' in saved,false);
+ assert.equal('redoStack' in saved,false);
+ const reloaded=new StudioEngine(saved);
+ assert.equal(reloaded.getSnapshot().canUndoBuild,false);
+ assert.equal(reloaded.getSnapshot().canRedoBuild,false);
+});
+
+test('undo sell fails gracefully on insufficient cash or occupied footprint, and undo move checks layoutValid',()=>{
+ const e=new StudioEngine();
+ assert.equal(e.act({type:'sell',id:'coffee-start'}).ok,true);
+ const resale=Math.round(130*0.6);
+ // Insufficient cash
+ e.state.cash=resale-1;
+ assert.equal(e.act({type:'undo-build'}).ok,false);
+ assert.equal(e.state.furniture.some(f=>f.id==='coffee-start'),false);
+ assert.equal(e.getSnapshot().canUndoBuild,true);
+
+ // Occupied footprint blocks restoring sold item
+ e.state.cash=1000;
+ e.state.furniture.push({id:'blocker',kind:'plant',col:5,row:0,rotation:0});
+ assert.equal(e.act({type:'undo-build'}).ok,false);
+ assert.equal(e.state.furniture.some(f=>f.id==='coffee-start'),false);
+
+ // Clearing blocker allows undo to succeed
+ e.state.furniture=e.state.furniture.filter(f=>f.id!=='blocker');
+ assert.equal(e.act({type:'undo-build'}).ok,true);
+ assert.equal(e.state.furniture.some(f=>f.id==='coffee-start'),true);
+
+ // Move undo checks layoutValid if prior tile is now blocked
+ assert.equal(e.act({type:'move',id:'coffee-start',col:4,row:0,rotation:0}).ok,true);
+ e.state.furniture.push({id:'move-blocker',kind:'plant',col:5,row:0,rotation:0});
+ assert.equal(e.act({type:'undo-build'}).ok,false);
+ assert.equal(e.state.furniture.find(f=>f.id==='coffee-start')?.col,4);
+});
+
+test('tick and non-build actions clear build undo and redo stacks',()=>{
+ // Tick clears stacks
+ const e1=new StudioEngine();
+ assert.equal(e1.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);
+ assert.equal(e1.act({type:'place',kind:'plant',col:5,row:4,rotation:0}).ok,true);
+ assert.equal(e1.act({type:'undo-build'}).ok,true);
+ assert.equal(e1.getSnapshot().canUndoBuild,true);
+ assert.equal(e1.getSnapshot().canRedoBuild,true);
+ e1.tick(1);
+ assert.equal(e1.getSnapshot().canUndoBuild,false);
+ assert.equal(e1.getSnapshot().canRedoBuild,false);
+
+ // Hiring a worker clears stacks
+ const e2=new StudioEngine();
+ assert.equal(e2.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);
+ assert.equal(e2.getSnapshot().canUndoBuild,true);
+ assert.equal(e2.act({type:'hire',id:'maya'}).ok,true);
+ assert.equal(e2.getSnapshot().canUndoBuild,false);
+ assert.equal(e2.getSnapshot().canRedoBuild,false);
+
+ // Expanding floor clears stacks
+ const e3=new StudioEngine();
+ e3.state.delivered=2;
+ e3.state.cash=2000;
+ assert.equal(e3.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);
+ assert.equal(e3.getSnapshot().canUndoBuild,true);
+ assert.equal(e3.act({type:'expand'}).ok,true);
+ assert.equal(e3.getSnapshot().canUndoBuild,false);
+
+ // Loan (cash mutation) clears stacks
+ const e4=new StudioEngine();
+ assert.equal(e4.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);
+ assert.equal(e4.getSnapshot().canUndoBuild,true);
+ assert.equal(e4.act({type:'loan'}).ok,true);
+ assert.equal(e4.getSnapshot().canUndoBuild,false);
+});
