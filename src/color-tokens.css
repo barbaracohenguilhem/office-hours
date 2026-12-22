@@ -1,0 +1,35 @@
+/* Shared WCAG 2.2 AA semantic color tokens for Office and Studio interfaces.
+ * Normal text pairs meet Technique G18 (>= 4.5:1); large display accents meet Technique G145 (>= 3:1). */
+:root {
+  /* Office and Studio light surfaces */
+  --surface-office-cream: #fbf8f0;
+  --surface-office-paper: #f1ecdf;
+  --surface-office-sage: #e6edda;
+  --surface-office-footer: #f2f0e7;
+  --surface-studio-paper: #f8f8f1;
+  --surface-studio-warm: #faf7ed;
+  --surface-studio-panel: #f1f1e5;
+
+  /* Badge and high-contrast accent surfaces */
+  --surface-badge-accent: #b04923;
+  --surface-badge-green: #244b3b;
+
+  /* Primary and secondary normal-text foregrounds (>= 4.5:1 on all light surfaces) */
+  --color-text-primary: #244437;
+  --color-text-primary-studio: #182d39;
+  --color-text-muted: #4b5e50;
+  --color-text-subtle: #506154;
+  --color-text-muted-studio: #475a54;
+
+  /* Semantic accent foregrounds for labels, status pills, and warnings (>= 4.5:1 on light surfaces) */
+  --color-text-accent-green: #3a5c39;
+  --color-text-accent-warm: #854a24;
+  --color-text-accent-danger: #8c3b2f;
+
+  /* High-contrast badge text paired with --surface-badge-accent and --surface-badge-green */
+  --color-badge-text: #ffffff;
+
+  /* Large display accents (>= 3:1 on all light surfaces, 18pt+ / 24px+ display typography) */
+  --color-display-accent: #7d683b;
+  --color-display-sage: #587049;
+}
