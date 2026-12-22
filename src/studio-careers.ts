@@ -17,7 +17,7 @@ const AMBITIONS:Record<string,Ambition>={
   sora:{skill:'analysis',title:'Evidence that matters',description:'Contribute 120 analysis work and give careful research a place in important decisions.',kind:'rest',request:'Time to clear my head',body:'Sora asks for protected rest during the workday so careful research can stay careful.'},
   eli:{skill:'people',title:'Bring the team together',description:'Contribute 120 people work and turn good intentions into a team that can deliver.',kind:'ownership',request:'Give me a piece to own',body:'Eli wants meaningful people work and a chance to take responsibility for the team’s delivery.'},
 };
-const known=(workerId:string)=>Object.prototype.hasOwnProperty.call(AMBITIONS,workerId);
+const known=(workerId:string)=>Object.hasOwn(AMBITIONS,workerId);
 const bounded=(value:unknown,fallback=0,min=0,max=LIMIT)=>typeof value==='number'&&Number.isFinite(value)?Math.max(min,Math.min(max,value)):fallback;
 const day=(value:unknown,fallback:number,max:number)=>Math.floor(bounded(value,fallback,0,max));
 const object=(value:unknown):Record<string,unknown>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};

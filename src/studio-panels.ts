@@ -334,7 +334,7 @@ export function renderStudioPanel(container:HTMLElement, engine:StudioEngineAPI,
     if(!(element instanceof HTMLSelectElement)||!container.contains(element)||disposed)return;
     const id=element.dataset.id??'';
     if(element.dataset.studioChange==='assignment'){assignments.set(id,element.value);return;}
-    if(element.dataset.studioChange==='training'&&Object.prototype.hasOwnProperty.call(skillLabel,element.value)){trainingSkills.set(id,element.value as StudioSkill);draw(true);return;}
+    if(element.dataset.studioChange==='training'&&Object.hasOwn(skillLabel,element.value)){trainingSkills.set(id,element.value as StudioSkill);draw(true);return;}
     const settings=settingsFor(id);
     if(element.dataset.studioChange==='scope'&&(element.value==='lean'||element.value==='full'||element.value==='premium'))settings.scope=element.value;
     else if(element.dataset.studioChange==='approach'&&(element.value==='value'||element.value==='balanced'||element.value==='quality'))settings.approach=element.value;
