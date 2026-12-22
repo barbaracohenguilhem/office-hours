@@ -14,7 +14,8 @@ import type { PersonalAction } from './personal-life';
 import { homeSceneFor } from './home-scenes';
 import { CAST, STORIES, type Answer } from './shared-moments';
 import './shared-moments.css';
-import {mountPersonalLife} from './personal-life-ui';
+import { LifeBookAdapter, type LifeBookTab } from './life-book-adapter';
+import { mountLifeBook } from './life-book-ui';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
@@ -37,7 +38,6 @@ import { mountFloorWorkbench } from './floor-workbench';
 import { renderFloorBoard } from './floor-ui';
 import './floor-ui.css';
 import { AfterHours,VENUE_NAMES,type EveningAction } from './after-hours';
-import { mountAfterHours } from './after-hours-ui';
 import type { EveningVenue } from './after-hours-state';
 import { mountPressure } from './pressure-ui';
 import type { WorkApproach, PressureDifficulty } from './pressure-contract';
@@ -95,15 +95,16 @@ let saved=Simulation.load();
 let sim=saved||new Simulation();
 let life=new OfficeLife(sim);
 let personal=new PersonalLife(sim);
-let personalCleanup:(()=>void)|null=null;
+let lifeBookCleanup:(()=>void)|null=null;
 let walkingMoment:Person|null=null, inMoment=false;
 let homeScene:{action:PersonalAction;scene:NonNullable<ReturnType<typeof homeSceneFor>>;destination:{x:number;z:number};elapsed:number|null}|null=null;
 let politics=new OfficePolitics(sim);
 let pressure=new OfficePressure(sim);
 let evenings=new AfterHours(sim);
 let floor=new FloorEngine(sim);
+let lifeBook=new LifeBookAdapter({sim,personal,evenings,life,pressure,politics});
 sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});
-function resetOfficeSystems(){personal=new PersonalLife(sim);life=new OfficeLife(sim);politics=new OfficePolitics(sim);pressure=new OfficePressure(sim);evenings=new AfterHours(sim);floor=new FloorEngine(sim);seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});}
+function resetOfficeSystems(){personal=new PersonalLife(sim);life=new OfficeLife(sim);politics=new OfficePolitics(sim);pressure=new OfficePressure(sim);evenings=new AfterHours(sim);floor=new FloorEngine(sim);lifeBook=new LifeBookAdapter({sim,personal,evenings,life,pressure,politics});seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});}
 
 let started=false, paused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
 let saveCleanup:(()=>void)|null=null;
@@ -111,7 +112,6 @@ let minigameCleanup:(()=>void)|null=null;
 let computerCleanup:(()=>void)|null=null;
 let politicsCleanup:(()=>void)|null=null;
 let pressureCleanup:(()=>void)|null=null;
-let eveningCleanup:(()=>void)|null=null;
 let photoMode=false;
 let floorWorkbenchCleanup:(()=>void)|null=null;
 let seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));
@@ -142,6 +142,11 @@ function toast(title:string,message='',tone='good'){
   while($('#toast-stack').children.length>3) $('#toast-stack').firstElementChild?.remove();
 }
 function persist(checkpoint=false){if(!started)return;try{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();sim.save(checkpoint)}catch{sim.state.storageAvailable=false;} }
+function syncApartmentKeepsakes(){
+  const {windowsill,mementos}=lifeBook.getWorldKeepsakeSync();
+  world.setKeepsakes(windowsill);
+  world.setMementos(mementos);
+}
 function syncLife(notify=false){
   life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();const s=life.getSnapshot();
   const floorView=floor.getSnapshot();
@@ -154,7 +159,7 @@ function syncLife(notify=false){
   world.setRoomStyle(s.room);
   const evening=evenings.getSnapshot();
   if(sim.state.phase==='home')world.setEveningArea(evening.area);
-  world.setKeepsakes(CAST.filter(p=>!!personal.data.moments.shelf[p]));world.setGardenGrowth(personal.data.projects.find(p=>p.id==='garden')?.stage??-1);world.setMementos(evening.mementos);world.setPersonalHome(personal.data.home.pet,personal.data.home.petBond,personal.data.projects.filter(p=>p.stage===4).map(p=>p.id));world.setEveningCast(evening.appointment?.ready?evening.appointment.npcId:null,evening.appointment?.ready?evening.appointment.venue:null);
+  syncApartmentKeepsakes();world.setGardenGrowth(personal.data.projects.find(p=>p.id==='garden')?.stage??-1);world.setPersonalHome(personal.data.home.pet,personal.data.home.petBond,personal.data.projects.filter(p=>p.stage===4).map(p=>p.id));world.setEveningCast(evening.appointment?.ready?evening.appointment.npcId:null,evening.appointment?.ready?evening.appointment.venue:null);
   if(notify&&started&&!openingActive())for(const m of evening.memories)if(!seenEveningMemories.has(m.id)){toast(m.title,m.body);seenEveningMemories.add(m.id);}
   if(sim.state.phase==='office'&&(sim.state.officeLife?.carryingPacket||floorView.active?.carrying)&&currentActivity!=='typing'&&currentActivity!=='repair')currentActivity='carry';
   else if(currentActivity==='carry')currentActivity='idle';
@@ -215,7 +220,7 @@ function startGame(resume:boolean,confirmed=false){
   if(!resume){const name=$<HTMLInputElement>('#player-name')?.value.trim()||'Alex';const color=$<HTMLButtonElement>('.swatch.selected')?.dataset.color||'#d87555';const candidate=new Simulation();candidate.state.name=name;candidate.state.characterColor=color;candidate.state.firstDay={step:'walk'};candidate.state.discovery={unlocked:[],deferred:{}};const previous=officeVault.read(),stored=officeVault.write(candidate.serialize(),{protect:true});if(previous&&!stored.ok){toast('Could not protect your current story',stored.error||'Export it before starting over.','bad');return;}candidate.state.storageAvailable=stored.ok;sim=candidate;resetOfficeSystems();seenJournal=new Set();world.setHome(true);world.setHome(false);}
   started=true;paused=false;audio.start();audio.setEnabled(prefs.sound);setHomeScene(sim.state.phase==='home'||sim.state.phase==='ending');lastPhase=sim.state.phase;
   app.className='play-state';document.body.dataset.screen='play';renderHUD();persist();
-  if(sim.state.phase==='summary'){persist(true);showSummary();}else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome();}
+  if(sim.state.phase==='summary'){persist(true);showSummary();}else if(sim.state.phase==='ending')showEnding();else if(sim.state.phase==='home'){showLifeBook('tonight');}
   else if(!resume)showWelcome();else toast(`Welcome back, ${sim.state.name}.`,'Your story picks up right where you left it.');
 }
 function showModes(){
@@ -234,22 +239,17 @@ function showSaves(){
 function showMore(){
  const body=openModal('Your day, at your pace.','MORE');
  body.innerHTML='<div class="action-list" id="more-actions"></div>';
- const actions:[string,()=>void][]=[['Tasks',showTasks],['People',()=>sim.state.phase==='home'?showEvening():showPeople()],['Places',showPlaces],['Shop',showShop],['Career',showCareer],['Your wellbeing',showNeeds],['Computer',()=>sim.state.phase==='home'?showCustomize():useComputer()],['Camera tools',showCameraTools],[SHARED_UI.journal,()=>showComputer('journal')],['Evening diary',showDiary],['Saves & recovery',showSaves],[SHARED_UI.modes,showModes],['Pause & settings',showPause]];
+ const isHome=sim.state.phase==='home';
+ const actions:[string,()=>void][]=[[isHome?'Tonight':'Tasks',()=>isHome?showLifeBook('tonight'):showTasks()],['People',()=>isHome?showLifeBook('people'):showPeople()],['Places',showPlaces],['Shop',showShop],['Career',showCareer],['Your wellbeing',showNeeds],[isHome?'Style':'Computer',()=>isHome?showCustomize():useComputer()],['Camera tools',showCameraTools],[isHome?'Story & keepsakes':SHARED_UI.journal,()=>isHome?showLifeBook('story'):showComputer('journal')],['Saves & recovery',showSaves],[SHARED_UI.modes,showModes],['Pause & settings',showPause]];
  if(featureKnown(sim.state,'equipment'))actions.splice(3,0,['Office',showFloorBoard]);
  if(featureKnown(sim.state,'contracts'))actions.splice(3,0,['Projects',showProjects]);
  if(featureKnown(sim.state,'elections'))actions.splice(3,0,['Director selection',()=>showPolitics()]);
- if(featureKnown(sim.state,'ambitions'))actions.splice(3,0,['Your life',()=>showPersonal()]);
+ if(featureKnown(sim.state,'ambitions')&&!isHome)actions.splice(3,0,['Life notebook',()=>showLifeBook('tonight')]);
  for(const [label,run] of actions){const button=document.createElement('button');button.className='action-card';button.textContent=label;button.onclick=()=>{closeModal();run();};$('#more-actions').append(button);}
 }
 function showCameraTools(){
  const body=openModal('A different angle.','CAMERA');
  for(const [label,run] of [['Rotate left',()=>world.rotate(Math.PI/4)],['Zoom in',()=>world.zoom(.15)],['Zoom out',()=>world.zoom(-.15)],['Reset view',()=>world.resetCamera()],['Switch camera',toggleCamera]] as const){const b=document.createElement('button');b.className='secondary full';b.textContent=label;b.onclick=run;body.append(b);}
-}
-function showDiary(){
- const page=sim.state.diary?.find(p=>p.day===sim.state.day)??sim.state.diary?.at(-1);
- const body=openModal(page?'What I’m taking home.':'A page for tonight.',page?`MY DIARY · DAY ${page.day}`:'MY DIARY');
- if(!page){body.innerHTML='<p>The page will be here when you clock out. There is still a little of today to live.</p>';return;}
- renderDiary(body,page);
 }
 function renderDiary(body:HTMLElement,page:ReturnType<typeof writeDiary>){
  body.innerHTML=`<article class="evening-diary"><section><span>ONE THING I DID</span><p>${escape(page.accomplishment)}</p></section><section><span>WHO STAYED WITH ME</span><p>${escape(page.connection)}</p></section><section><span>A THREAD FOR TOMORROW</span><p>${escape(page.tomorrow)}</p></section></article>`;
@@ -288,7 +288,7 @@ function showDiscovery(id:Feature,after=()=>{}):boolean {
     syncLife();persist();updateHUD();
     body.innerHTML=`<p class="moment-line">${escape(story.reply)}</p><div class="button-row"><button class="secondary" id="discovery-back">Back to my day</button><button class="primary" id="discovery-open">${id==='equipment'?'See where to help':id==='ambitions'?'Open my life notebook':id==='contracts'?'See the agreement':'See the selection'}</button></div>`;
     $('#discovery-back').onclick=()=>{closeModal();after();};
-    $('#discovery-open').onclick=()=>{closeModal();if(id==='equipment')showFloorBoard();else if(id==='ambitions')showPersonal('pursuits');else if(id==='contracts')showProjects();else showPolitics();};
+    $('#discovery-open').onclick=()=>{closeModal();if(id==='equipment')showFloorBoard();else if(id==='ambitions')showLifeBook('projects');else if(id==='contracts')showProjects();else showPolitics();};
     $('#discovery-open').focus();
   };
   return true;
@@ -326,7 +326,7 @@ function renderHUD(){
   app.innerHTML=`<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="1× · Change game speed">1×</button></div></header>
   <div class="hud-person"><button class="career-chip" id="career-button"><span class="profile-initial" id="profile-initial"></span><span><strong id="player-label"></strong><small id="career-label"></small></span></button><span class="money-chip">${icon('money')}<strong id="money-label"></strong></span><button class="icon-btn" id="pause-button" aria-label="Pause game">${icon('pause')}</button></div>
   <button class="objective" id="objective-button"><span class="objective-icon">${icon('tasks')}</span><span><small id="objective-meta">TODAY’S LITTLE AMBITIONS</small><strong id="objective-text"></strong></span>${icon('chevron')}</button>
-  <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Office</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Your life</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
+  <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Office</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Life notebook</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
   <div id="station-hover" class="station-hover" hidden></div>
   <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="3D · Switch to follow camera">3D</button></div>
@@ -335,18 +335,18 @@ function renderHUD(){
   <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">Click to walk <b>·</b> WASD to move <b>·</b> E to interact</span></div>
   <div class="touch-joystick" id="joystick" role="application" aria-label="Drag to move"><div id="joystick-knob"></div></div>
   <span class="autosave-label" id="save-label">${icon('check')} Saved on this device</span>`;
-  $('#tasks-button').onclick=showTasks;$('#places-button').onclick=showPlaces;$('#people-button').onclick=()=>sim.state.phase==='home'?showEvening():showPeople();$('#shop-button').onclick=showShop;$('#computer-button').onclick=()=>sim.state.phase==='home'?showCustomize():useComputer();
-  $('#career-button').onclick=showCareer;$('#pause-button').onclick=showPause;$('#objective-button').onclick=()=>{const discovery=nextDiscovery(sim.state);if(discovery&&!openingActive()){showDiscovery(discovery);return;}if(sim.state.phase==='office'&&floor.getSnapshot().active){goFloorStep();return;}const a=evenings.getSnapshot().appointment;if(sim.state.phase==='home'&&a)visitVenue(a.venue);else if(sim.state.phase==='home')showEvening();else showTasks()};$('#needs-help').onclick=showNeeds;
+  $('#tasks-button').onclick=()=>sim.state.phase==='home'?showLifeBook('tonight'):showTasks();$('#places-button').onclick=showPlaces;$('#people-button').onclick=()=>sim.state.phase==='home'?showLifeBook('people'):showPeople();$('#shop-button').onclick=showShop;$('#computer-button').onclick=()=>sim.state.phase==='home'?showCustomize():useComputer();
+  $('#career-button').onclick=showCareer;$('#pause-button').onclick=showPause;$('#objective-button').onclick=()=>{const discovery=nextDiscovery(sim.state);if(discovery&&!openingActive()){showDiscovery(discovery);return;}if(sim.state.phase==='office'&&floor.getSnapshot().active){goFloorStep();return;}const a=evenings.getSnapshot().appointment;if(sim.state.phase==='home'&&a)visitVenue(a.venue);else if(sim.state.phase==='home')showLifeBook('tonight');else showTasks()};$('#needs-help').onclick=showNeeds;
   $('#speed-button').onclick=()=>{speed=nextGameSpeed(speed);updateHUD()};
   $('#rotate-left').onclick=()=>world.rotate(Math.PI/4);$('#zoom-in').onclick=()=>world.zoom(.15);$('#zoom-out').onclick=()=>world.zoom(-.15);$('#camera-reset').onclick=()=>world.resetCamera();$('#camera-mode').onclick=toggleCamera;
   $('#listen-button').onclick=listenNearby;
   $('#promotion-button').onclick=()=>showPolitics();
   $('#projects-button').onclick=()=>showProjects();
-  $('#interact-button').onclick=()=>{if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome()}};
+  $('#interact-button').onclick=()=>{if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home')showLifeBook('tonight')};
   const photo=document.createElement('div');photo.className='photo-controls';photo.innerHTML='<span>OFFICE HOURS / A MOMENT OF YOUR OWN</span><button id="photo-save">Take photo</button><button id="photo-exit">Back to your life</button>';app.append(photo);
   $('#photo-save').onclick=savePhoto;$('#photo-exit').onclick=()=>togglePhoto(false);$('#photo-button').onclick=()=>togglePhoto(true);
-  $('#life-button').onclick=()=>showPersonal();$('#floor-button').onclick=showFloorBoard;$('#floor-marker').onclick=goFloorStep;
-  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else if(featureKnown(sim.state,'ambitions'))showPersonal();else showPeople();};$('#needs-help').parentElement!.append(thought);
+  $('#life-button').onclick=()=>showLifeBook('tonight');$('#floor-button').onclick=showFloorBoard;$('#floor-marker').onclick=goFloorStep;
+  const thought=document.createElement('button');thought.className='inner-thought';thought.id='inner-thought';thought.onclick=()=>{if(walkingMoment){world.finishVisitWalk();if(world.visitReady())showSharedMoment(walkingMoment);}else if(availableMoment())meetForMoment();else if(featureKnown(sim.state,'ambitions'))showLifeBook('tonight');else showPeople();};$('#needs-help').parentElement!.append(thought);
   const strip=document.createElement('aside');strip.id='home-scene-strip';strip.hidden=true;strip.innerHTML='<span class="eyebrow">AT HOME</span><strong></strong><p role="status"></p><div><button class="small-button" data-home-finish>Finish now</button><button class="text-btn" data-home-stop>Stop</button></div>';app.append(strip);$('[data-home-stop]',strip).onclick=clearHomeScene;$('[data-home-finish]',strip).onclick=finishHomeScene;
   const opening=document.createElement('aside');opening.id='first-day-card';opening.hidden=true;opening.setAttribute('aria-labelledby','first-day-title');
   opening.innerHTML='<span class="eyebrow" id="first-day-progress"></span><div role="status" aria-live="polite" aria-atomic="true"><h2 id="first-day-title"></h2><p id="first-day-detail"></p></div><button class="primary full" id="first-day-action"></button><small id="first-day-clock"></small><button class="text-btn" id="first-day-skip">Skip introduction · explore freely</button>';app.append(opening);
@@ -363,9 +363,17 @@ function updateHUD(){
   const next=mobileAction();$('#mobile-next').textContent=next.label;
   personal.sync();const thought=document.querySelector('#inner-thought'),visit=availableMoment();if(thought){thought.classList.toggle('has-invite',!!(visit||walkingMoment));thought.innerHTML=walkingMoment?'<span>Walking with '+escape(STORIES[walkingMoment].name)+' · Meet now →</span><em>Skip the walk, or move to cancel.</em>':visit?'<span>'+escape(visit.story.name)+' · Join for 8 min →</span><em>“'+escape(visit.story.invite)+'”</em>':`<span>${escape(personal.mood.name)}</span><em>“${escape(personal.mood.thought)}”</em>`;}
   const evening=evenings.getSnapshot();
+  const isHome=s.phase==='home';
   $('#floor-button').hidden=s.phase!=='office'||!featureKnown(s,'equipment');
   $('#life-button').hidden=!featureKnown(s,'ambitions');
-  $('#projects-button').hidden=s.phase==='home'||!featureKnown(s,'contracts');$('#promotion-button').hidden=s.phase==='home'||!featureKnown(s,'elections');$('#life-button span').textContent='Your life';$('#tasks-button span').textContent=s.phase==='home'?'Home':'Tasks';
+  $('#projects-button').hidden=isHome||!featureKnown(s,'contracts');$('#promotion-button').hidden=isHome||!featureKnown(s,'elections');$('#life-button span').textContent='Life notebook';
+  const tasksBtn=$('#tasks-button'),compBtn=$('#computer-button');
+  if(tasksBtn.dataset.mode!==(isHome?'home':'office')){tasksBtn.dataset.mode=isHome?'home':'office';tasksBtn.querySelector('svg')?.replaceWith(Object.assign(document.createElement('span'),{innerHTML:icon(isHome?'moon':'tasks')}).firstElementChild!);}
+  $('#tasks-button span').textContent=isHome?'Tonight':'Tasks';
+  $('#places-button span').textContent='Places';
+  $('#people-button span').textContent='People';
+  $('#shop-button span').textContent='Shop';
+  if(compBtn.dataset.mode!==(isHome?'home':'office')){compBtn.dataset.mode=isHome?'home':'office';compBtn.querySelector('svg')?.replaceWith(Object.assign(document.createElement('span'),{innerHTML:icon(isHome?'home':'computer')}).firstElementChild!);}
   const workload=pressure.getSnapshot();
   $('#project-alert').hidden=!workload.active||(!workload.workload.overloaded&&!workload.warnings.length);
   $('#projects-button').setAttribute('aria-label',workload.active&&workload.workload.overloaded?'Projects · overcommitted':'Projects');
@@ -399,9 +407,8 @@ function updateHUD(){
 function openModal(title:string,kicker='',closable=true,wide=false){
   if(saveCleanup){saveCleanup();saveCleanup=null;}
   leaveMoment();clearHomeScene();
-  if(personalCleanup){personalCleanup();personalCleanup=null;}
+  if(lifeBookCleanup){lifeBookCleanup();lifeBookCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
-  if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
   if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
@@ -416,10 +423,9 @@ function openModal(title:string,kicker='',closable=true,wide=false){
 function closeModal(){
   if(saveCleanup){saveCleanup();saveCleanup=null;}
   leaveMoment();clearHomeScene();
-  if(personalCleanup){personalCleanup();personalCleanup=null;}
+  if(lifeBookCleanup){lifeBookCleanup();lifeBookCleanup=null;}
   if(floorWorkbenchCleanup){floorWorkbenchCleanup();floorWorkbenchCleanup=null;}document.body.classList.remove('working-floor');
   if(currentActivity==='repair'){currentActivity='idle';world.setPlayerActivity('idle');}
-  if(eveningCleanup){eveningCleanup();eveningCleanup=null;}
   if(pressureCleanup){pressureCleanup();pressureCleanup=null;}
   if(politicsCleanup){politicsCleanup();politicsCleanup=null;}
   if(computerCleanup){computerCleanup();computerCleanup=null;}
@@ -436,7 +442,7 @@ function showTasks(){
   body.querySelectorAll<HTMLButtonElement>('.go-task').forEach(b=>b.onclick=()=>{closeModal();travelTo(b.dataset.station!,b.dataset.action)});
 }
 function showPlaces(){
-  if(sim.state.phase==='home'){if(evenings.getSnapshot().area==='home')showHomePlaces();else showEvening();return;}
+  if(sim.state.phase==='home'){if(evenings.getSnapshot().area==='home')showHomePlaces();else showLifeBook('tonight');return;}
   const body=openModal('A change of scene.','THE MERIDIAN BUILDING');
   renderDepartments(body,life,changeDepartment,showFloorStations);
 }
@@ -468,7 +474,7 @@ function useComputer(initialApp:ComputerApp='mail'){
 function showComputer(initialApp:ComputerApp='mail'){
   const body=openModal('Meridian OS',sim.state.phase==='home'?'YOUR NOTEBOOK · OFF THE CLOCK':'YOUR DESKTOP · YOUR WORKDAY',true,true);
   body.closest('.modal')?.classList.add('computer-modal');currentActivity='typing';world.setPlayerActivity('typing');
-  computerCleanup=mountComputer(body,life,{initialApp,onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal,onWork:kind=>{closeModal();if(['inbox','report'].includes(kind))playActivity(kind);else travelTo(kind,kind)},onTravel:changeDepartment});
+  computerCleanup=mountComputer(body,life,{initialApp,getJournal:()=>lifeBook.getJournal('all'),onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal,onWork:kind=>{closeModal();if(['inbox','report'].includes(kind))playActivity(kind);else travelTo(kind,kind)},onTravel:changeDepartment});
 }
 function showFloorBoard(){
   if(showDiscovery('equipment'))return;
@@ -512,10 +518,31 @@ function updateFloorWorldUI(){
  if(person&&worldTime<floorSpeechUntil&&innerWidth>650){const pos=world.project(person.x,2.5,person.z);if(pos.x>145&&pos.x<innerWidth-145&&pos.y>180&&pos.y<innerHeight-190){speech.hidden=false;speech.style.left=`${pos.x}px`;speech.style.top=`${pos.y}px`;speech.innerHTML=`<strong>${escape(issue.speaker)}</strong><span>${escape(issue.body.length>135?issue.body.slice(0,132)+'…':issue.body)}</span>`;}}
 }
 
-function showPersonal(initial:'today'|'pursuits'|'people'|'memories'='today'){
-  if(showDiscovery('ambitions'))return;
- const body=openModal('A whole life.','OFFICE HOURS · BEYOND YOUR JOB TITLE',true,true);
- personalCleanup=mountPersonalLife(body,personal,result,()=>showEvening(),initial,stageHomeAction);
+function showLifeBook(initialTab:LifeBookTab='tonight',venue?:EveningVenue){
+  if(sim.state.phase==='office'&&showDiscovery('ambitions'))return;
+  const isHome=sim.state.phase==='home';
+  const kicker=venue
+    ? `THE NEIGHBORHOOD · DAY ${String(sim.state.day).padStart(2,'0')}`
+    : isHome
+      ? `HOME · EVENING · DAY ${String(sim.state.day).padStart(2,'0')}`
+      : `OFFICE · DAY ${String(sim.state.day).padStart(2,'0')}`;
+  const title=venue?VENUE_NAMES[venue]:'The rest of your life.';
+  const body=openModal(title,kicker,true,true);
+  lifeBookCleanup=mountLifeBook(body,lifeBook,{
+    initialTab,
+    venue,
+    onResult:result,
+    onStagePersonal:stageHomeAction,
+    onDecorate:showCustomize,
+    onShop:showShop,
+    onSleep:sleepAndContinue,
+    onClose:closeModal,
+    onVisitVenue:visitVenue,
+    onTravelArea:area=>changeEveningArea(area,area==='home'),
+    onVenueChoice:(choiceId,place)=>submitEveningAction({type:'choice',choiceId,venue:place},place),
+    onVenueActivity:(id,place)=>submitEveningAction({type:'activity',id,venue:place},place),
+    onInspectKeepsake:who=>{closeModal();travelTo('home-keepsake:'+who);},
+  });
 }
 function availableMoment(){
  const visit=personal.invitation;if(!visit||sim.state.officeLife?.department!=='studio')return null;
@@ -601,11 +628,6 @@ function addInvitation(host:HTMLElement){
  card.innerHTML='<span class="eyebrow">A WORD FROM '+escape(v.story.name.toUpperCase())+'</span><p>“'+escape(v.story.invite)+'”</p><div><button class="primary">Join '+escape(v.story.name)+' · 8 min</button><button class="text-btn">Not today</button></div>';host.prepend(card);
  card.querySelector<HTMLButtonElement>('.primary')!.onclick=meetForMoment;card.querySelector<HTMLButtonElement>('.text-btn')!.onclick=()=>{personal.passInvitation(v.person);card.remove();persist();updateHUD();};
 }
-function showEvening(initialTab:'tonight'|'ambitions'|'memories'='tonight',venue?:EveningVenue){
-  if(showDiscovery('ambitions'))return;
-  const body=openModal(venue?VENUE_NAMES[venue]:'A life beyond the desk.',venue?'THE NEIGHBORHOOD · YOUR EVENING':'PLANS · PEOPLE · THE THINGS THAT MATTER',true,true);
-  eveningCleanup=mountAfterHours(body,evenings,{initialTab,venue,onResult:result,onVisit:visitVenue,onTravel:area=>changeEveningArea(area,area==='home'),onChoice:(choiceId,place)=>submitEveningAction({type:'choice',choiceId,venue:place},place),onActivity:(id,place)=>submitEveningAction({type:'activity',id,venue:place},place),onClose:closeModal});
-}
 function changeEveningArea(area:'home'|'neighborhood',openHome=false){
   pendingStation=null;pendingAction=null;world.stop();closeModal();const r=evenings.act({type:'travel',area});result(r);
   if(r.ok){currentActivity='idle';world.setEveningArea(area);if(openHome)showHome();}return r.ok;
@@ -618,7 +640,7 @@ function visitVenue(venue:EveningVenue){
 function submitEveningAction(action:EveningAction,venue:EveningVenue){
   const station=world.getActiveStations().find(s=>s.id===`city-${venue}`),p=world.getPlayerPosition();
   if(!station||Math.hypot(p.x-station.x,p.z-station.z)>2){toast('Be there for it',`Walk to ${VENUE_NAMES[venue]} first.`,'bad');return;}
-  const r=evenings.act(action);result(r);if(sim.state.phase==='home')showEvening('tonight',venue);
+  const r=evenings.act(action);result(r);if(sim.state.phase==='home')showLifeBook('tonight',venue);
 }
 function togglePhoto(value:boolean){if(!started||modalOpen)return;leaveMoment();clearHomeScene();photoMode=value;keys.clear();pendingStation=null;pendingAction=null;world.stop();document.body.classList.toggle('photo-mode',value);}
 let capturedPhotoUrl:string|null=null;
@@ -687,7 +709,7 @@ function showCustomize(){
 function showHomePlaces(){
   const body=openModal('A little room to live.','YOUR APARTMENT');
   body.innerHTML=`<div class="places-grid">${world.getHomeStations().map(s=>`<button class="place-card" data-home-station="${s.id}"><span class="place-icon">${icon(s.id==='home-bed'?'moon':s.id==='home-kitchen'?'food':s.id==='home-seat'?'sun':'home')}</span><span><strong>${escape(s.name)}</strong><small>${escape(s.hint)}</small></span>${icon('chevron')}</button>`).join('')}</div><button class="secondary full" id="home-style">Rearrange & decorate</button><button class="text-btn" id="places-neighborhood">Out in the neighborhood</button>`;
-  $('#places-neighborhood').onclick=()=>showEvening();
+  $('#places-neighborhood').onclick=()=>showLifeBook('tonight');
   body.querySelectorAll<HTMLButtonElement>('[data-home-station]').forEach(b=>b.onclick=()=>{closeModal();travelTo(b.dataset.homeStation!)});$('#home-style').onclick=showCustomize;
 }
 function physicalMoment(activity:'coffee'|'carry'|'rest'){
@@ -717,8 +739,8 @@ function sleepAndContinue(){
 function interactHome(id:string){
   if(id.startsWith('home-keepsake:')){const who=CAST.find(p=>id==='home-keepsake:'+p);if(who)showKeepsake(who);return;}
   if(id==='home-cat'){stageHomeAction({type:'ritual',id:'pet'});return;}
-  if(id==='home-projects'||id==='home-window'){showPersonal('pursuits');return;}
-  if(id==='home-door'){showEvening();return;}
+  if(id==='home-projects'||id==='home-window'){showLifeBook('projects');return;}
+  if(id==='home-door'){showLifeBook('tonight');return;}
   const body=openModal(id==='home-bed'?'Tomorrow can wait.':id==='home-kitchen'?'Something warm.':'Your favorite corner.','HOME · OFF THE CLOCK');
   const action=id==='home-bed'?'sleep':id==='home-kitchen'?'cook':'read';
   body.innerHTML=`<p class="modal-intro">${action==='sleep'?'Turn the lights down and give tomorrow a rested version of you.':action==='cook'?'A little chopping, a little stirring. Dinner is one thing you can make just for yourself.':'Put the day down for a moment. There is more to you than what got done at work.'}</p><div class="action-list"><button class="action-card" id="home-object-use"><span><strong>${action==='sleep'?'Get some sleep':action==='cook'?'Cook something good':'Sit and read'}</strong><small>${action==='sleep'?escape(personal.sleepPreview):action==='cook'?`45 minutes · ${money(sim.state.inventory.includes('kitchen')?5:12)}`:'60 minutes · +12 XP and a calmer evening.'}</small></span>${icon(action==='sleep'?'moon':action==='cook'?'food':'report')}</button><button class="action-card" id="home-object-style"><span><strong>Change this space</strong><small>Rearrange the furniture and choose a palette.</small></span>${icon('home')}</button></div>`;
@@ -749,7 +771,7 @@ function interact(station:Station){
   pendingStation=null;
   const requested=pendingAction;pendingAction=null;
   if(requested?.startsWith('floor:')){performFloorStep(requested.slice(6));return;}
-  if(station.id.startsWith('city-')){if(station.id==='city-home')changeEveningArea('home',true);else showEvening('tonight',station.id.slice(5) as EveningVenue);return;}
+  if(station.id.startsWith('city-')){if(station.id==='city-home')changeEveningArea('home',true);else showLifeBook('tonight',station.id.slice(5) as EveningVenue);return;}
   if(station.id.startsWith('npc:')){showDialogue(station.id.slice(4));return;}
   if(requested?.startsWith('project:')){const [,projectId,stageId,approach]=requested.split(':');playProjectStage(projectId,stageId,approach as WorkApproach);return;}
   if(requested?.startsWith('computer:')){showComputer(requested.slice(9) as ComputerApp);return;}
@@ -851,17 +873,7 @@ function showSummary(){
 function showHome(){
   if(!featureKnown(sim.state,'ambitions')&&sim.state.discovery?.deferred.ambitions!==sim.state.day&&showDiscovery('ambitions',showHome))return;
   if(evenings.getSnapshot().area==='neighborhood'){changeEveningArea('home',true);return;}
-  const body=openModal('The rest of your life.','HOME · EVENING');
-  const eveningNote=life.getSnapshot().journal.find(j=>j.id===`d${sim.state.day}-evening-work`);
-  body.innerHTML=`<p class="modal-intro">Cook, unwind, move your furniture around and make this little apartment your own.</p>${eveningNote?`<p class="carrying-note">${escape(eveningNote.body)}</p>`:''}<button class="text-btn" id="home-journal">Read your journal and messages</button><div class="home-actions"><button class="action-card" id="home-decorate"><span class="action-icon">${icon('home')}</span><span><strong>Rearrange & decorate</strong><small>Three layouts, three palettes and your own desk style. Free.</small></span>${icon('chevron')}</button><button class="action-card" data-home="cook"><span class="action-icon">${icon('food')}</span><span><strong>Cook something good</strong><small>A warm meal restores fullness. 45 min · ${money(sim.state.inventory.includes('kitchen')?5:12)}</small></span>${icon('chevron')}</button><button class="action-card" data-home="exercise"><span class="action-icon">${icon('heart')}</span><span><strong>Move your body</strong><small>Trade some energy for a clearer head. ${sim.getActionCost('exercise')} min</small></span>${icon('chevron')}</button><button class="action-card" data-home="read"><span class="action-icon">${icon('report')}</span><span><strong>Read a few pages</strong><small>A quiet way to grow your skills. 60 min · +12 XP</small></span>${icon('chevron')}</button><button class="action-card" id="home-shop"><span class="action-icon">${icon('shop')}</span><span><strong>Make yourself at home</strong><small>Spend your earnings on lasting upgrades.</small></span>${icon('chevron')}</button></div><div class="button-row"><button class="secondary" id="enjoy-home">Enjoy my space</button><button class="primary" id="sleep-next-day">${sim.state.day===5?'Finish the week':'Get some sleep'} ${icon('moon')}</button></div>`;
-  body.querySelectorAll<HTMLButtonElement>('[data-home]').forEach(b=>b.onclick=()=>{const r=sim.act(b.dataset.home!);result(r);if(sim.state.phase==='home')showHome()});
-  body.querySelectorAll<HTMLButtonElement>('[data-home]').forEach(b=>{if(sim.state.dailyStats.homeActivities.includes(b.dataset.home!)){b.disabled=true;const detail=b.querySelector('small');if(detail)detail.textContent='Enjoyed this evening.'}});
-  const recovery=pressure.getSnapshot();
-  if(recovery.active){const note=document.createElement('div');note.className='pressure-intro';note.innerHTML=`<strong>Accumulated fatigue · ${Math.round(recovery.fatigue)} / 100</strong><p>${escape(recovery.recovery)}</p>`;body.prepend(note);}
-  const city=document.createElement('div');city.className='evening-home-invite';city.hidden=!featureKnown(sim.state,'ambitions');const appointment=evenings.getSnapshot().appointment;city.innerHTML=`<span>BEYOND THE DESK</span><strong>${appointment?`${escape(appointment.name)} is waiting for tonight.`:'There is a whole evening outside.'}</strong><p>${appointment?`${escape(VENUE_NAMES[appointment.venue])} · 18:30–22:00. Leave time for your plan. Sleeping now counts as a missed meeting.`:'A café, a bookshop, a pocket park. Explore the neighborhood and make time for your own life.'}</p><button class="primary" id="home-evening">${appointment?'See tonight’s plan':'Explore your evening'}</button>`;body.prepend(city);$('#home-evening').onclick=()=>showEvening();
-  const notebook=document.createElement('button');notebook.className='action-card';notebook.hidden=!featureKnown(sim.state,'ambitions');notebook.innerHTML=`<span class="action-icon">${icon('heart')}</span><span><strong>My life, at home</strong><small>${escape(personal.mood.name)} · Personal projects, home rituals, your phone and Miso.</small></span>${icon('chevron')}`;notebook.onclick=()=>showPersonal();body.querySelector('.home-actions')?.prepend(notebook);
-  const shelf=CAST.filter(p=>personal.data.moments.shelf[p]);if(shelf.length){const objects=document.createElement('aside');objects.className='moment-letter';objects.innerHTML='<span class="eyebrow">YOUR WINDOWSILL</span><p>'+escape(shelf.length===1?'You brought something home.':'A few stories live here now.')+'</p>';for(const who of shelf){const b=document.createElement('button');b.className='moment-answer';b.textContent=STORIES[who].item;b.onclick=()=>{closeModal();travelTo('home-keepsake:'+who);};objects.append(b);}body.prepend(objects);}
-  $('#home-journal').onclick=()=>showComputer('journal');$('#home-decorate').onclick=showCustomize;$('#home-shop').onclick=showShop;$('#enjoy-home').onclick=closeModal;$('#sleep-next-day').onclick=sleepAndContinue;
+  showLifeBook('tonight');
 }
 function showMorning(){
   const body=openModal(`Morning, ${sim.state.name}.`,`DAY ${sim.state.day} · A FRESH START`);
@@ -930,9 +942,9 @@ document.addEventListener('keydown',e=>{
   }
   if(e.repeat)return;
   if(key==='h'){togglePhoto(!photoMode);return;}if(photoMode){if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);return;}
-  if(key==='o')showFloorBoard();if(key==='l')showPersonal();if(key==='b')showProjects();
+  if(key==='o')showFloorBoard();if(key==='l')showLifeBook('tonight');if(key==='b')showProjects();
   if(key==='f')listenNearby();if(key==='v')showPolitics();
-  if(key==='e'){if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome()}}
+  if(key==='e'){if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home')showLifeBook('tonight')}
   if(key==='c')toggleCamera();if(key==='p')useComputer();if(key==='j')showTasks();if(key==='m')showPlaces();if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);if(key===' ')showPause();
 });
 document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
