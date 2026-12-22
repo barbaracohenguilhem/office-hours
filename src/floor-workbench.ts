@@ -2,6 +2,7 @@ import { circuitErrors, makeCircuit, makeSequence, makeSignal, readSignal, seque
 import type { WorkbenchDifficulty, WorkbenchKind } from './floor-workbench-model';
 import { srOnly } from './a11y-ui';
 import './floor-workbench.css';
+import { clamp } from './sanitize.ts';
 
 export interface FloorWorkbenchOptions {
   kind: WorkbenchKind;
@@ -13,7 +14,6 @@ export interface FloorWorkbenchOptions {
 }
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 const icon = (kind: string) => kind === 'up' ? '↑' : kind === 'down' ? '↓' : kind === 'drag' ? '⠿' : '×';
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 /** Mount on a full-screen pointer-events:none layer. The returned cleanup is idempotent. */
 export function mountFloorWorkbench(container: HTMLElement, options: FloorWorkbenchOptions): () => void {

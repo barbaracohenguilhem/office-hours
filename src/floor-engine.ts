@@ -3,6 +3,7 @@ import {featureKnown} from './discovery.ts';
 import {firstDayActive} from './first-day.ts';
 import type {Simulation,GameState,ActionResult} from './simulation.ts';
 import {sanitizeFloor,floorWorkPenalty,type FloorData,type FloorEvent,type FloorPerson,type FloorScenario,type FloorStation,type FloorPuzzle,type FloorUpgrade} from './floor-state.ts';
+import {clamp} from './sanitize.ts';
 export const FLOOR_STATIONS:Record<FloorStation,{x:number;z:number;name:string}>={desk:{x:-4.8,z:1.55,name:'Your desk'},printer:{x:8.6,z:1.05,name:'Print station'},archive:{x:.6,z:-6.35,name:'The archive'},meeting:{x:6.1,z:-1.45,name:'Meeting room'},water:{x:-10.1,z:2.8,name:'Water cooler'},coffee:{x:-8.25,z:5.55,name:'Coffee bar'}};
 export interface FloorDefinition {id:FloorScenario;title:string;body:string;npcId:FloorPerson;source:FloorStation;target:FloorStation;item:string;steps:[string,string,string];puzzle:FloorPuzzle;window:number;upgrade:FloorUpgrade;success:string;miss:string}
 export const FLOOR_DEFINITIONS:FloorDefinition[]=[
@@ -20,7 +21,6 @@ export const FLOOR_UPGRADES=[
 ];
 const NAMES:Record<FloorPerson,string>={maya:'Maya',theo:'Theo',jules:'Jules',leon:'Leon'};
 const TIERS=[{tier:1,successes:2,xp:135,title:'Trusted fixer'},{tier:2,successes:5,xp:610,title:'Floor lead'},{tier:3,successes:9,xp:980,title:'A floor worth leading'}];
-const clamp=(n:number,min=0,max=100)=>Math.max(min,Math.min(max,n));
 const fail=(title:string,message:string):ActionResult=>({ok:false,title,message});
 type Point={x:number;z:number};
 export type FloorAction={type:'step';eventId:string;position:Point;department:string}|{type:'repair';eventId:string;quality:number;position:Point;department:string}|{type:'help';eventId:string;npcId:FloorPerson;mode:'carry'|'extend';payment:'budget'|'favor'}|{type:'upgrade';id:FloorUpgrade};

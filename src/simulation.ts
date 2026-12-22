@@ -10,6 +10,7 @@ import { sanitizePressure, pressureWorkPenalty, type PressureData } from './pres
 import { sanitizeAfterHours, type AfterHoursData } from './after-hours-state.ts';
 import { sanitizePolitics, type PoliticsData } from './politics-state.ts';
 import { sanitizeOfficeLife, type OfficeLifeData } from './office-life-state.ts';
+import { asRecordOrNull, clamp, finiteNumber, flooredInt, sanitizeTrimmedText } from './sanitize.ts';
 export type Phase = 'office' | 'home' | 'summary' | 'ending';
 export type WorkAction = 'inbox' | 'report' | 'printer' | 'meeting' | 'archive';
 export interface Task {
@@ -147,11 +148,6 @@ const DAY_TASKS: { action: WorkAction; title: string; description: string; rewar
   ],
 ];
 
-const clamp = (value: number, min = 0, max = 100): number => Math.min(max, Math.max(min, value));
-const finite = (value: unknown, fallback: number, min = 0, max = 1_000_000): number => typeof value === 'number' && Number.isFinite(value) ? clamp(value, min, max) : fallback;
-const integer = (value: unknown, fallback: number, min = 0, max = 1_000_000): number => Math.floor(finite(value, fallback, min, max));
-const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const safeText = (value: unknown, fallback: string, max = 200): string => typeof value === 'string' ? value.replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, max) || fallback : fallback;
 const listOf = (value: unknown, allowed: readonly string[]): string[] => Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string' && allowed.includes(v)))].slice(0, allowed.length) : [];
 const workAction = (value: string): value is WorkAction => Object.prototype.hasOwnProperty.call(WORK, value);
 
@@ -192,30 +188,30 @@ function freshState(): GameState {
 }
 
 function validSave(value: unknown): value is Record<string, unknown> {
-  const data = record(value);
+  const data = asRecordOrNull(value);
   return !!data && data.version === 1 && typeof data.day === 'number' && Number.isFinite(data.day)
     && data.day >= 1 && data.day <= 10000 && ['office', 'home', 'summary', 'ending'].includes(String(data.phase))
     && Array.isArray(data.tasks) && typeof data.money === 'number' && Number.isFinite(data.money);
 }
 
 function sanitizeSummary(value: unknown): DaySummary | null {
-  const data = record(value);
+  const data = asRecordOrNull(value);
   if (!data || typeof data.day !== 'number' || !Number.isFinite(data.day)) return null;
-  const total = integer(data.total, 5, 0, 12);
-  const salary = integer(data.salary, 0);
-  const bonus = integer(data.bonus, 0);
-  const expenses = integer(data.expenses, 35, 0, 35);
+  const total = flooredInt(data.total, 5, 0, 12);
+  const salary = flooredInt(data.salary, 0, 0, 1_000_000);
+  const bonus = flooredInt(data.bonus, 0, 0, 1_000_000);
+  const expenses = flooredInt(data.expenses, 35, 0, 35);
   return {
-    day: integer(data.day, 1, 1, 10000), earned: salary + bonus, completed: integer(data.completed, 0, 0, total),
+    day: flooredInt(data.day, 1, 1, 10000), earned: salary + bonus, completed: flooredInt(data.completed, 0, 0, total),
     total, grade: ['A+', 'A', 'B', 'C', 'D'].includes(String(data.grade)) ? String(data.grade) : 'C',
-    headline: safeText(data.headline, 'Another day in the office.', 240), reputation: finite(data.reputation, 45, 0, 100),
+    headline: sanitizeTrimmedText(data.headline, 'Another day in the office.', 240), reputation: finiteNumber(data.reputation, 45, 0, 100),
     salary, bonus, expenses,
-    net: salary + bonus - expenses, quality: finite(data.quality, 0, 0, 1),
-    reputationChange: finite(data.reputationChange, 0, -100, 100), career: safeText(data.career, 'New hire', 50),
-    energy: finite(data.energy, 50, 0, 100), stress: finite(data.stress, 50, 0, 100),
-    friends: integer(data.friends, 0, 0, 4), leftAt: finite(data.leftAt, WORK_END, WORK_START, WORK_END),
-    baseSalary: integer(data.baseSalary, integer(data.salary, 0)), paidFraction: finite(data.paidFraction, 1, 0, 1),
-    reputationPay: integer(data.reputationPay, 0, -1000, 1000),
+    net: salary + bonus - expenses, quality: finiteNumber(data.quality, 0, 0, 1),
+    reputationChange: finiteNumber(data.reputationChange, 0, -100, 100), career: sanitizeTrimmedText(data.career, 'New hire', 50),
+    energy: finiteNumber(data.energy, 50, 0, 100), stress: finiteNumber(data.stress, 50, 0, 100),
+    friends: flooredInt(data.friends, 0, 0, 4), leftAt: finiteNumber(data.leftAt, WORK_END, WORK_START, WORK_END),
+    baseSalary: flooredInt(data.baseSalary, flooredInt(data.salary, 0, 0, 1_000_000), 0, 1_000_000), paidFraction: finiteNumber(data.paidFraction, 1, 0, 1),
+    reputationPay: flooredInt(data.reputationPay, 0, -1000, 1000),
   };
 }
 
@@ -223,14 +219,14 @@ function restore(value: unknown): GameState {
   const state = freshState();
   if (!validSave(value)) return state;
   const data = value;
-  state.day = integer(data.day, 1, 1, 10000);
+  state.day = flooredInt(data.day, 1, 1, 10000);
   state.phase = data.phase as Phase;
-  state.seed = integer(data.seed, 7429, 0, 0x7fffffff);
-  state.name = safeText(data.name, 'Alex', 28);
+  state.seed = flooredInt(data.seed, 7429, 0, 0x7fffffff);
+  state.name = sanitizeTrimmedText(data.name, 'Alex', 28);
   state.characterColor = typeof data.characterColor === 'string' && /^#[0-9a-f]{6}$/i.test(data.characterColor) ? data.characterColor : '#ed6a3e';
-  state.minute = finite(data.minute, state.phase === 'home' ? HOME_START : WORK_START, state.phase === 'home' ? HOME_START : WORK_START, state.phase === 'home' || state.phase === 'ending' ? HOME_END : WORK_END);
-  for (const key of ['energy', 'hunger', 'stress', 'social', 'reputation'] as const) state[key] = finite(data[key], state[key], 0, 100);
-  for (const key of ['money', 'xp', 'completed', 'totalEarned', 'perfectTasks', 'daysBalanced'] as const) state[key] = integer(data[key], state[key], 0, 100_000_000);
+  state.minute = finiteNumber(data.minute, state.phase === 'home' ? HOME_START : WORK_START, state.phase === 'home' ? HOME_START : WORK_START, state.phase === 'home' || state.phase === 'ending' ? HOME_END : WORK_END);
+  for (const key of ['energy', 'hunger', 'stress', 'social', 'reputation'] as const) state[key] = finiteNumber(data[key], state[key], 0, 100);
+  for (const key of ['money', 'xp', 'completed', 'totalEarned', 'perfectTasks', 'daysBalanced'] as const) state[key] = flooredInt(data[key], state[key], 0, 100_000_000);
   state.inventory = listOf(data.inventory, UPGRADES.map(item => item.id));
   state.achievements = listOf(data.achievements, ACHIEVEMENTS);
   state.storyFlags = listOf(data.storyFlags, FLAGS);
@@ -240,35 +236,35 @@ function restore(value: unknown): GameState {
   state.firstDay = state.day === 1 && state.phase === 'office' ? restoreFirstDay(data.firstDay) : undefined;
   state.focus = data.focus === 'craft' || data.focus === 'people' ? data.focus : 'balance';
   state.endless = data.endless === true;
-  const relations = record(data.relations) || {};
-  for (const id of NPC_IDS) state.relations[id] = finite(relations[id], 20, 0, 100);
+  const relations = asRecordOrNull(data.relations) || {};
+  for (const id of NPC_IDS) state.relations[id] = finiteNumber(relations[id], 20, 0, 100);
   const sourceTasks = Array.isArray(data.tasks) ? data.tasks.slice(0, 12) : [];
   const seen = new Set<string>();
   state.tasks = sourceTasks.flatMap((item, index): Task[] => {
-    const task = record(item);
+    const task = asRecordOrNull(item);
     if (!task || typeof task.action !== 'string' || !workAction(task.action)) return [];
-    const id = safeText(task.id, `d${state.day}-${task.action}-${index}`, 70);
+    const id = sanitizeTrimmedText(task.id, `d${state.day}-${task.action}-${index}`, 70);
     if (seen.has(id)) return [];
     seen.add(id);
     return [{ id, action: task.action, station: WORK[task.action].station,
-      title: safeText(task.title, 'Finish the assignment', 100), description: safeText(task.description, 'Complete the assignment at its station.', 300),
-      done: task.done === true, reward: integer(task.reward, 18, 0, 100),
-      ...(typeof task.quality === 'number' ? { quality: finite(task.quality, 0, 0, 1) } : {}), optional: task.optional === true }];
+      title: sanitizeTrimmedText(task.title, 'Finish the assignment', 100), description: sanitizeTrimmedText(task.description, 'Complete the assignment at its station.', 300),
+      done: task.done === true, reward: flooredInt(task.reward, 18, 0, 100),
+      ...(typeof task.quality === 'number' ? { quality: finiteNumber(task.quality, 0, 0, 1) } : {}), optional: task.optional === true }];
   });
   if (!state.tasks.length) state.tasks = tasksFor(state.day, state.seed);
-  const daily = record(data.dailyStats) || {};
+  const daily = asRecordOrNull(data.dailyStats) || {};
   state.dailyStats = freshDaily(state.reputation);
-  for (const key of ['coffee', 'water', 'lunch', 'relax'] as const) state.dailyStats[key] = integer(daily[key], 0, 0, key === 'lunch' ? 1 : key === 'water' ? 3 : 2);
+  for (const key of ['coffee', 'water', 'lunch', 'relax'] as const) state.dailyStats[key] = flooredInt(daily[key], 0, 0, key === 'lunch' ? 1 : key === 'water' ? 3 : 2);
   state.dailyStats.chatted = listOf(daily.chatted, NPC_IDS);
   state.dailyStats.homeActivities = listOf(daily.homeActivities, ['exercise', 'read', 'cook']);
   const completedTasks = state.tasks.filter(task => task.done);
   state.dailyStats.bonusMoney = completedTasks.reduce((sum, task) => sum + Math.round(task.reward * (0.25 + (task.quality ?? 0.65) * 0.75)), 0);
   state.dailyStats.qualityCount = completedTasks.length;
   state.dailyStats.qualityTotal = completedTasks.reduce((sum, task) => sum + (task.quality ?? 0.65), 0);
-  state.dailyStats.reputationStart = finite(daily.reputationStart, state.reputation, 0, 100);
-  state.dailyStats.support = finite(daily.support, 0, 0, 0.15);
-  state.dailyStats.breaks = integer(daily.breaks, 0, 0, 20);
-  state.dailyStats.homeSpent = integer(daily.homeSpent, 0, 0, 1000);
+  state.dailyStats.reputationStart = finiteNumber(daily.reputationStart, state.reputation, 0, 100);
+  state.dailyStats.support = finiteNumber(daily.support, 0, 0, 0.15);
+  state.dailyStats.breaks = flooredInt(daily.breaks, 0, 0, 20);
+  state.dailyStats.homeSpent = flooredInt(daily.homeSpent, 0, 0, 1000);
   const history = Array.isArray(data.history) ? data.history : [];
   state.history = history.map(sanitizeSummary).filter((v): v is DaySummary => v !== null && v.day <= state.day)
     .filter((v, i, all) => all.findIndex(item => item.day === v.day) === i).sort((a, b) => a.day - b.day).slice(-60);
@@ -435,13 +431,13 @@ export class Simulation {
   /** Office stories share the same experience, promotion and currency accounting as core actions. */
   applyOfficeImpact(impact: { money?:number; xp?:number; reputation?:number; energy?:number; hunger?:number; stress?:number; social?:number }, title: string, message: string): ActionResult {
     const before = this.getCareer().title;
-    const money = Math.max(-this.state.money, Math.round(finite(impact.money, 0, -10000, 10000)));
+    const money = Math.max(-this.state.money, Math.round(finiteNumber(impact.money, 0, -10000, 10000)));
     this.state.money += money;
     if (money > 0) {
       this.state.totalEarned += money;
       if (this.state.officeLife && this.state.phase === 'office') { this.state.officeLife.storyIncome += money; this.state.dailyStats.bonusMoney += money; }
     }
-    const xp = Math.round(finite(impact.xp, 0, 0, 10000));
+    const xp = Math.round(finiteNumber(impact.xp, 0, 0, 10000));
     this.state.xp += xp;
     this.bump({ reputation:impact.reputation??0, energy:impact.energy??0, hunger:impact.hunger??0, stress:impact.stress??0, social:impact.social??0 });
     const result:ActionResult={ok:true,title,message,...(money?{money}:{}),...(xp?{xp}:{})};
@@ -456,7 +452,7 @@ export class Simulation {
     const enoughTime = delegated ? null : this.checkTime(minutes);
     if (enoughTime) return enoughTime;
     const careerBefore = this.getCareer().title;
-    const input = finite(submittedQuality, 0, 0, 1);
+    const input = finiteNumber(submittedQuality, 0, 0, 1);
     const sustainedFatigue = delegated ? 0 : pressureWorkPenalty(this.state.pressure);
     let effectiveness = 1 - sustainedFatigue - (delegated ? 0 : floorWorkPenalty(this.state.floor));
     if (this.state.energy < 25) effectiveness -= 0.12;
@@ -653,7 +649,7 @@ export class Simulation {
   serialize(): string {
     this.officeSync?.();
     // Personalized names and colors are normalized before saving, too.
-    this.state.name = safeText(this.state.name, 'Alex', 28);
+    this.state.name = sanitizeTrimmedText(this.state.name, 'Alex', 28);
     if (!/^#[0-9a-f]{6}$/i.test(this.state.characterColor)) this.state.characterColor = '#ed6a3e';
     if (this.state.officeLife) this.state.officeLife = sanitizeOfficeLife(this.state.officeLife, this.state.day, this.state.relations, this.state.phase);
     if (this.state.politics) this.state.politics = sanitizePolitics(this.state.politics, this.state.day, this.state.phase, this.state.minute, this.state.completed);
