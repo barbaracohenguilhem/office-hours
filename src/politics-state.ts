@@ -57,6 +57,6 @@ export function sanitizePolitics(value:unknown,day:number,phase='office',minute=
   const director=last?.winner??null;
   return {
     version:3,director,directorPolicy:director?one(d.directorPolicy,policies,director==='maya'?'craft':director==='theo'?'growth':'balanced'):'balanced',cycle,history,
-    clues:arr(d.clues,30).map(rec).filter(v=>typeof v.id==='string'&&/^contest-\d+-d\d+-[01]$/.test(v.id)&&Number.isInteger(v.definition)&&Number(v.definition)>=0&&Number(v.definition)<8&&typeof v.day==='number'&&v.day<=day).map(v=>({id:text(v.id,'',70),definition:int(v.definition,0,0,7),cycle:int(v.cycle,cycle.id,1,cycle.id),day:int(v.day,day,1,day),title:text(v.title,'Overheard',120),body:text(v.body,'',2500),choice:text(v.choice,'',50),consequence:text(v.consequence,'',1500)})).filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i).filter((v,_i,a)=>a.filter(x=>x.day===v.day).indexOf(v)<2),
+    clues:arr(d.clues,30).map(rec).filter(v=>typeof v.id==='string'&&/^contest-\d+-d\d+-[01]$/.test(v.id)&&Number.isInteger(v.definition)&&Number(v.definition)>=0&&Number(v.definition)<8&&typeof v.day==='number'&&v.day<=day).map(v=>({id:text(v.id,'',70),definition:int(v.definition,0,0,7),cycle:int(v.cycle,cycle.id,1,cycle.id),day:int(v.day,day,1,day),title:text(v.title,'Overheard',120),body:text(v.body,'',2500),choice:text(v.choice,'',50),consequence:text(v.consequence,'',1500)})).filter((v,i,a)=>a.findIndex(x=>x.id===v.id)===i).filter((v,i,a)=>a.filter(x=>x.day===v.day).indexOf(v)<2),
   };
 }

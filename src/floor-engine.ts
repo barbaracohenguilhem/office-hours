@@ -1,6 +1,3 @@
-import {captureOffice,rememberOffice} from './world-reactions.ts';
-import {featureKnown} from './discovery.ts';
-import {firstDayActive} from './first-day.ts';
 import type {Simulation,GameState,ActionResult} from './simulation.ts';
 import {sanitizeFloor,floorWorkPenalty,type FloorData,type FloorEvent,type FloorPerson,type FloorScenario,type FloorStation,type FloorPuzzle,type FloorUpgrade} from './floor-state.ts';
 export const FLOOR_STATIONS:Record<FloorStation,{x:number;z:number;name:string}>={desk:{x:-4.8,z:1.55,name:'Your desk'},printer:{x:8.6,z:1.05,name:'Print station'},archive:{x:.6,z:-6.35,name:'The archive'},meeting:{x:6.1,z:-1.45,name:'Meeting room'},water:{x:-10.1,z:2.8,name:'Water cooler'},coffee:{x:-8.25,z:5.55,name:'Coffee bar'}};
@@ -37,7 +34,6 @@ export class FloorEngine {
  private finishEvent(e:FloorEvent,resolved:boolean,quality=0):ActionResult {
   const d=this.data,s=this.state,def=this.definition(e);
   if(d.active?.id!==e.id||d.history.some(h=>h.id===e.id))return fail('Already handled','This incident has already been settled.');
-  const before=captureOffice(s);
   this.release(e);d.active=null;d.nextSpawn=Math.min(1021,s.minute+(resolved?65:45));
   d.history.push({id:e.id,day:e.day,scenario:e.scenario,outcome:resolved?'resolved':'missed',attempts:e.attempts,quality});d.history=d.history.slice(-40);
   const body=resolved?def.success:def.miss;
@@ -45,14 +41,11 @@ export class FloorEngine {
   else {d.misses++;d.serviceHealth=clamp(d.serviceHealth-9,25,100);this.relation(def.npcId,-1,-1);if(s.officeLife)s.officeLife.confidence=clamp(s.officeLife.confidence-2);if(s.pressure){s.pressure.standing=clamp(s.pressure.standing-2);s.pressure.fatigue=clamp(s.pressure.fatigue+3);}}
   this.note(`${e.id}-${resolved?'resolved':'missed'}`,resolved?'Back in working order':'A temporary workaround',body);
   const result=this.sim.applyOfficeImpact(resolved?{xp:20+Math.round(quality*10),stress:-4,reputation:1}:{stress:3},resolved?'You made the office work':'The team found a workaround',`${body} ${resolved?'+1 service point; +4 relationship; +3 trust.':'Service health −9. Normal work remains available.'}`);
-  rememberOffice(s,before,`${def.title} — ${resolved?'repair completed':'deadline missed'}`,body);
   if(resolved)result.quality=quality;return result;
  }
  sync():void {
   if(this.syncing)return;this.syncing=true;
   try {const d=this.data,s=this.state;
-   // Let new players find their feet before introducing a timed repair.
-   if(firstDayActive(s.firstDay)||!featureKnown(s,'equipment')){d.nextSpawn=Math.max(d.nextSpawn,s.minute+3);d.lastMinute=s.minute;return;}
    if(d.day!==s.day){if(d.active)this.finishEvent(d.active,false);d.day=s.day;d.phase=s.phase;d.spawned=0;d.seenToday=[];d.nextSpawn=s.minute<=880?s.minute+3:1021;d.serviceHealth=clamp(d.serviceHealth+5,25,100);}
    if(s.phase!=='office'){if(d.active)this.finishEvent(d.active,false);d.phase=s.phase;d.lastMinute=s.minute;return;}
    d.phase=s.phase;
@@ -90,7 +83,6 @@ export class FloorEngine {
   return '';
  }
  act(action:FloorAction):ActionResult {
-  if(!featureKnown(this.state,'equipment'))return fail('Talk with Jules first','No repair deadline is running until Jules introduces the equipment.');
   this.sync();const d=this.data,s=this.state;
   if(s.phase!=='office')return fail('The floor is closed','Take care of your evening. The next shift brings new opportunities.');
   if(action.type==='upgrade'){

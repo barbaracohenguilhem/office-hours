@@ -1,4 +1,3 @@
-import {captureOffice, rememberOffice, latestReaction, reactionWhy} from './world-reactions.ts';
 import { floorReservedNpc } from './floor-state.ts';
 import { COWORKERS, type ActionResult, type Simulation } from './simulation.ts';
 import { sanitizeOfficeLife, type LifeCase, type OfficeLifeData } from './office-life-state.ts';
@@ -45,13 +44,12 @@ export class OfficeLife implements OfficeBridge {
     return COWORKERS.find(n=>sender.split(' · ')[0].trim().toLowerCase()===n.id)?.id;
   }
   private change(impact:CaseImpact,title:string,message:string):ActionResult {
-    const d=this.data,s=this.sim.state,before=captureOffice(s);
+    const d=this.data,s=this.sim.state;
     d.morale=clamp(d.morale+(impact.morale??0));d.confidence=clamp(d.confidence+(impact.confidence??0));d.budget=clamp(d.budget+(impact.budget??0),0,2000);
     if(impact.support)s.dailyStats.support=clamp(s.dailyStats.support+impact.support,0,.15);
     d.eveningMinutes=clamp(d.eveningMinutes+(impact.eveningMinutes??0),0,180);
     for(const r of [...(impact.relation?[impact.relation]:[]),...(impact.relations??[])]){const col=d.colleagues[r.npc];if(!col)continue;s.relations[r.npc]=clamp((s.relations[r.npc]??20)+r.amount);col.trust=clamp(col.trust+(r.trust??r.amount*.5));col.rivalry=clamp(col.rivalry+(r.rivalry??0));col.mood=clamp(col.mood+r.amount*.6);col.observedRelation=s.relations[r.npc];}
-    const result=this.sim.applyOfficeImpact(impact,title,message);
-    rememberOffice(s,before,title,message);return result;
+    return this.sim.applyOfficeImpact(impact,title,message);
   }
   private spend(minutes:number):ActionResult|null{return minutes>0?this.sim.tick(minutes):null;}
   private roomFor(minutes:number):ActionResult|null {
@@ -79,9 +77,7 @@ export class OfficeLife implements OfficeBridge {
           c.workload=clamp(28+((s.day*13+id.length*7)%23)+(d.policy==='growth'?15:d.policy==='balanced'?-5:0));
           c.mood=clamp(45+d.morale*.4-c.rivalry*.12);
         }
-        const policyBefore=captureOffice(s);
         d.morale=clamp(d.morale+(d.policy==='balanced'?3:d.policy==='growth'?-4:1));
-        rememberOffice(s,policyBefore,`${d.policy} policy · morning workload`,'The active team policy changed morale at the start of this shift.');
         d.budget=clamp(d.budget+(d.policy==='growth'?30:15)+(s.politics?.director==='player'?40:s.xp>=980?25:0),0,2000);
       }
       if(d.phase!==s.phase){
@@ -221,13 +217,12 @@ export class OfficeLife implements OfficeBridge {
     return{station:id,activity:{maya:'Design review · turning feedback into a clear brief',theo:'Deep work · validating a forecast',jules:'Operations planning · making tomorrow less chaotic',leon:'Client follow-ups · keeping promises realistic'}[id]??'Working'};
   }
   private colleagues():CoworkerView[]{
-    return COWORKERS.map(n=>{const c=this.data.colleagues[n.id],profile=PROFILES[n.id];return{...n,role:this.sim.state.politics?.director===n.id?'Studio director':n.role,...profile,...this.routine(n.id),relationship:Math.round(this.sim.state.relations[n.id]),trust:Math.round(c.trust),rivalry:Math.round(c.rivalry),workload:Math.round(c.workload),reaction:latestReaction(this.sim.state,n.id),mood:c.workload>82?'Overloaded':c.mood<35?'Frustrated':c.rivalry>50?'Competitive':c.mood>78?'Encouraged':c.mood>55?'Steady':'Preoccupied',available:this.sim.state.phase==='office'&&!floorReservedNpc(this.sim.state.floor,n.id)&&!this.sim.state.pressure?.jobs.some(w=>w.npcId===n.id&&w.status==='working')&&c.workload<=82&&!this.data.delegated.some(w=>w.npcId===n.id&&w.status==='working'),memories:c.memories.map(m=>`Day ${m.day}: ${m.body}`)};});
+    return COWORKERS.map(n=>{const c=this.data.colleagues[n.id],profile=PROFILES[n.id];return{...n,role:this.sim.state.politics?.director===n.id?'Studio director':n.role,...profile,...this.routine(n.id),relationship:Math.round(this.sim.state.relations[n.id]),trust:Math.round(c.trust),rivalry:Math.round(c.rivalry),workload:Math.round(c.workload),mood:c.workload>82?'Overloaded':c.mood<35?'Frustrated':c.rivalry>50?'Competitive':c.mood>78?'Encouraged':c.mood>55?'Steady':'Preoccupied',available:this.sim.state.phase==='office'&&!floorReservedNpc(this.sim.state.floor,n.id)&&!this.sim.state.pressure?.jobs.some(w=>w.npcId===n.id&&w.status==='working')&&c.workload<=82&&!this.data.delegated.some(w=>w.npcId===n.id&&w.status==='working'),memories:c.memories.map(m=>`Day ${m.day}: ${m.body}`)};});
   }
   getSnapshot():OfficeSnapshot {
     const s=this.sim.state,d=this.data,active=d.cases.filter(c=>c.day===s.day),career=this.sim.getCareer().title;
     const cases=active.map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,title:def.title,summary:def.summary,department:def.department,deadline:time(c.deadline),status:c.status,choices:def.choices.map(x=>this.choice(c,x)),...(c.status==='open'?{}:{consequence:c.status==='missed'?def.missed:selected?.reply??'Your decision was recorded.'})};});
     const messages=[{id:'welcome',sender:'Morgan · Department manager',subject:'Your desk has a working computer',body:`${s.name}, welcome back. The inbox and company chat refer to the same office decisions: replying once updates both. Your calendar reserves focus time; the task ledger shows the work that actually gets paid. Team leadership opens at 610 XP. Today’s policy is ${d.policy}.`,time:'09:00',read:d.welcomeRead,tag:'Orientation',choices:[],resolved:true},...d.cases.slice(-6).reverse().map(c=>{const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===c.choice);return{id:c.id,sender:def.from,subject:def.title,body:def.summary,time:`Day ${c.day} · 09:00`,read:c.read,tag:c.status==='open'?`Reply by ${time(c.deadline)}`:c.status==='missed'?'Deadline missed':'Decision recorded',choices:c.day===s.day?def.choices.map(x=>this.choice(c,x)):[],resolved:c.status!=='open',...(c.status==='open'?{}:{reply:c.status==='missed'?def.missed:selected?.reply??'Decision recorded.'})};})];
-    for(const r of s.reactions?.entries.filter(e=>e.target.startsWith('client:')).slice(-6)??[])messages.unshift({id:r.id,sender:r.speaker,subject:`Following up: ${r.cause}`,body:r.line+'\n'+reactionWhy(r),time:`Day ${r.day}`,read:r.read,tag:'Client follow-up',choices:[],resolved:true});
     const calendar:OfficeCalendarEvent[]=[
       {id:'morning',title:'Maya + Leon · client planning',start:'10:00',end:'10:55',kind:'Team routine',detail:'Find Maya and Leon in the meeting area during this block.'},
       {id:'lunch',title:'Lunch away from the desk',start:'12:00',end:'12:40',kind:'Personal',detail:'Coworkers move to the lounge and water cooler. Eat and give your energy a chance to recover.'},
@@ -239,13 +234,12 @@ export class OfficeLife implements OfficeBridge {
     for(const w of d.delegated)calendar.push({id:`delegate-${w.taskId}`,title:`${COWORKERS.find(n=>n.id===w.npcId)?.name}: ${w.title}`,start:'In progress',end:time(w.due),kind:w.status==='complete'?'Delivered':'Delegated',detail:`Expected ${Math.round(w.quality*100)}% quality. Time passes while you do other work.`});
     return{day:s.day,time:time(s.minute),phase:s.phase,playerName:s.name,career,coworkers:this.colleagues(),messages,chats:d.chats.map(c=>({...c,stamp:`D${c.day} · ${time(c.minute)}`})),cases,calendar,
       management:{unlocked:s.xp>=610||s.politics?.director==='player',level:career,policy:d.policy,morale:Math.round(d.morale),clientConfidence:Math.round(d.confidence),budget:Math.round(d.budget),culture:d.morale>=75?'People have each other’s backs':d.morale<40?'Trust needs rebuilding':d.policy==='growth'?'Ambitious, with a full calendar':d.policy==='craft'?'Careful work, realistic reviews':'Steady work and protected evenings',delegated:d.delegated.map(w=>({taskId:w.taskId,title:w.title,npcId:w.npcId,npcName:COWORKERS.find(n=>n.id===w.npcId)!.name,due:time(w.due),status:w.status,quality:w.quality})),negotiated:d.negotiated,briefing:s.politics?.director==='player'?'You won the director selection. Delegate up to five assignments per day, one active task per colleague. Director funding adds $40 to your daily team budget. Your platform sets the direction; your team still needs support.':s.xp>=980?'Lead the department: delegate up to four assignments per day, with one active task per colleague. Department funding adds $25 to your daily team budget. Set the policy, negotiate scope and protect team morale.':s.xp>=610?'Delegate up to two assignments per day. Match skills, trust and workload; results arrive in game time. Team budget funds help and deadline changes.':'Team leadership opens at 610 XP. Until then, earn trust, use focus blocks, and see how your decisions affect team morale and client confidence.'},
-      tasks:s.tasks.map(t=>({id:t.id,title:t.title,action:t.action,done:t.done,delegated:d.delegated.some(w=>w.taskId===t.id&&w.status==='working')})),journal:[...d.journal.map(n=>({...n})),...(s.reactions?.entries.map(r=>({id:r.id,day:r.day,title:`${r.speaker}: ${r.cause}`,body:r.line+' '+reactionWhy(r)}))??[])],room:{...d.room},department:d.department,focusScheduled:d.focusScheduled};
+      tasks:s.tasks.map(t=>({id:t.id,title:t.title,action:t.action,done:t.done,delegated:d.delegated.some(w=>w.taskId===t.id&&w.status==='working')})),journal:d.journal.map(n=>({...n})),room:{...d.room},department:d.department,focusScheduled:d.focusScheduled};
   }
 
   act(action:OfficeAction):ActionResult {
     this.sync();const s=this.sim.state,d=this.data;
     if(action.type==='read'){
-      const receipt=s.reactions?.entries.find(r=>r.id===action.id&&r.target.startsWith('client:'));if(receipt){receipt.read=true;return {ok:true,title:'Follow-up read',message:'The client’s response stays in your correspondence.'};}
       if(action.id==='welcome'){d.welcomeRead=true;return{ok:true,title:'Message read',message:'The office guide is ready whenever you need it.'};}
       const c=d.cases.find(c=>c.id===action.id);if(!c)return fail('Message unavailable','That message is no longer in the inbox.');c.read=true;return{ok:true,title:'Message read',message:'Choose a reply to make a decision.'};
     }
@@ -259,7 +253,7 @@ export class OfficeLife implements OfficeBridge {
       const def=CASE_DEFINITIONS[c.definition],selected=def.choices.find(x=>x.id===action.choice);if(!selected)return fail('Choose a response','That response is not part of this case.');
       const view=this.choice(c,selected);if(view.disabled)return fail('That option is unavailable',view.reason!);
       c.status='resolved';c.choice=selected.id;c.read=true;
-      const result=this.change(selected.impact,`${def.title} — ${selected.label}`,selected.reply);
+      const result=this.change(selected.impact,def.title,selected.reply);
       this.note(`${c.id}-resolved`,def.title,selected.reply,selected.impact.relation?.npc??this.senderId(def.from));
       for(const relation of selected.impact.relations??[])this.note(`${c.id}-resolved`,def.title,selected.reply,relation.npc);
       this.post(`${c.id}-reply`,s.name,selected.reply,'#decisions');
@@ -329,7 +323,7 @@ export class OfficeLife implements OfficeBridge {
     this.post(`d${s.day}-${npcId}-checkin-player`,s.name,opening,npcId);
     this.post(`d${s.day}-${npcId}-checkin`,npc.name,reply.split(': “')[1]?.replace('”','')??reply,npcId);
     if(topic==='credit')this.post(`d${s.day}-${npcId}-credit`,s.name,`${npc.name} deserves credit for the work they have been doing for this team.`,'#team');
-    return this.finish(this.change(impact,`${{help:'Practical help',credit:'Shared credit',coffee:'Coffee together',boundary:'An honest boundary'}[topic]} — ${npc.name}`,reply),minutes);
+    return this.finish(this.change(impact,`A moment with ${npc.name}`,reply),minutes);
   }
   private delegate(taskId:string,npcId:string):ActionResult {
     const s=this.sim.state,d=this.data;if(s.xp<610&&s.politics?.director!=='player')return fail('Become a Team lead','Delegation opens at 610 XP. You can build trust with future teammates now.');
