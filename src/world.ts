@@ -79,7 +79,6 @@ export class OfficeWorld {
   private roomStyle: RoomStyle = { layout: 'classic', palette: 'sage', desk: 'minimal' };
   private roomSignature = '';
   private deskDecor = new THREE.Group();
-  private storedDecor: string[] = [];
   private bedDecor = new THREE.Group();
   private kitchenDecor = new THREE.Group();
   private office = new THREE.Group();
@@ -1294,7 +1293,7 @@ export class OfficeWorld {
   public setDecor(items: string[]) {
     const signature = [...new Set(items)].sort().join('|');
     if (signature === this.decorSignature) return;
-    this.decorSignature = signature; this.storedDecor = [...items];
+    this.decorSignature = signature;
     for (const group of [this.decor, this.homeDecor, this.bedDecor, this.kitchenDecor]) {
       group.traverse(obj => { if (obj instanceof THREE.Mesh) obj.geometry.dispose(); });
       group.clear();
