@@ -1,4 +1,5 @@
-export type SaveMode='office'|'studio';
+import type { GameMode } from './game-modes.ts';
+export type SaveMode = GameMode;
 export interface SaveCopy {raw:string;at:number}
 export interface SaveStatus {ok:boolean;at:number|null;backupOK:boolean;error?:string}
 type Store=Pick<Storage,'getItem'|'setItem'|'removeItem'>;

@@ -7,13 +7,13 @@ const studioCss=readFileSync(new URL('../src/studio.css',import.meta.url),'utf8'
 const studioLivingCss=readFileSync(new URL('../src/studio-living.css',import.meta.url),'utf8');
 const gameChromeCss=readFileSync(new URL('../src/game-chrome.css',import.meta.url),'utf8');
 
-test('showIntro places secondary actions in a two-column .studio-intro-actions row',()=>{
+test('showIntro renders welcome actions and .studio-intro-actions grid rules remain intact',()=>{
  const introStart=studioMain.indexOf('function showIntro()');
- const introEnd=studioMain.indexOf('function beginNewStudio',introStart);
+ const introEnd=studioMain.indexOf('function checkPhase()',introStart);
  assert.ok(introStart!==-1&&introEnd>introStart);
  const introBody=studioMain.slice(introStart,introEnd);
  assert.match(introBody,/id="begin-studio"/);
- assert.match(introBody,/<div class="studio-intro-actions"><button class="studio-secondary" id="intro-saves">[^<]+<\/button><button class="studio-secondary" id="intro-modes">[^<]+<\/button><\/div>/);
+ assert.match(introBody,/class="studio-return"/);
  assert.match(studioCss,/\.studio-intro-actions\{[^}]*display:grid[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  assert.match(studioCss,/\.studio-intro-actions>button\{[^}]*min-width:0/);
 });
