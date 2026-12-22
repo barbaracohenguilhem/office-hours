@@ -17,6 +17,7 @@ import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioSt
 import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
 import './studio-stories-ui.css';
+import { advanceStudioOnboarding, studioOnboardingActive, STUDIO_ONBOARDING_COPY, STUDIO_ONBOARDING_STEPS, type StudioOnboardingActiveStep, type StudioOnboardingEvent } from './studio-onboarding';
 import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
@@ -35,7 +36,6 @@ let visualTime=0,lastFrame=performance.now(),hudClock=0,saveClock=0,lastPhase=en
 let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
 let pointerDown:{x:number;y:number}|null=null;
-let guideDismissed=!!restored;
 let lastWorkerMarkup='';
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
@@ -55,26 +55,28 @@ function resultAction(action:StudioAction){
  if(action.type==='dismiss'){const person=engine.state.workers.find(w=>w.id===action.id);if(!person)return;confirmAction(`Let ${person.name} go?`,`Pay ${money(person.salary)} severance. Team morale falls by 4; reassign their unfinished work.`,()=>applyAction(action),'Confirm dismissal');return;}
  applyAction(action);
 }
-function applyAction(action:StudioAction){const result=engine.act(action);receive(result);if(result.ok&&['train','bond-session','client-care','stage-review'].includes(action.type)){closeModal();return;}if(modalOpen&&currentPanel&&engine.state.phase==='playing')showPanel(currentPanel,selectedFurniture);}
+function onboardingActive(){return started&&engine.state.day===1&&engine.state.phase==='playing'&&studioOnboardingActive(engine.state.onboarding);}
+function progressOnboarding(event:StudioOnboardingEvent,persist=true){if(!advanceStudioOnboarding(engine.state.onboarding,event))return false;if(persist){save();syncView();}return true;}
+function replayOnboarding(){if(engine.state.day!==1||engine.state.phase!=='playing')return;engine.state.onboarding={step:'layout'};save();closeModal();syncView();}
+function applyAction(action:StudioAction){const result=engine.act(action);if(result.ok){if(action.type==='bid')progressOnboarding('bid',false);else if(action.type==='hire'||(action.type==='assign'&&!!action.projectId))progressOnboarding('staff',false);}receive(result);if(result.ok&&['train','bond-session','client-care','stage-review'].includes(action.type)){closeModal();return;}if(modalOpen&&currentPanel&&engine.state.phase==='playing')showPanel(currentPanel,selectedFurniture);}
 function showStudioSaves(){
  const wasStarted=started;if(started)save();
  const body=openModal('Keep your studio safe.','SAVES & RECOVERY');
- saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();notify('Studio restored','The previous readable studio is in Saves & recovery.');});
+ saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));syncView();checkPhase();notify('Studio restored','The previous readable studio is in Saves & recovery.');});
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
- app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
+ app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong><small id="studio-clock-note" class="studio-clock-note" hidden></small></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
  <div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div><button id="studio-pulse" class="studio-pulse" hidden></button></div>
  <button class="studio-alert" id="studio-incident" hidden><span>YOUR CALL</span><strong></strong><small></small></button>
  <div class="studio-camera" aria-label="View controls"><button id="studio-rotate" aria-label="Rotate studio camera">${icon('rotate')}</button><button id="studio-zoom-in" aria-label="Zoom studio in">+</button><button id="studio-zoom-out" aria-label="Zoom studio out">−</button><button id="studio-view-reset" aria-label="Reset studio view">⌖</button></div>
- <div class="studio-guide" id="studio-guide"><button id="studio-dismiss-guide" aria-label="Dismiss first-day tip">${icon('close')}</button><span class="studio-kicker">THE FIRST MOVE</span><strong>You have a desk. Now make it a business.</strong><p>Your founder is working on the first client brief. Hire help or take a hands-on session to finish sooner.</p><button id="studio-guide-projects">Open the first project ${icon('work')}</button></div>
+ <aside class="studio-guide" id="studio-guide" aria-label="Day 1 studio guide" hidden></aside>
  <div id="studio-build-dock" hidden></div><div class="studio-floor-caption"><span id="studio-name"></span><small id="studio-capacity"></small></div>
  <nav class="studio-nav" aria-label="Studio management"><button data-panel="projects">${icon('work')}<span>Projects</span><i id="studio-project-count">1</i></button><button data-panel="team">${icon('team')}<span>People</span></button><button data-panel="market">${icon('market')}<span>Clients</span></button><button data-panel="build">${icon('build')}<span>Build</span></button><button data-panel="ledger">${icon('ledger')}<span>Finances</span></button><button id="studio-end-day">${icon('sun')}<span>Clock out</span></button></nav>
  <footer class="studio-footer"><button id="studio-help">How to play</button><button id="studio-modes">Two ways to play</button><button id="studio-saves">Saves & recovery</button><span id="studio-save-label">Not saved yet</span></footer>`;
  $('#studio-pause').onclick=()=>togglePause();$('#studio-speed').onclick=()=>{speed=nextGameSpeed(speed);syncView();};
  $('#studio-cash-button').onclick=()=>showPanel('ledger');$('#studio-objective').onclick=()=>showPanel(engine.getSnapshot().activeProjects.length?'projects':'market');$('#studio-pulse').onclick=()=>showPanel(pulsePanel,undefined,pulseTab);$('#studio-incident').onclick=showIncident;
  $('#studio-rotate').onclick=()=>scene.rotate(Math.PI/4);$('#studio-zoom-in').onclick=()=>scene.zoom(.12);$('#studio-zoom-out').onclick=()=>scene.zoom(-.12);$('#studio-view-reset').onclick=()=>scene.resetCamera();
- $('#studio-guide-projects').onclick=()=>{guideDismissed=true;syncView();showPanel('projects');};$('#studio-dismiss-guide').onclick=()=>{guideDismissed=true;syncView();};
  app.querySelectorAll<HTMLButtonElement>('[data-panel]').forEach(b=>b.onclick=()=>showPanel(b.dataset.panel as Panel));
  $('#studio-mode-switch').onclick=showStudioModes;$('#studio-modes').onclick=showStudioModes;$('#studio-saves').onclick=showStudioSaves;$('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
  const living=document.createElement('div');living.className='studio-living-controls';living.innerHTML=`<button id="studio-chronicle" aria-label="Open Journal">${icon('story')}<span>Journal</span><i hidden></i></button><button id="studio-sound" aria-label="Turn studio sound on" aria-pressed="false">${icon('sound')}</button>`;app.append(living);
@@ -100,9 +102,11 @@ function syncView(){
  $('#studio-mobile-next').textContent=studioNextAction().label;
  $('#studio-goal-fill').style.width=`${Math.min(100,project?project.workDone/project.workTotal*100:0)}%`;
  const incident=$('#studio-incident');incident.hidden=!s.incident;if(s.incident){$('strong',incident).textContent=s.incident.title;$('small',incident).textContent='A decision is waiting';}
- $('#studio-guide').hidden=guideDismissed||!!activeBuild||modalOpen||!started;
+ const guiding=onboardingActive();
+ const clockNote=$('#studio-clock-note');clockNote.hidden=!guiding||paused;if(guiding&&!paused)clockNote.textContent='Day 1 guide · clock paused';
+ syncGuide();
  $('#studio-save-label').textContent=lastSaved({...studioVault.info(),ok:storageOK&&studioVault.info().ok});
- document.body.classList.toggle('studio-is-paused',paused);document.body.classList.toggle('studio-is-building',!!activeBuild);
+ document.body.classList.toggle('studio-is-paused',paused);document.body.classList.toggle('studio-is-onboarding',guiding);document.body.classList.toggle('studio-is-building',!!activeBuild);
  for(const log of [...s.logs].reverse()){if(!seenLogs.has(log.id)){seenLogs.add(log.id);if(started)notify(log.title,log.text,log.kind==='bad');}}
  const pulse=$('#studio-pulse'),session=s.life?.sessions[0],returning=s.briefs.find(b=>b.returning),flagship=s.briefs.find(b=>b.flagship);
  const request=s.careers?.find(c=>s.workers.some(w=>w.id===c.workerId)&&c.request&&['open','promised'].includes(c.request.status));
@@ -113,6 +117,19 @@ function syncView(){
  else if(flagship){pulsePanel='market';pulse.textContent='A major commission is on the market';}
  syncStories();
  if(activeBuild)renderBuildDock();
+}
+function syncGuide(){
+ const guide=$('#studio-guide'),active=onboardingActive();
+ guide.hidden=!active||!!activeBuild||modalOpen||!started||engine.state.phase!=='playing';
+ if(!active)return;
+ const step=engine.state.onboarding!.step as StudioOnboardingActiveStep;
+ if(guide.dataset.step===step&&guide.innerHTML)return;
+ guide.dataset.step=step;
+ const copy=STUDIO_ONBOARDING_COPY[step],currentIdx=STUDIO_ONBOARDING_STEPS.findIndex(item=>item.id===step);
+ const panelIcon=copy.panel==='build'?'build':copy.panel==='market'?'market':copy.panel==='team'?'team':'ledger';
+ guide.innerHTML=`<div class="studio-guide-head"><span class="studio-kicker">DAY 1 GUIDE</span><span class="studio-guide-progress" aria-label="Step ${copy.number} of 4">${copy.number} / 4</span></div><strong>${esc(copy.title)}</strong><p>${esc(copy.detail)}</p><ol class="studio-guide-steps">${STUDIO_ONBOARDING_STEPS.map((item,i)=>`<li class="${i<currentIdx?'is-done':i===currentIdx?'is-current':''}"><span>${i<currentIdx?'✓':i+1}</span>${esc(item.label)}</li>`).join('')}</ol><div class="studio-guide-actions"><button type="button" id="studio-guide-primary" class="studio-guide-primary">${esc(copy.action)} ${icon(panelIcon)}</button><button type="button" id="studio-skip-guide" class="studio-guide-skip">Skip guide</button></div>`;
+ $('#studio-guide-primary',guide).onclick=()=>showPanel(copy.panel);
+ $('#studio-skip-guide',guide).onclick=()=>progressOnboarding('skip');
 }
 function syncStories(){
  const views=getStudioStoryViews(engine.state),decisions=views.filter(view=>view.status==='decision');
@@ -178,8 +195,10 @@ function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
  selectedFurniture=furnitureId;const body=openModal(panelTitles[panel],panel==='build'?'BUILD YOUR STUDIO':'INDEPENDENT / MANAGEMENT',true,panel==='market'||panel==='team'||panel==='projects');currentPanel=panel;
- panelCleanup=renderStudioPanel(body,engine,panel,{onAction:resultAction,onRefresh:()=>showPanel(panel,furnitureId),onBuild:beginBuild,onMove:beginMove,onManual:openManual,onClose:closeModal,selectedFurnitureId:furnitureId,initialTab});
+ panelCleanup=renderStudioPanel(body,engine,panel,{onAction:resultAction,onRefresh:()=>showPanel(panel,furnitureId),onBuild:beginBuild,onMove:beginMove,onManual:openManual,onClose:closeModal,onReplayGuide:replayOnboarding,selectedFurnitureId:furnitureId,initialTab});
  if(panel==='help')body.insertAdjacentHTML('afterbegin',modeGuide('studio'));
+ if(panel==='build'||panel==='furniture')progressOnboarding('layout');
+ if(panel==='ledger')progressOnboarding('finances');
 }
 function confirmAction(title:string,message:string,action:()=>void,label='Confirm'){
  const body=openModal(title,'YOUR DECISION');body.innerHTML=`<p class="studio-intro">${esc(message)}</p><div class="studio-action-row"><button class="studio-secondary" id="studio-confirm-no">${SHARED_UI.cancel}</button><button class="studio-primary" id="studio-confirm-yes">${esc(label)}</button></div>`;
@@ -222,7 +241,7 @@ function showEnding(){
  body.innerHTML=`<p class="studio-intro">${won?'Clients know your name. The work paid for the people, the space and another tomorrow. Your studio can keep growing.':esc(s.logs[0]?.text||'This run could not meet its commitments. Start again with what you learned about cash, capacity and deadlines.')}</p><div class="studio-ending-grid"><div><strong>${s.delivered}</strong><span>Projects delivered</span></div><div><strong>${money(s.revenue)}</strong><span>Revenue earned</span></div><div><strong>${Math.round(s.reputation)}</strong><span>Reputation</span></div></div>${won?'<button class="studio-primary full" id="studio-keep-going">Keep running the studio</button>':''}<button class="studio-secondary full" id="studio-new-run">Start a new studio</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
  $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
  if(won)$('#studio-keep-going').onclick=()=>{const r=engine.act({type:'continue'});forceClose();receive(r);};
- $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
+ $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;seenLogs=new Set();forceClose();showIntro();};
 }
 function showIncident(){
  const incident=engine.state.incident;if(!incident)return;
@@ -243,7 +262,7 @@ function openManual(projectId:string){
 function beginBuild(kind:StudioFurnitureKind){
  closeModal();const snap=engine.getSnapshot();activeBuild={kind,col:0,row:0,rotation:0};
  outer:for(let row=0;row<snap.rows;row++)for(let col=0;col<snap.cols;col++)if(engine.canPlace(kind,col,row,0).ok){activeBuild.col=col;activeBuild.row=row;break outer;}
- scene.setBuildMode(true);guideDismissed=true;syncView();updateGhost();$('#studio-build-confirm')?.focus();
+ scene.setBuildMode(true);syncView();updateGhost();$('#studio-build-confirm')?.focus();
 }
 function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
 function cancelBuild(){if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
@@ -255,7 +274,7 @@ function renderBuildDock(){
  updateGhost();
 }
 function moveGhost(dx:number,dz:number){if(!activeBuild)return;const snap=engine.getSnapshot();activeBuild.col=Math.max(0,Math.min(snap.cols-1,activeBuild.col+dx));activeBuild.row=Math.max(0,Math.min(snap.rows-1,activeBuild.row+dz));updateGhost();}
-function commitBuild(){if(!activeBuild)return;const b={...activeBuild};const action:StudioAction=b.id?{type:'move',id:b.id,col:b.col,row:b.row,rotation:b.rotation}:{type:'place',kind:b.kind,col:b.col,row:b.row,rotation:b.rotation};const r=engine.act(action);if(r.ok){cancelBuild();guideDismissed=true;}receive(r);}
+function commitBuild(){if(!activeBuild)return;const b={...activeBuild};const action:StudioAction=b.id?{type:'move',id:b.id,col:b.col,row:b.row,rotation:b.rotation}:{type:'place',kind:b.kind,col:b.col,row:b.row,rotation:b.rotation};const r=engine.act(action);if(r.ok){cancelBuild();progressOnboarding('layout',false);}receive(r);}
 function handlePick(clientX:number,clientY:number){
  if(modalOpen||!started||engine.state.phase!=='playing')return;
  const picked=scene.pick(clientX,clientY);if(!picked)return;
@@ -291,13 +310,13 @@ function updateWorkerLabels(){
 }
 function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
- sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
+ sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||onboardingActive()||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
 document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
 document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
- if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
+ if(started&&!paused&&!modalOpen&&!activeBuild&&!onboardingActive()&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
  scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;saveClock+=dt;
  if(hudClock>.3){hudClock=0;syncView();updateWorkerLabels();updateSound();if(started&&engine.state.phase!=='playing')checkPhase();}
  if(saveClock>4){saveClock=0;if(started)save();}
