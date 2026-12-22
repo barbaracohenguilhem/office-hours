@@ -175,6 +175,7 @@ export interface HudElements {
   computerButtonSpan: DomElementLike | null;
   needs: Record<'energy' | 'hunger' | 'stress' | 'social', {
     value: DomElementLike | null;
+    track?: DomElementLike | null;
     bar: DomElementLike | null;
     wrap: DomElementLike | null;
   }>;
@@ -274,6 +275,7 @@ export function applyHudUpdate(cache: HudDomCache, els: HudElements, input: HudU
         : 'HOME / OFF THE CLOCK';
   cache.setText('phase-label', els.phaseLabel, phaseText);
   cache.setText('speed-button', els.speedButton, `${speed}×`);
+  cache.setAttr('speed-button:aria', els.speedButton, 'aria-label', `${speed}× · Change game speed`);
   cache.setText('player-label', els.playerLabel, s.name);
   cache.setText('profile-initial:text', els.profileInitial, s.name.slice(0, 1).toUpperCase());
   cache.setStyle('profile-initial:bg', els.profileInitial, 'background', s.characterColor);
@@ -325,14 +327,18 @@ export function applyHudUpdate(cache: HudDomCache, els: HudElements, input: HudU
 
   for (let i = 0; i < NEED_KEYS.length; i++) {
     const key = NEED_KEYS[i];
-    const val = Math.round(key === 'stress' ? 100 - s.stress : s[key]);
+    const rawVal = Math.round(key === 'stress' ? 100 - s.stress : s[key]);
+    const val = Math.max(0, Math.min(100, rawVal));
     const needEls = els.needs[key];
-    cache.setText(`need-val:${key}`, needEls.value, String(val));
+    cache.setText(`need-val:${key}`, needEls.value, String(rawVal));
+    cache.setAttr(`need-valuenow:${key}`, needEls.track, 'aria-valuenow', String(val));
+    cache.setAttr(`need-valuetext:${key}`, needEls.track, 'aria-valuetext', `${val}%`);
     cache.setStyle(`need-bar:${key}`, needEls.bar, 'width', `${val}%`);
-    cache.setClass(`need-low:${key}`, needEls.wrap, 'low', val < 25);
+    cache.setClass(`need-low:${key}`, needEls.wrap, 'low', rawVal < 25);
   }
 
   cache.setHTML('pause-button:html', els.pauseButton, pauseIconHtml);
+  cache.setAttr('pause-button:aria', els.pauseButton, 'aria-label', paused ? 'Resume game' : 'Pause game');
   cache.setText('save-label', els.saveLabel, saveLabel);
 }
 

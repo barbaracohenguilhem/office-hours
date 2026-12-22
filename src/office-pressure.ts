@@ -104,7 +104,10 @@ export class OfficePressure implements PressureBridge {
   let mutated=false;
   try{
    const d=this.data;
-   if(!known){d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;}
+   if(!known){
+    if(d.day!==s.day&&d.pendingDifficulty){d.difficulty=d.pendingDifficulty;d.pendingDifficulty=null;mutated=true;}
+    d.day=s.day;d.phase=s.phase;d.lastMinute=s.minute;d.observedTaskIds=s.tasks.filter(t=>t.done).map(t=>t.id);return;
+   }
    if(d.day!==s.day){
     mutated=true;
     // Jobs cannot complete overnight when the player ended the assigned shift early.
@@ -254,7 +257,6 @@ export class OfficePressure implements PressureBridge {
   return{id:p.id,title:p.title,client:p.client,brief:p.brief,stretch:p.stretch,scope:p.scope,status:p.status,deadline:stamp(p.deadlineDay,p.deadlineMinute),deadlineDay:p.deadlineDay,deadlineMinute:p.deadlineMinute,remainingMinutes:Math.round(this.remaining(p)),reward:this.reward(p),standingReward:p.recovery?20:p.scope==='bold'?14:p.scope==='lean'?7:11,estimatedMinutes:this.estimate(p),capacityLabel:`${this.estimate(p)} minutes of focused work and checks remain`,quality:this.projectQuality(p),qualityTarget:target,debt:p.debt,stages,scopeChoices,choices,setback:{title:def.setback,forecast:def.forecast,status:p.setback,detail:p.setback==='forecast'?def.forecast:p.setback==='resolved'?p.recovery?'Recovery briefs avoid uncertain outside dependencies.':`Resolved: ${p.setbackChoice||'agreed scope'}.`:def.detail,choices:[choice('verify','Verify it yourself','40 minutes and 8 energy. Preserves the full promise and client standing.',resolveReason||this.roomFor(40)),choice('specialist','Commission a specialist','5 minutes and $25 team budget, then 2 correction points to review. Preserves scope; does not finish the next stage.',resolveReason||((s.officeLife?.budget??0)<25?'Needs $25 team budget; Morgan can provide support.':this.roomFor(5))),choice('cut','Reduce the promise','10 minutes, −2 client standing and lean-scope payout. Removes uncertainty by committing to less.',resolveReason||this.roomFor(10))]},deliverable:!deliveryReason,deliveryReason,outcome:p.outcome};
  }
  act(action:PressureAction):ActionResult {
-  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   this.sync();const s=this.s,d=this.data;
   if(action.type==='difficulty'){
    if(!PRESSURE_DIFFICULTIES.includes(action.difficulty))return fail('Choose a valid pace','Choose relaxed, standard or demanding.');
@@ -262,6 +264,7 @@ export class OfficePressure implements PressureBridge {
    this.sim.bumpRevision();
    return{ok:true,title:d.pendingDifficulty?'Pace set for next shift':'Current pace retained',message:d.pendingDifficulty?`${action.difficulty} begins next shift. Existing contracts keep their original deadlines and quality targets.`:'Your current pace will continue.'};
   }
+  if(!featureKnown(this.s,'contracts'))return fail('Talk with Morgan first','No client deadline is running until you look through the brief together.');
   if(action.type==='acceptStretch'){
    const offer=this.getSnapshot().stretchOffer;if(!offer.available)return fail('No extra commitment right now',offer.reason);
    this.create(true);return this.finish({ok:true,title:'A second promise is on the board',message:'The stretch brief shares your time and team. Its forecast and deadline are visible before you begin.'},10);
