@@ -153,7 +153,7 @@ const integer = (value: unknown, fallback: number, min = 0, max = 1_000_000): nu
 const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const safeText = (value: unknown, fallback: string, max = 200): string => typeof value === 'string' ? value.replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, max) || fallback : fallback;
 const listOf = (value: unknown, allowed: readonly string[]): string[] => Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string' && allowed.includes(v)))].slice(0, allowed.length) : [];
-const workAction = (value: string): value is WorkAction => Object.prototype.hasOwnProperty.call(WORK, value);
+const workAction = (value: string): value is WorkAction => Object.hasOwn(WORK, value);
 
 function tasksFor(day: number, seed: number): Task[] {
   const index = (day - 1) % DAY_TASKS.length;
@@ -676,10 +676,6 @@ export class Simulation {
     const raw=officeVault.read();
     if(!raw)return null;
     try{return new Simulation(JSON.parse(raw));}catch{return null;}
-  }
-
-  reset(): void {
-    this.state=freshState();officeVault.clear();
   }
 
   private homeAction(action: string): ActionResult {

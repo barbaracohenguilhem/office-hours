@@ -43,6 +43,7 @@ class FakeTarget {
           const val = cur.getAttribute('contenteditable');
           if (val !== null && token === `[contenteditable="${val}"]`) return cur;
         }
+        if (token === '[role="button"]' && cur.getAttribute('role') === 'button') return cur;
       }
       cur = cur.parent;
     }
@@ -183,9 +184,13 @@ describe('keyboard-shortcuts registry and dispatcher', () => {
     }) as unknown as EventTarget;
     const anchor = new FakeTarget('a') as unknown as EventTarget;
     const summary = new FakeTarget('summary') as unknown as EventTarget;
+    const roleButton = new FakeTarget('div', { attributes: { role: 'button' } }) as unknown as EventTarget;
+    const nestedInRoleButton = new FakeTarget('span', {
+      parent: new FakeTarget('div', { attributes: { role: 'button' } }),
+    }) as unknown as EventTarget;
     const body = new FakeTarget('body') as unknown as EventTarget;
 
-    for (const target of [button, spanInsideButton, anchor, summary]) {
+    for (const target of [button, spanInsideButton, anchor, summary, roleButton, nestedInRoleButton]) {
       assert.equal(isInteractiveActivationTarget(target), true);
       assert.equal(shouldIgnoreShortcutEvent(makeEvent(' ', { target })), true);
       assert.equal(shouldIgnoreShortcutEvent(makeEvent('Enter', { target })), true);
