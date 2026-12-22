@@ -1,5 +1,6 @@
 import { circuitErrors, makeCircuit, makeSequence, makeSignal, readSignal, sequenceErrors, signalAligned, signalPrecision, workbenchQuality } from './floor-workbench-model';
 import type { WorkbenchDifficulty, WorkbenchKind } from './floor-workbench-model';
+import { srOnly } from './a11y-ui';
 import './floor-workbench.css';
 import { clamp } from './sanitize.ts';
 
@@ -64,7 +65,7 @@ export function mountFloorWorkbench(container: HTMLElement, options: FloorWorkbe
   function sequenceMarkup() {
     return `<div class="fw-deck-layout"><aside class="fw-production-notes"><strong>Production notes</strong><ul>${sequence.clues.map(clue => `<li>${escape(clue)}</li>`).join('')}</ul></aside><ol class="fw-deck" aria-label="Presentation order">${order.map((id, index) => {
       const card = sequence.cards.find(item => item.id === id)!;
-      return `<li class="fw-slide" data-card="${id}"><span class="fw-slide-position" aria-label="Position ${index + 1}">${String(index + 1).padStart(2, '0')}</span><button type="button" class="fw-grip" data-drag="${id}" aria-label="Move ${escape(card.title)}. Use arrow up and arrow down to reorder." title="Drag, or use arrow keys">${icon('drag')}</button>${slideArt(card.art)}<span class="fw-slide-copy"><b>${escape(card.title)}</b><span>${escape(card.detail)}</span></span><span class="fw-slide-moves"><button type="button" data-move="up" data-id="${id}" aria-label="Move ${escape(card.title)} earlier" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button><button type="button" data-move="down" data-id="${id}" aria-label="Move ${escape(card.title)} later" ${index === order.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span></li>`;
+      return `<li class="fw-slide" data-card="${id}"><span class="fw-slide-position">${srOnly(`Position ${index + 1}`)}<span aria-hidden="true">${String(index + 1).padStart(2, '0')}</span></span><button type="button" class="fw-grip" data-drag="${id}" aria-label="Move ${escape(card.title)}. Use arrow up and arrow down to reorder." title="Drag, or use arrow keys">${icon('drag')}</button>${slideArt(card.art)}<span class="fw-slide-copy"><b>${escape(card.title)}</b><span>${escape(card.detail)}</span></span><span class="fw-slide-moves"><button type="button" data-move="up" data-id="${id}" aria-label="Move ${escape(card.title)} earlier" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button><button type="button" data-move="down" data-id="${id}" aria-label="Move ${escape(card.title)} later" ${index === order.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span></li>`;
     }).join('')}</ol></div>`;
   }
   function signalMarkup() {
