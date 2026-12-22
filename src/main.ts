@@ -1,4 +1,5 @@
 import {SHARED_UI,nextGameSpeed} from './game-modes';
+import {PREFERENCES_KEY,loadPreferences,savePreferences,nextShortcutMode,shortcutModeLabel,resolveShortcutKey,releaseMovementKeys,formatShortcutKey,officeMovementHint,officeKeyboardGuideHtml} from './shortcuts';
 import {mountModeChooser,modeGuide} from './game-mode-ui';
 import {officeVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
@@ -127,8 +128,7 @@ let pendingStation:Station|null=null, pendingAction:string|null=null;
 let nearest:Station|null=null, lastPhase=sim.state.phase;
 let keys=new Set<string>();
 let joystick={x:0,y:0};
-let prefs={sound:true,shadows:true};
-try { prefs={...prefs,...JSON.parse(localStorage.getItem('office-hours-preferences')||'{}')}; } catch{}
+let prefs=loadPreferences();
 audio.enabled=prefs.sound;
 
 try { world=new OfficeWorld(canvas); world.setPlayerColor(sim.state.characterColor||'#dc785a');world.setDecor(sim.state.inventory); }
@@ -306,11 +306,12 @@ function updateOpening(){
   document.body.classList.toggle('first-day',active);card.hidden=!active;
   if(!active)return;
   const step=sim.state.firstDay!.step as keyof typeof FIRST_DAY_COPY,copy=FIRST_DAY_COPY[step];
-  if(card.dataset.step!==step){
+  if(card.dataset.step!==step||card.dataset.shortcutMode!==prefs.shortcutMode){
     card.dataset.step=step;
+    card.dataset.shortcutMode=prefs.shortcutMode;
     $('#first-day-progress').textContent=`YOUR FIRST MONDAY · ${copy.number} / 3`;
     $('#first-day-title').textContent=copy.title;
-    $('#first-day-detail').textContent=copy.detail;
+    $('#first-day-detail').textContent=step==='walk'?(prefs.shortcutMode==='alt'?'Click the floor or use arrow keys / Alt+WASD to explore. When you’re ready, walk to your desk.':prefs.shortcutMode==='off'?'Click the floor or use arrow keys to explore. When you’re ready, walk to your desk.':copy.detail):copy.detail;
   }
   $('#first-day-action').textContent=walkingMoment?'Meet Maya now · skip the walk':copy.action;
   $('#first-day-clock').textContent='Take your time. Only finished activities spend shift time.';
@@ -331,7 +332,7 @@ function renderHUD(){
   <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="Switch to follow camera">3D</button></div>
   <div class="needs-tray" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[['energy','energy','Energy'],['hunger','food','Fullness'],['stress','sun','Calm'],['social','heart','Social']].map(([key,ico,label])=>`<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div><div class="need-track"><i id="bar-${key}"></i></div></div>`).join('')}</div></div>
   <nav class="game-dock" aria-label="Game menus"><button id="tasks-button">${icon('tasks')}<span>Tasks</span><i id="task-count"></i></button><button id="places-button">${icon('map')}<span>Places</span></button><button id="people-button">${icon('people')}<span>People</span></button><button id="shop-button">${icon('shop')}<span>Shop</span></button><button id="computer-button">${icon('computer')}<span>Computer</span><i id="mail-count"></i></button></nav>
-  <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">Click to walk <b>·</b> WASD to move <b>·</b> E to interact</span></div>
+  <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">${escape(officeMovementHint(prefs.shortcutMode))}</span></div>
   <div class="touch-joystick" id="joystick" aria-label="Drag to move"><div id="joystick-knob"></div></div>
   <span class="autosave-label" id="save-label">${icon('check')} Saved on this device</span>`;
   $('#tasks-button').onclick=showTasks;$('#places-button').onclick=showPlaces;$('#people-button').onclick=()=>sim.state.phase==='home'?showEvening():showPeople();$('#shop-button').onclick=showShop;$('#computer-button').onclick=()=>sim.state.phase==='home'?showCustomize():useComputer();
@@ -353,7 +354,18 @@ function renderHUD(){
   const mobile=document.createElement('nav');mobile.className='mobile-day-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="primary" id="mobile-next"></button><button class="secondary" id="mobile-more">More</button>';app.append(mobile);$('#mobile-more').onclick=showMore;$('#mobile-next').onclick=()=>mobileAction().run();
   const reaction=document.createElement('button');reaction.id='world-reaction';reaction.hidden=true;reaction.setAttribute('aria-label','A remembered moment nearby');app.append(reaction);
   const modeButton=document.createElement('button');modeButton.id='office-mode-button';modeButton.className='secondary';modeButton.textContent='Office life · Modes';modeButton.onclick=showModes;app.append(modeButton);
-  installJoystick();updateHUD();
+  installJoystick();syncShortcutHints();updateHUD();
+}
+function syncShortcutHints(){
+  if(!started)return;
+  const listenKbd=document.querySelector<HTMLElement>('#listen-button kbd');
+  const interactKbd=document.querySelector<HTMLElement>('#interact-button kbd');
+  const fLabel=formatShortcutKey('f',prefs.shortcutMode);
+  const eLabel=formatShortcutKey('e',prefs.shortcutMode);
+  if(listenKbd){listenKbd.textContent=fLabel??'';listenKbd.hidden=!fLabel;listenKbd.style.display=fLabel?'':'none';}
+  if(interactKbd){interactKbd.textContent=eLabel??'';interactKbd.hidden=!eLabel;interactKbd.style.display=eLabel?'':'none';}
+  const hint=document.querySelector<HTMLElement>('#movement-hint');
+  if(hint&&!pendingStation&&!walkingMoment)hint.textContent=officeMovementHint(prefs.shortcutMode);
 }
 function updateHUD(){
   if(!started)return;
@@ -425,7 +437,7 @@ function closeModal(){
   if(currentActivity==='typing'){currentActivity=sim.state.officeLife?.carryingPacket?'carry':'idle';world.setPlayerActivity(currentActivity);}
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
   modalLayer.innerHTML='';modalOpen=false;app.removeAttribute('inert');canvas.removeAttribute('inert');
-  previousFocus?.isConnected&&previousFocus.focus();if(started)$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';updateHUD();
+  previousFocus?.isConnected&&previousFocus.focus();if(started)$('#movement-hint').textContent=officeMovementHint(prefs.shortcutMode);updateHUD();
 }
 function showTasks(){
   if(sim.state.phase==='home'){showHome();return;}
@@ -524,7 +536,7 @@ function availableMoment(){
 function leaveMoment(){
  if(!walkingMoment&&!inMoment)return;
  world.stop();world.finishVisit();walkingMoment=null;inMoment=false;
- if(started&&$('#movement-hint'))$('#movement-hint').textContent='Click to walk · WASD to move · E to interact';
+ if(started&&$('#movement-hint'))$('#movement-hint').textContent=officeMovementHint(prefs.shortcutMode);
 }
 function clearHomeScene(){
  if(!homeScene)return;
@@ -884,16 +896,20 @@ function showNeeds(){
 }
 function showHelp(){
   const body=openModal(SHARED_UI.help,'OFFICE HOURS / OFFICE LIFE');
-  body.innerHTML=`<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. You can also use WASD, arrow keys or the touch joystick.</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. Switch camera views with C or the 3D button. At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div><div class="keyboard-guide"><span><kbd>E</kbd> Interact</span><span><kbd>F</kbd> Listen nearby</span><span><kbd>L</kbd> Your life</span><span><kbd>H</kbd> Photo mode</span><span><kbd>B</kbd> Projects</span><span><kbd>V</kbd> Director selection</span><span><kbd>Space</kbd> Pause</span><span><kbd>J</kbd> Tasks</span><span><kbd>P</kbd> Computer</span><span><kbd>C</kbd> Camera mode</span><span><kbd>Q</kbd><kbd>R</kbd> Rotate</span><span><kbd>Scroll</kbd> Zoom</span><span><kbd>Esc</kbd> Close</span></div><p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
+  const moveCopy=prefs.shortcutMode==='alt'?'You can also use arrow keys, Alt+WASD or the touch joystick.':prefs.shortcutMode==='off'?'You can also use arrow keys or the touch joystick.':'You can also use WASD, arrow keys or the touch joystick.';
+  const cameraCopy=prefs.shortcutMode==='alt'?'Switch camera views with Alt+C or the 3D button.':prefs.shortcutMode==='off'?'Switch camera views with the 3D button.':'Switch camera views with C or the 3D button.';
+  body.innerHTML=`<div class="guide-list"><p>${icon('map')}<span><strong>Move around</strong>Click or tap the floor to walk. Click an office station to walk over and use it. ${moveCopy}</span></p><p>${icon('tasks')}<span><strong>Make progress</strong>Open Tasks to see today’s goals. “Go” takes you to the right place. Play each work challenge, then submit your result to earn cash and experience.</span></p><p>${icon('people')}<span><strong>Your office remembers</strong>Use your computer for real situations, emails, team chat, planning and your decision journal. Find coworkers around the studio; trust and rivalry affect how they work with you.</span></p><p>${icon('home')}<span><strong>Make the world yours</strong>Visit Operations or the roof garden through Places. ${cameraCopy} At home, use the furniture, rearrange your apartment and choose your colors through Style.</span></p><p>${icon('report')}<span><strong>Keep your promises</strong>Projects span several days. Work carefully, delegate within real capacity, watch client approvals and renegotiate before deadlines. Rushed work can require repairs. Fatigue carries into tomorrow; your evening helps recovery. Adjust difficulty in Projects for the next shift.</span></p><p>${icon('star')}<span><strong>Lead as you grow</strong>Promotions unlock the Team app: delegate work, negotiate delivery plans and shape office culture. Compete with Maya and Theo for Studio director: build a case, earn endorsements and use clues you overhear. The panel decides on the fifth day at 15:00. Finish the campaign, then keep living with new situations.</span></p></div><div class="keyboard-guide">${officeKeyboardGuideHtml(prefs.shortcutMode)}</div><p class="small-note">Open Your life for your inner world, personal projects, your phone and a life journal. Choose Plans & places for evening meetings. People pursue their own lives over time; you can make space for their turning points. Personal projects have no deadline. Home rituals, sleep and caring for Miso give the day a different rhythm. At home, visit the neighborhood through Places or your apartment door. Evening time advances only through chosen activities. Progress saves automatically on this browser and device. Game money is fictional. Menus and challenges pause the world clock.</p>`;
   body.insertAdjacentHTML('afterbegin',modeGuide('office'));
 }
-function toggleSound(){prefs.sound=!prefs.sound;audio.setEnabled(prefs.sound);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{};document.querySelectorAll('.sound-button').forEach(b=>b.innerHTML=icon(prefs.sound?'sound':'mute'));}
+function toggleSound(){prefs=savePreferences({sound:!prefs.sound});audio.setEnabled(prefs.sound);document.querySelectorAll('.sound-button').forEach(b=>b.innerHTML=icon(prefs.sound?'sound':'mute'));}
 function showPause(){
   paused=true;const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
-  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Sound</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-modes"><span>Two ways to play</span></button><button id="pause-saves"><span>Saves & recovery</span></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
+  const shortcutLabel=shortcutModeLabel(prefs.shortcutMode);
+  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound"><span>${icon('sound')} Sound</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="toggle-shortcuts" aria-label="Keyboard shortcuts: ${escape(shortcutLabel)}"><span>${icon('settings')} Keyboard shortcuts</span><b>${escape(shortcutLabel)}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-modes"><span>Two ways to play</span></button><button id="pause-saves"><span>Saves & recovery</span></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
   $('#resume-game').onclick=()=>{paused=false;closeModal()};
   $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF'};
-  $('#toggle-shadows').onclick=()=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}};
+  $('#toggle-shadows').onclick=()=>{prefs=savePreferences({shadows:!prefs.shadows});if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';};
+  $('#toggle-shortcuts').onclick=()=>{prefs=savePreferences({shortcutMode:nextShortcutMode(prefs.shortcutMode)});keys.clear();const nextLabel=shortcutModeLabel(prefs.shortcutMode);$('#toggle-shortcuts b').textContent=nextLabel;$('#toggle-shortcuts').setAttribute('aria-label',`Keyboard shortcuts: ${nextLabel}`);syncShortcutHints();updateOpening();};
   $('#pause-difficulty').onclick=()=>{paused=false;showProjects();};
   $('#save-game').onclick=()=>{persist(true);toast(sim.state.storageAvailable?'Story saved':'Could not save',lastSaved(officeVault.info()),sim.state.storageAvailable?'good':'bad')};
   $('#pause-modes').onclick=()=>{paused=false;showModes();};
@@ -920,21 +936,50 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Tab'&&modalOpen){const all=Array.from(modalLayer.querySelectorAll<HTMLElement>('button:not([disabled]), input, select, [tabindex="0"]')).filter(e=>e.offsetParent!==null);if(all.length){if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus()}}return;}
   if(e.key==='Escape'){if(homeScene){clearHomeScene();return;}if(walkingMoment){leaveMoment();updateHUD();return;}if(photoMode){togglePhoto(false);return;}if(modalOpen&&modalCanClose){paused=false;closeModal()}else if(started&&!modalOpen)showPause();return;}
   if(e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement||e.target instanceof HTMLTextAreaElement)return;
+  if((e.target instanceof HTMLButtonElement||(e.target instanceof Element&&e.target.closest('a')))&&(e.key===' '||e.key==='Enter'))return;
   if(modalOpen||!started)return;
-  const key=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)){e.preventDefault();keys.add(key)}
+  const rawKey=e.key.toLowerCase();
+  if(['arrowup','arrowdown','arrowleft','arrowright'].includes(rawKey)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();keys.add(rawKey);return;}
+  if(e.key===' '&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)showPause();return;}
+  const shortcut=resolveShortcutKey(e,prefs.shortcutMode);
+  if(!shortcut)return;
+  if(['w','a','s','d'].includes(shortcut)){e.preventDefault();keys.add(shortcut);return;}
+  if(e.repeat)return;
   if(openingActive()){
-    if(e.repeat)return;
-    if(key==='e')openingAction();if(key==='c')toggleCamera();if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);if(key===' ')showPause();
+    if(shortcut==='e'){e.preventDefault();openingAction();}
+    else if(shortcut==='c'){e.preventDefault();toggleCamera();}
+    else if(shortcut==='q'){e.preventDefault();world.rotate(-Math.PI/4);}
+    else if(shortcut==='r'){e.preventDefault();world.rotate(Math.PI/4);}
     return;
   }
-  if(e.repeat)return;
-  if(key==='h'){togglePhoto(!photoMode);return;}if(photoMode){if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);return;}
-  if(key==='o')showFloorBoard();if(key==='l')showPersonal();if(key==='b')showProjects();
-  if(key==='f')listenNearby();if(key==='v')showPolitics();
-  if(key==='e'){if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome()}}
-  if(key==='c')toggleCamera();if(key==='p')useComputer();if(key==='j')showTasks();if(key==='m')showPlaces();if(key==='q')world.rotate(-Math.PI/4);if(key==='r')world.rotate(Math.PI/4);if(key===' ')showPause();
+  if(shortcut==='h'){e.preventDefault();togglePhoto(!photoMode);return;}
+  if(photoMode){
+    if(shortcut==='q'){e.preventDefault();world.rotate(-Math.PI/4);}
+    else if(shortcut==='r'){e.preventDefault();world.rotate(Math.PI/4);}
+    return;
+  }
+  if(shortcut==='o'){e.preventDefault();showFloorBoard();}
+  else if(shortcut==='l'){e.preventDefault();showPersonal();}
+  else if(shortcut==='b'){e.preventDefault();showProjects();}
+  else if(shortcut==='f'){e.preventDefault();listenNearby();}
+  else if(shortcut==='v'){e.preventDefault();showPolitics();}
+  else if(shortcut==='e'){e.preventDefault();if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome()}}
+  else if(shortcut==='c'){e.preventDefault();toggleCamera();}
+  else if(shortcut==='p'){e.preventDefault();useComputer();}
+  else if(shortcut==='j'){e.preventDefault();showTasks();}
+  else if(shortcut==='m'){e.preventDefault();showPlaces();}
+  else if(shortcut==='q'){e.preventDefault();world.rotate(-Math.PI/4);}
+  else if(shortcut==='r'){e.preventDefault();world.rotate(Math.PI/4);}
 });
-document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+document.addEventListener('keyup',e=>releaseMovementKeys(keys,e,prefs.shortcutMode));
+window.addEventListener('storage',e=>{
+  if(e.key!==PREFERENCES_KEY)return;
+  prefs=loadPreferences();
+  audio.setEnabled(prefs.sound);
+  keys.clear();
+  syncShortcutHints();
+  if(started)updateOpening();
+});
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
 window.addEventListener('beforeunload',()=>persist());
@@ -1029,7 +1074,7 @@ function frame(now:number){
         else if(nearbyConversation()){pendingAction=null;listenNearby();}
         else{pendingStation=target;pendingAction=action;$('#movement-hint').textContent='Waiting for your colleagues to arrive…';return;}
       }else if(action?.startsWith('talk:')){pendingAction=null;showDialogue(action.slice(5))}else if(action?.startsWith('social:')){pendingAction=null;const [,npcId,topic]=action.split(':');world.stop();actLife({type:'chat',npcId,topic:topic as 'help'|'credit'|'coffee'|'boundary'});}else interact(target);
-      $('#movement-hint').textContent='Click to walk · WASD to move · E to interact';
+      $('#movement-hint').textContent=officeMovementHint(prefs.shortcutMode);
     }}
   }
 }
