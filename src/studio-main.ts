@@ -28,7 +28,7 @@ let restored:unknown=null, storageOK=true;
 try{const raw=studioVault.read();if(raw)restored=JSON.parse(raw);}catch{storageOK=false;}
 let engine=new StudioEngine(restored);
 let scene:StudioScene;
-let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true;
+let started=!!restored,paused=false,speed=1,modalOpen=false,modalClosable=true,dirty=false;
 let saveCleanup:(()=>void)|null=null;
 let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
@@ -49,7 +49,7 @@ const icon=(id:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 paths.story='M4 4h6l2 2 2-2h6v16h-6l-2 2-2-2H4zM12 6v16M7 9h2M15 9h2M7 13h2M15 13h2';
 paths.sound='M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14';
 
-function save(){storageOK=studioVault.write(engine.save()).ok;}
+function save(){dirty=false;saveClock=0;storageOK=studioVault.write(engine.save()).ok;}
 function notify(title:string,message:string,bad=false){const toast=document.createElement('div');toast.className=`studio-toast game-feedback ${bad?'bad':''}`;toast.innerHTML=`<small class="feedback-label">${bad?'NEEDS ATTENTION':'UPDATE'}</small><strong>${esc(title)}</strong><span>${esc(message)}</span>`;$('#studio-toasts').append(toast);setTimeout(()=>toast.remove(),6500);while($('#studio-toasts').children.length>3)$('#studio-toasts').firstElementChild?.remove();}
 function receive(result:StudioResult){for(const log of engine.state.logs)seenLogs.add(log.id);notify(result.title,result.message,!result.ok);save();syncView();if(engine.state.phase!=='playing')checkPhase();}
 function resultAction(action:StudioAction){
@@ -60,7 +60,7 @@ function applyAction(action:StudioAction){const result=engine.act(action);receiv
 function showStudioSaves(){
  const wasStarted=started;if(started)save();
  const body=openModal('Keep your studio safe.','SAVES & RECOVERY');
- saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();notify('Studio restored','The previous readable studio is in Saves & recovery.');});
+ saveCleanup=mountSaveUI(body,studioVault,()=>started?engine.save():null,value=>new StudioEngine(value).save(),raw=>{forceClose();engine=new StudioEngine(parseGame(raw,'studio'));restored=engine.state;started=true;dirty=false;saveClock=0;lastPhase=engine.state.phase;seenLogs=new Set(engine.state.logs.map(l=>l.id));guideDismissed=true;syncView();checkPhase();notify('Studio restored','The previous readable studio is in Saves & recovery.');});
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
@@ -223,7 +223,7 @@ function showEnding(){
  body.innerHTML=`<p class="studio-intro">${won?'Clients know your name. The work paid for the people, the space and another tomorrow. Your studio can keep growing.':esc(s.logs[0]?.text||'This run could not meet its commitments. Start again with what you learned about cash, capacity and deadlines.')}</p><div class="studio-ending-grid"><div><strong>${s.delivered}</strong><span>Projects delivered</span></div><div><strong>${money(s.revenue)}</strong><span>Revenue earned</span></div><div><strong>${Math.round(s.reputation)}</strong><span>Reputation</span></div></div>${won?'<button class="studio-primary full" id="studio-keep-going">Keep running the studio</button>':''}<button class="studio-secondary full" id="studio-new-run">Start a new studio</button><button class="studio-secondary full" id="intro-saves">Saves & recovery</button><button class="studio-secondary full" id="intro-modes">Two ways to play</button>`;
  $('#intro-saves').onclick=showStudioSaves;$('#intro-modes').onclick=showStudioModes;
  if(won)$('#studio-keep-going').onclick=()=>{const r=engine.act({type:'continue'});forceClose();receive(r);};
- $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
+ $('#studio-new-run').onclick=()=>{engine=new StudioEngine();started=false;dirty=false;saveClock=0;guideDismissed=false;seenLogs=new Set();forceClose();showIntro();};
 }
 function showIncident(){
  const incident=engine.state.incident;if(!incident)return;
@@ -277,7 +277,7 @@ document.addEventListener('keydown',e=>{
  if(!started||e.repeat)return;const key=e.key.toLowerCase();if(key===' '){e.preventDefault();togglePause();}if(key==='b')showPanel('build');if(key==='p')showPanel('projects');if(key==='t')showPanel('team');if(key==='m')showPanel('market');if(key==='q')scene.rotate(-Math.PI/4);if(key==='r')scene.rotate(Math.PI/4);
 });
 labels.addEventListener('click',e=>{const story=(e.target as Element).closest<HTMLButtonElement>('[data-story]');if(story){showStory(story.dataset.story!);return;}if((e.target as Element).closest('[data-production-board]')){showPanel('projects');return;}const button=(e.target as Element).closest<HTMLButtonElement>('[data-person]');if(button){const view=getStudioStoryViews(engine.state).find(item=>item.status==='decision'&&item.workerIds.includes(button.dataset.person!));if(view)showStory(view.id);else showPanel('team');}});
-window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started)save();});
+window.addEventListener('resize',()=>scene?.resize());window.addEventListener('pagehide',()=>{if(started&&dirty)save();});
 function updateWorkerLabels(){
  if(!started||modalOpen||activeBuild){labels.hidden=true;return;}labels.hidden=false;
  const visible=scene.getWorkers().filter(worker=>worker.x>30&&worker.x<innerWidth-30&&worker.y>145&&worker.y<innerHeight-160);
@@ -294,14 +294,15 @@ function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
  sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
-document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
+document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();if(document.hidden&&started&&dirty)save();if(scene)updateSound();});
 document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
- if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
- scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;saveClock+=dt;
+ const active=started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden;
+ if(active&&dt>0){engine.tick(dt*4*speed);dirty=true;}
+ scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;
  if(hudClock>.3){hudClock=0;syncView();updateWorkerLabels();updateSound();if(started&&engine.state.phase!=='playing')checkPhase();}
- if(saveClock>4){saveClock=0;if(started)save();}
+ if(active&&dirty){saveClock+=dt;if(saveClock>4){saveClock=0;save();}}
  requestAnimationFrame(frame);
 }
 try{scene=new StudioScene(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}

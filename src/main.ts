@@ -141,7 +141,7 @@ function toast(title:string,message='',tone='good'){
   $('#toast-stack').append(el);setTimeout(()=>{el.classList.add('leaving');setTimeout(()=>el.remove(),300)},5300);
   while($('#toast-stack').children.length>3) $('#toast-stack').firstElementChild?.remove();
 }
-function persist(checkpoint=false){if(!started)return;try{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();sim.save(checkpoint)}catch{sim.state.storageAvailable=false;} }
+function persist(checkpoint=false,skipSync=false){if(!started)return;try{sim.save(checkpoint,skipSync)}catch{sim.state.storageAvailable=false;} }
 function syncLife(notify=false){
   life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();const s=life.getSnapshot();
   const floorView=floor.getSnapshot();
@@ -178,7 +178,7 @@ function result(r:ActionResult){
   const rewards=[r.money&&r.money>0?`+${money(r.money)}`:'',r.xp?`+${r.xp} XP`:'',r.quality!==undefined?`${Math.round(r.quality*100)}% quality`:''].filter(Boolean).join(' · ');
   toast(r.title,rewards?`${rewards}. ${r.message}`:r.message,r.ok?'good':'bad');
   if(r.achievement) setTimeout(()=>toast('A little milestone',r.achievement,'gold'),700);
-  world.setDecor(sim.state.inventory);persist();updateHUD();checkPhase();
+  world.setDecor(sim.state.inventory);persist(false,true);updateHUD();checkPhase();
 }
 function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);world.setDecor(sim.state.inventory);world.setPlayerColor(sim.state.characterColor);syncLife();if(!home)world.setDepartment(life.getSnapshot().department);world.resetCamera();}
 
@@ -285,7 +285,7 @@ function showDiscovery(id:Feature,after=()=>{}):boolean {
   $('#discovery-later').onclick=()=>{deferDiscovery(sim.state,id);persist();closeModal();after();};
   $('#discovery-accept').onclick=()=>{
     if(!introduceFeature(sim.state,id))return;
-    syncLife();persist();updateHUD();
+    syncLife();persist(false,true);updateHUD();
     body.innerHTML=`<p class="moment-line">${escape(story.reply)}</p><div class="button-row"><button class="secondary" id="discovery-back">Back to my day</button><button class="primary" id="discovery-open">${id==='equipment'?'See where to help':id==='ambitions'?'Open my life notebook':id==='contracts'?'See the agreement':'See the selection'}</button></div>`;
     $('#discovery-back').onclick=()=>{closeModal();after();};
     $('#discovery-open').onclick=()=>{closeModal();if(id==='equipment')showFloorBoard();else if(id==='ambitions')showPersonal('pursuits');else if(id==='contracts')showProjects();else showPolitics();};
@@ -846,7 +846,7 @@ function showSummary(){
   const body=openModal('What I’m taking home.','MY DIARY · DAY '+h.day,false);
   const page=sim.state.diary?.find(p=>p.day===h.day)??writeDiary(sim.state);renderDiary(body,page);
   body.insertAdjacentHTML('beforeend',`<details class="day-ledger"><summary>The practical things · pay & work</summary><p>${h.completed} of ${h.total} tasks completed. Salary ${money(h.salary)}; task bonuses ${money(h.bonus)}; bills ${money(h.expenses)}. Your wallet is already updated.</p></details><button class="primary full" id="go-home">Leave work at work ${icon('home')}</button>`);
-  $('#go-home').onclick=()=>{sim.goHome();closeModal();setHomeScene(true);lastPhase=sim.state.phase;persist();updateHUD();showHome();};
+  $('#go-home').onclick=()=>{sim.goHome();closeModal();setHomeScene(true);lastPhase=sim.state.phase;persist(false,true);updateHUD();showHome();};
 }
 function showHome(){
   if(!featureKnown(sim.state,'ambitions')&&sim.state.discovery?.deferred.ambitions!==sim.state.day&&showDiscovery('ambitions',showHome))return;
@@ -876,7 +876,7 @@ function showEnding(){
   const title=s.ending?.title||(friends>=2?'The people made the place.':s.xp>=600?'You found your stride.':s.stress<=35?'A life with room to breathe.':'A beginning worth keeping.');
   const body=openModal('Your first week.','FRIDAY · THIS IS ONLY THE BEGINNING',false);
   body.innerHTML=`<div class="ending-mark">${icon('sun')}</div><h3 class="ending-title">${title}</h3><p class="ending-copy">${escape(s.ending?.description||'Five mornings. A desk that started to feel like yours. Your job title is only one part of the story.')}</p><div class="stat-row"><div><strong>${s.completed}</strong><span>TASKS FINISHED</span></div><div><strong>${friends}</strong><span>CLOSE FRIENDS</span></div><div><strong>${money(s.totalEarned)}</strong><span>TOTAL EARNINGS</span></div></div><p class="small-note">The campaign is complete. Stay at Meridian for new workdays, more friendships and the next step in your career.</p><button class="primary full" id="keep-living">Keep living ${icon('chevron')}</button><button class="text-btn full" id="ending-title-screen">Back to the title screen</button>`;
-  $('#keep-living').onclick=()=>{sim.continueEndless();closeModal();setHomeScene(false);lastPhase=sim.state.phase;persist();updateHUD();showMorning();};
+  $('#keep-living').onclick=()=>{sim.continueEndless();closeModal();setHomeScene(false);lastPhase=sim.state.phase;persist(false,true);updateHUD();showMorning();};
   $('#ending-title-screen').onclick=()=>{closeModal();saved=sim;renderTitle()};
 }
 function showNeeds(){

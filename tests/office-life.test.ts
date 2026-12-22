@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Simulation, COWORKERS } from '../src/simulation.ts';
 import { OfficeLife } from '../src/office-life.ts';
+import { sanitizeOfficeLife } from '../src/office-life-state.ts';
 import { CASE_DEFINITIONS } from '../src/office-cases.ts';
 let count=0;
 function test(name:string,run:()=>void){run();count++;process.stdout.write(`PASS ${name}\n`);}
@@ -102,5 +103,49 @@ test('every authored choice resolves and persists through its next-day consequen
 
 test('upgraded campaign supports decisions, every task, friends, evenings and endless play',()=>{
  const {sim,life}=living();for(let day=1;day<=7;day++){assert.equal(sim.state.day,day);for(const c of life.getSnapshot().cases){const choice=c.choices.find(c=>!c.disabled)!;assert.ok(choice);assert.equal(life.act({type:'case',id:c.id,choice:choice.id}).ok,true);}for(const npc of COWORKERS)assert.equal(sim.chooseDialogue(npc.id,0).ok,true);for(const task of [...sim.state.tasks]){if(sim.state.hunger<55&&!sim.state.dailyStats.lunch)assert.equal(sim.act('lunch').ok,true);if(sim.state.energy<50&&sim.state.dailyStats.coffee<2)assert.equal(sim.act('coffee').ok,true);if(sim.state.energy<30&&sim.state.dailyStats.relax<2)assert.equal(sim.act('relax').ok,true);const result=sim.act(task.action,.9);assert.equal(result.ok,true,`day${day}/${task.action} at ${sim.state.minute}: ${result.message}`);}assert.ok(sim.state.tasks.every(t=>t.done));sim.tick(Math.max(0,975-sim.state.minute));sim.endDay();sim.goHome();assert.equal(sim.act('cook').ok,true);assert.equal(sim.act('read').ok,true);assert.equal(sim.act('exercise').ok,true);if(day<7){sim.nextDay();if(sim.state.phase==='ending')sim.continueEndless();}assert.equal(new Simulation(JSON.parse(sim.save())).state.money,sim.state.money);}assert.ok(sim.state.xp>=980);assert.equal(sim.state.history.length,7);assert.equal(sim.state.endless,true);
+});
+test('sanitizeOfficeLife deduplicates journal, memories, cases, chats and delegated preserving first-occurrence order',()=>{
+ const raw={
+  version:2,day:3,phase:'office',
+  journal:[
+   {id:'j2',day:1,title:'Second first',body:'keep-j2'},
+   {id:'j1',day:1,title:'First',body:'keep-j1'},
+   {id:'j2',day:2,title:'Duplicate j2',body:'drop-j2'},
+   {id:'j3',day:2,title:'Third',body:'keep-j3'},
+   {id:'j1',day:3,title:'Duplicate j1',body:'drop-j1'},
+  ],
+  colleagues:{
+   maya:{
+    trust:50,rivalry:10,workload:40,mood:70,observedRelation:30,
+    memories:[
+     {id:'m2',day:1,title:'M2 first',body:'keep-m2'},
+     {id:'m1',day:1,title:'M1 first',body:'keep-m1'},
+     {id:'m2',day:2,title:'M2 dup',body:'drop-m2'},
+    ],
+   },
+  },
+  cases:[
+   {id:'d1-alpha',day:1,definition:0,deadline:840,status:'open',choice:'first-choice',callbackDone:false,read:true},
+   {id:'d2-beta',day:2,definition:1,deadline:900,status:'resolved',choice:'beta-choice',callbackDone:true,read:true},
+   {id:'d1-alpha',day:1,definition:0,deadline:960,status:'missed',choice:'dup-choice',callbackDone:true,read:false},
+  ],
+  chats:[
+   {id:'c3',day:1,minute:540,channel:'#team',speaker:'Maya',body:'keep-c3'},
+   {id:'c1',day:1,minute:550,channel:'maya',speaker:'Alex',body:'keep-c1'},
+   {id:'c3',day:2,minute:600,channel:'#team',speaker:'Maya',body:'drop-c3'},
+   {id:'c2',day:2,minute:610,channel:'#studio',speaker:'Theo',body:'keep-c2'},
+  ],
+  delegated:[
+   {taskId:'t2',day:3,title:'Keep T2',npcId:'maya',due:900,status:'working',quality:0.8},
+   {taskId:'t1',day:3,title:'Keep T1',npcId:'theo',due:960,status:'complete',quality:0.9},
+   {taskId:'t2',day:3,title:'Drop T2',npcId:'jules',due:1000,status:'complete',quality:0.2},
+  ],
+ };
+ const clean=sanitizeOfficeLife(raw,3,{maya:30,theo:20,jules:20,leon:20},'office');
+ assert.deepEqual(clean.journal.map(x=>[x.id,x.body]),[['j2','keep-j2'],['j1','keep-j1'],['j3','keep-j3']]);
+ assert.deepEqual(clean.colleagues.maya.memories.map(x=>[x.id,x.body]),[['m2','keep-m2'],['m1','keep-m1']]);
+ assert.deepEqual(clean.cases.map(x=>[x.id,x.choice]),[['d1-alpha','first-choice'],['d2-beta','beta-choice']]);
+ assert.deepEqual(clean.chats.map(x=>[x.id,x.body]),[['c3','keep-c3'],['c1','keep-c1'],['c2','keep-c2']]);
+ assert.deepEqual(clean.delegated.map(x=>[x.taskId,x.title]),[['t2','Keep T2'],['t1','Keep T1']]);
 });
 process.stdout.write(`\n${count} office-life checks passed.\n`);

@@ -58,3 +58,98 @@ test('import preparation validates without writing and mode stores remain separa
  parseGame(exportGame(raw('Import'),'office'),'office');assert.equal(JSON.stringify([...data]),before);
  const studio=new SaveVault('studio',()=>store);studio.write(new StudioEngine().save());assert.equal(parseGame(vault.read()!,'office').name,'Keep');assert.ok(studio.read());
 });
+
+test('write skips backup reads inside the 60-second window and skips unchanged writes',()=>{
+ let now=1_000_000;const data=new Map<string,string>();
+ const reads=new Map<string,number>(),writes=new Map<string,number>();
+ const bump=(m:Map<string,number>,k:string)=>m.set(k,(m.get(k)??0)+1);
+ const store={
+  getItem:(k:string)=>{bump(reads,k);return data.get(k)??null;},
+  setItem:(k:string,v:string)=>{bump(writes,k);data.set(k,v);},
+  removeItem:(k:string)=>{data.delete(k);},
+ };
+ const vault=new SaveVault('office',()=>store,()=>now);
+ const backupKey=vault.key+'-backups';
+ const a=raw('A'),b=raw('B'),c=raw('C'),d=raw('D'),e=raw('E');
+ vault.write(a);
+ vault.write(b);
+ assert.equal(parseGame(vault.backups()[0].raw,'office').name,'A');
+
+ reads.clear();writes.clear();
+ now+=10_000;
+ assert.equal(vault.write(c).ok,true);
+ assert.equal(reads.get(backupKey)??0,0);
+ assert.equal(writes.get(backupKey)??0,0);
+ assert.equal(writes.get(vault.key),1);
+
+ reads.clear();writes.clear();
+ now+=10_000;
+ const same=vault.write(c);
+ assert.equal(same.ok,true);
+ assert.equal(same.at,1_010_000);
+ assert.equal(reads.get(backupKey)??0,0);
+ assert.equal(writes.size,0);
+
+ reads.clear();writes.clear();
+ now+=10_000;
+ assert.equal(vault.write(d,{checkpoint:true}).ok,true);
+ assert.equal(reads.get(backupKey),1);
+ assert.equal(writes.get(backupKey),1);
+ assert.equal(parseGame(vault.backups()[0].raw,'office').name,'C');
+
+ reads.clear();writes.clear();
+ now+=61_000;
+ assert.equal(vault.write(e).ok,true);
+ assert.equal(reads.get(backupKey),1);
+ assert.equal(writes.get(backupKey),1);
+ assert.equal(parseGame(vault.backups()[0].raw,'office').name,'D');
+});
+
+test('external storage changes and clear() invalidate SaveVault cache',()=>{
+ let now=1_000_000;const data=new Map<string,string>();
+ let primaryWrites=0;
+ const store={
+  getItem:(k:string)=>data.get(k)??null,
+  setItem:(k:string,v:string)=>{if(k==='office-hours-save-v1')primaryWrites++;data.set(k,v);},
+  removeItem:(k:string)=>{data.delete(k);},
+ };
+ const vault=new SaveVault('office',()=>store,()=>now);
+ const a=raw('A'),b=raw('B'),ext=raw('External');
+ vault.write(a);now+=61_000;vault.write(b);
+ const backupBefore=vault.backups()[0].raw;
+
+ // External corruption must invalidate cache even when writing the same string 'b'
+ data.set(vault.key,'{corrupt');
+ primaryWrites=0;
+ assert.equal(vault.write(b).ok,true);
+ assert.equal(primaryWrites,1);
+ assert.equal(parseGame(vault.read()!,'office').name,'B');
+ assert.equal(vault.backups()[0].raw,backupBefore);
+
+ // External valid modification must invalidate cache and preserve the external save as backup
+ data.set(vault.key,ext);
+ now+=61_000;
+ primaryWrites=0;
+ assert.equal(vault.write(b).ok,true);
+ assert.equal(primaryWrites,1);
+ assert.equal(parseGame(vault.backups()[0].raw,'office').name,'External');
+
+ // clear() must reset cache so writing 'b' again actually writes to storage
+ vault.clear();
+ primaryWrites=0;
+ assert.equal(vault.write(b).ok,true);
+ assert.equal(primaryWrites,1);
+ assert.equal(parseGame(vault.read()!,'office').name,'B');
+});
+
+test('Simulation.serialize respects skipSync flag',()=>{
+ const sim=new Simulation();
+ let syncs=0;
+ sim.setOfficeSync(()=>{syncs++;});
+ sim.serialize();
+ assert.equal(syncs,1);
+ sim.serialize(true);
+ assert.equal(syncs,1);
+ sim.serialize(false);
+ assert.equal(syncs,2);
+});
