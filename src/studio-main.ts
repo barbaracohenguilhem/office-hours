@@ -5,8 +5,9 @@ import '@fontsource/dm-sans/700.css';
 import '@fontsource/libre-caslon-display/400.css';
 import './studio.css';
 import './studio-living.css';
-import { StudioEngine } from './studio-engine';
+import { StudioEngine, STUDIO_CATALOG } from './studio-engine';
 import { StudioScene } from './studio-scene';
+import { StudioBuildHoverController } from './hover-controller';
 import { renderStudioPanel } from './studio-panels';
 import { mountFloorWorkbench } from './floor-workbench';
 import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioStoryBusy } from './studio-stories';
@@ -32,6 +33,8 @@ let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
 let visualTime=0,lastFrame=performance.now(),hudClock=0,saveClock=0,lastPhase=engine.state.phase;
 let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
+const CATALOG_BY_KIND=Object.fromEntries(STUDIO_CATALOG.map(item=>[item.kind,item])) as Record<StudioFurnitureKind,(typeof STUDIO_CATALOG)[number]>;
+const buildHover=new StudioBuildHoverController();
 let pointerDown:{x:number;y:number}|null=null;
 let guideDismissed=!!restored;
 let lastWorkerMarkup='';
@@ -132,7 +135,7 @@ function showStory(id:string){
 }
 function togglePause(){if(modalOpen||activeBuild||engine.state.phase!=='playing'||!started)return;paused=!paused;syncView();}
 function openModal(title:string,kicker:string,closable=true,wide=false){
- if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();cancelBuild();modalOpen=true;modalClosable=closable;currentPanel=null;
+ if(!modalOpen)previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;disposePanel();buildHover.clear();cancelBuild();modalOpen=true;modalClosable=closable;currentPanel=null;
  app.setAttribute('inert','');canvas.setAttribute('inert','');labels.setAttribute('inert','');
  modal.innerHTML=`<div class="studio-backdrop"><section class="studio-dialog ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="studio-dialog-title"><header><div><span class="studio-kicker">${esc(kicker)}</span><h1 id="studio-dialog-title">${esc(title)}</h1></div>${closable?`<button class="studio-close" aria-label="Close studio panel">${icon('close')}</button>`:''}</header><div class="studio-dialog-content"></div><div class="studio-dialog-foot">The clock pauses while you decide.</div></section></div>`;
  if(closable){$('.studio-close',modal).onclick=closeModal;$('.studio-backdrop',modal).onclick=e=>{if(e.target===e.currentTarget)closeModal();};}
@@ -208,10 +211,10 @@ function beginBuild(kind:StudioFurnitureKind){
  scene.setBuildMode(true);guideDismissed=true;syncView();updateGhost();$('#studio-build-confirm')?.focus();
 }
 function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
-function cancelBuild(){if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
-function updateGhost(){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(engine.getSnapshot().catalog.find(item=>item.kind===b.kind)?.price||0)}`:valid.reason;}
+function cancelBuild(){buildHover.clear();if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
+function updateGhost(){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(CATALOG_BY_KIND[b.kind]?.price||0)}`:valid.reason;}
 function renderBuildDock(){
- const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,item=engine.getSnapshot().catalog.find(i=>i.kind===b.kind);
+ const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,item=CATALOG_BY_KIND[b.kind];
  const signature=`${b.kind}:${b.id||''}`;if(dock.dataset.signature!==signature||!dock.innerHTML){dock.dataset.signature=signature;dock.innerHTML=`<div><span class="studio-kicker">${b.id?'REARRANGE':'BUILD MODE'}</span><strong>${esc(item?.name||b.kind)}</strong><p id="studio-build-note"></p></div><div class="studio-build-directions" aria-label="Move placement cursor"><button data-grid="0,-1" aria-label="Move placement back">↑</button><button data-grid="-1,0" aria-label="Move placement left">←</button><button data-grid="0,1" aria-label="Move placement forward">↓</button><button data-grid="1,0" aria-label="Move placement right">→</button></div><button id="studio-build-rotate" class="studio-secondary">Rotate <kbd>R</kbd></button><button id="studio-build-confirm" class="studio-primary">${b.id?'Move here':'Place here'}</button><button id="studio-build-cancel" class="studio-secondary">Cancel</button><small>Tap a floor tile · Arrows move · Enter confirms</small>`;
  $('#studio-build-rotate').onclick=()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}};$('#studio-build-confirm').onclick=commitBuild;$('#studio-build-cancel').onclick=()=>{cancelBuild();syncView();};dock.querySelectorAll<HTMLButtonElement>('[data-grid]').forEach(button=>button.onclick=()=>{const [x,z]=button.dataset.grid!.split(',').map(Number);moveGhost(x,z);});}
  updateGhost();
@@ -221,14 +224,15 @@ function commitBuild(){if(!activeBuild)return;const b={...activeBuild};const act
 function handlePick(clientX:number,clientY:number){
  if(modalOpen||!started||engine.state.phase!=='playing')return;
  const picked=scene.pick(clientX,clientY);if(!picked)return;
- if(activeBuild){activeBuild.col=picked.col;activeBuild.row=picked.row;updateGhost();return;}
+ if(activeBuild){buildHover.clear();activeBuild.col=picked.col;activeBuild.row=picked.row;updateGhost();return;}
  if(picked.keepsakeShelf){showChronicle('meridian');return;}
  if(picked.workerId){const story=getStudioStoryViews(engine.state).find(view=>view.status==='decision'&&view.workerIds.includes(picked.workerId!));if(story)showStory(story.id);else showPanel('team');return;}
  if(picked.furnitureId){scene.setSelection(picked.furnitureId);showPanel('furniture',picked.furnitureId);return;}
 }
 canvas.addEventListener('pointerdown',e=>{pointerDown={x:e.clientX,y:e.clientY};});
 canvas.addEventListener('pointerup',e=>{if(pointerDown&&Math.hypot(e.clientX-pointerDown.x,e.clientY-pointerDown.y)<10)handlePick(e.clientX,e.clientY);pointerDown=null;});
-canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touch'||modalOpen)return;const pick=scene.pick(e.clientX,e.clientY);if(pick){activeBuild.col=pick.col;activeBuild.row=pick.row;updateGhost();}});
+canvas.addEventListener('pointermove',e=>{if(!activeBuild||e.pointerType==='touch'||modalOpen)return;buildHover.queue(e.clientX,e.clientY);});
+canvas.addEventListener('pointerleave',()=>{buildHover.clear();});
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();scene.zoom(e.deltaY>0?-.07:.07);},{passive:false});
 document.addEventListener('keydown',e=>{
  if(e.key==='Tab'&&modalOpen){const focusables=Array.from(modal.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,a[href],[tabindex="0"]')).filter(node=>node.offsetParent!==null);if(!focusables.length)return;if(e.shiftKey&&document.activeElement===focusables[0]){e.preventDefault();focusables.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===focusables.at(-1)){e.preventDefault();focusables[0].focus();}return;}
@@ -357,6 +361,7 @@ document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen
 function frame(now:number){
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
  if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
+ buildHover.flush(activeBuild,modalOpen,(x,y)=>scene.pick(x,y),updateGhost);
  scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;saveClock+=dt;
  if(hudClock>.3){hudClock=0;syncView();updateWorkerLabels();updateSound();if(started&&engine.state.phase!=='playing')checkPhase();}
  if(saveClock>4){saveClock=0;if(started)save();}

@@ -14,6 +14,7 @@ import './style.css';
 import './life-ui.css';
 import { OfficeWorld, STATIONS } from './world';
 import type { Station } from './world';
+import { OfficeHoverController } from './hover-controller';
 import { Simulation, CAREERS, UPGRADES, COWORKERS } from './simulation';
 import type { ActionResult } from './simulation';
 import { launchMinigame } from './minigames';
@@ -284,7 +285,7 @@ function openModal(title:string,kicker='',closable=true,wide=false){
   if(minigameCleanup){minigameCleanup();minigameCleanup=null;}
   previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
   modalOpen=true;modalCanClose=closable;world.stop();pendingStation=null;pendingAction=null;keys.clear();joystick={x:0,y:0};
-  app.setAttribute('inert','');canvas.setAttribute('inert','');if(started){$('#station-hover').hidden=true;$('#interact-button').hidden=true;$('#listen-button').hidden=true;}
+  app.setAttribute('inert','');canvas.setAttribute('inert','');officeHover.clear(id=>world.setHoverStation(id),getHoverTooltip,canvas);if(started){$('#interact-button').hidden=true;$('#listen-button').hidden=true;}
   modalLayer.innerHTML=`<div class="modal-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><div>${kicker?`<span class="eyebrow">${escape(kicker)}</span>`:''}<h2 id="modal-title">${escape(title)}</h2></div>${closable?`<button class="icon-btn modal-close" aria-label="Close dialog">${icon('close')}</button>`:''}</header><div class="modal-body"></div><span class="modal-pause">${icon('pause')} The world waits while you decide.</span></section></div>`;
   if(closable){$('.modal-close').onclick=closeModal;$('.modal-backdrop').onclick=e=>{if(e.target===e.currentTarget)closeModal()};}
   updateHUD();setTimeout(()=>$('.modal button, .modal input')?.focus(),30);return $('.modal-body');
@@ -820,16 +821,16 @@ document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
 window.addEventListener('beforeunload',persist);
+const officeHover=new OfficeHoverController();
+const getHoverTooltip=()=>document.querySelector<HTMLElement>('#station-hover');
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{
   if(!started||modalOpen)return;
   if(drag){world.rotate((e.clientX-lastX)*.006);lastX=e.clientX;return;}
-  const target=world.pick(e.clientX,e.clientY),el=$('#station-hover');
-  if(target?.station){el.hidden=false;el.innerHTML=`${icon(stationIcon(target.station.id))}<span>${escape(target.station.name)}</span>`;el.style.left=`${Math.min(innerWidth-190,e.clientX+16)}px`;el.style.top=`${Math.min(innerHeight-100,e.clientY-42)}px`;canvas.style.cursor='pointer'}
-  else{el.hidden=true;canvas.style.cursor='default'}
+  officeHover.queue(e.clientX,e.clientY);
 });
-canvas.addEventListener('pointerleave',()=>{if(started)$('#station-hover').hidden=true;drag=false});
+canvas.addEventListener('pointerleave',()=>{officeHover.clear(id=>world.setHoverStation(id),getHoverTooltip,canvas);drag=false});
 canvas.addEventListener('pointerup',e=>{
   const wasDrag=drag;drag=false;if(!started||modalOpen||paused||photoMode||wasDrag||Math.hypot(e.clientX-pointerStart.x,e.clientY-pointerStart.y)>12)return;
   const p=world.pick(e.clientX,e.clientY);if(!p)return;
@@ -838,7 +839,7 @@ canvas.addEventListener('pointerup',e=>{
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('wheel',e=>{if(modalOpen)return;e.preventDefault();world.zoom(-Math.sign(e.deltaY)*.09)},{passive:false});
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();paused=true;toast('The 3D view paused','Your progress is saved. The graphics will recover when available.','bad');persist()});
-canvas.addEventListener('webglcontextrestored',()=>{paused=false;toast('Back in the office.','The 3D view has recovered.')});
+canvas.addEventListener('webglcontextrestored',()=>{paused=false;world.resize();toast('Back in the office.','The 3D view has recovered.')});
 window.addEventListener('resize',()=>world.resize());
 
 function frame(now:number){
@@ -854,6 +855,18 @@ function frame(now:number){
     lifeClock+=elapsed;if(lifeClock>.6){syncLife(true);lifeClock=0;}
     saveClock+=dt;if(saveClock>12){persist();saveClock=0;}
   }
+  officeHover.flush({
+    started,
+    modalOpen,
+    openingActive:false,
+    viewportWidth:innerWidth,
+    viewportHeight:innerHeight,
+    pick:(x,y)=>world.pick(x,y),
+    setHoverStation:id=>world.setHoverStation(id),
+    getTooltip:getHoverTooltip,
+    cursorTarget:canvas,
+    renderContent:station=>`${icon(stationIcon(station.id))}<span>${escape(station.name)}</span>`,
+  });
   world.update(dt,worldTime,active);world.setTime(started?sim.state.minute:570);
   if(active&&walkingMoment&&world.visitReady())showSharedMoment(walkingMoment);
   if(active&&homeScene)updateHomeScene(dt);
