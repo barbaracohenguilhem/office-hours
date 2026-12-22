@@ -47,6 +47,7 @@ import type { PoliticsEncounter } from './politics-contract';
 import { mountComputer } from './computer';
 import { renderCoworkers, renderDepartments, renderCustomization } from './life-ui';
 import type { Department, OfficeAction } from './office-contract';
+import { isAmbientMotionHalted, nextWorldTime, subscribeReducedMotion, titleMotionControlState } from './motion';
 
 const $ = <T extends HTMLElement = HTMLElement>(q:string,root:ParentNode=document)=>root.querySelector<T>(q)!;
 const escape = (s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -104,7 +105,10 @@ let floor=new FloorEngine(sim);
 sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});
 function resetOfficeSystems(){personal=new PersonalLife(sim);life=new OfficeLife(sim);politics=new OfficePolitics(sim);pressure=new OfficePressure(sim);evenings=new AfterHours(sim);floor=new FloorEngine(sim);seenFloorNotices=new Set(floor.getSnapshot().notices.map(n=>n.id));seenEveningMemories=new Set(evenings.getSnapshot().memories.map(m=>m.id));seenPressureJournal=new Set(pressure.getSnapshot().journal.map(j=>j.id));sim.setOfficeSync(()=>{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync()});}
 
-let started=false, paused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
+let started=false, paused=false, titleMotionPaused=false, modalOpen=false, modalCanClose=true, speed=1, lastFrame=performance.now(), uiClock=0, saveClock=0, worldTime=0;
+let reducedMotion=false;
+const reducedMotionSub=subscribeReducedMotion(window,matches=>{reducedMotion=matches;syncTitleMotionButton();});
+reducedMotion=reducedMotionSub.matches;
 let saveCleanup:(()=>void)|null=null;
 let minigameCleanup:(()=>void)|null=null;
 let computerCleanup:(()=>void)|null=null;
@@ -181,16 +185,33 @@ function result(r:ActionResult){
 }
 function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);world.setDecor(sim.state.inventory);world.setPlayerColor(sim.state.characterColor);syncLife();if(!home)world.setDepartment(life.getSnapshot().department);world.resetCamera();}
 
+function syncTitleMotionButton(){
+  const btn=document.querySelector<HTMLButtonElement>('.motion-button');
+  if(!btn)return;
+  const state=titleMotionControlState({titleMotionPaused,reducedMotion});
+  btn.disabled=state.disabled;
+  btn.setAttribute('aria-pressed',state.ariaPressed);
+  btn.setAttribute('aria-label',state.ariaLabel);
+  btn.title=state.ariaLabel;
+  btn.innerHTML=icon(state.icon);
+}
+function toggleTitleMotion(){
+  if(reducedMotion)return;
+  titleMotionPaused=!titleMotionPaused;
+  syncTitleMotionButton();
+}
 function renderTitle(){
   photoMode=false;document.body.classList.remove('photo-mode');
   document.body.classList.remove('first-day');
   started=false;paused=false;app.className='title-state';document.body.dataset.screen='title';world.setHome(false);world.resetCamera();
-  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div>
+  app.innerHTML=`<div class="title-top"><span class="wordmark">${icon('bag')} FIELDWORK <span>GAMES</span></span><div class="title-actions"><button class="icon-btn motion-button" aria-label="Pause background animation" aria-pressed="false">${icon('pause')}</button><button class="icon-btn sound-button" aria-label="Toggle sound">${icon(audio.enabled?'sound':'mute')}</button></div></div>
   <section class="title-card"><div class="edition"><span>THE EVERYDAY LIFE SERIES</span><span>NO. 01</span></div><h1>Office<br><em>Hours.</em></h1><p class="title-description">A small life in a big company.</p><p class="title-blurb">Someone sets a second cup on the counter.<br>What will you take home from today?</p>
   <button class="founder-entry mode-entry" id="title-modes"><span>OFFICE LIFE / INDEPENDENT</span><strong>Two ways to play ${icon('chevron')}</strong><small>A five-day personal story or a twenty-day studio challenge. Separate saves; one world.</small></button>
   ${saved?`<button class="primary start-wide" id="continue-game">Continue your story ${icon('chevron')}</button><p class="save-caption">DAY ${saved.state.day} · ${escape(saved.state.name)} · ${escape(saved.getCareer().title)}</p><button class="text-btn" id="new-game">Start a new life</button>`:`<div class="identity-row"><label for="player-name">YOUR NAME</label><input id="player-name" maxlength="22" value="Alex" autocomplete="off" spellcheck="false" aria-label="Your character name"/><div class="swatches" aria-label="Choose an outfit">${['#d87555','#416b84','#65906a','#a275a0'].map((c,i)=>`<button class="swatch ${i===0?'selected':''}" style="--swatch:${c}" data-color="${c}" aria-label="${['Terracotta','Blue','Green','Plum'][i]} outfit" aria-pressed="${i===0}"></button>`).join('')}</div></div><button class="primary start-wide" id="start-game">Your first Monday ${icon('chevron')}</button>`}
   <div class="title-links"><button class="text-btn" id="how-to-play">How to play</button><button class="text-btn" id="title-saves">Saves & recovery</button></div></section>
   <div class="scene-caption"><span class="scene-line"></span><span>MERIDIAN STUDIO<br><small>09:00 AM · MONDAY</small></span></div><p class="title-footer">A living 3D world <span>WORK · CONNECT · MAKE IT YOURS</span></p>`;
+  $('.motion-button').onclick=toggleTitleMotion;
+  syncTitleMotionButton();
   $('.sound-button').onclick=toggleSound;
   $('#how-to-play').onclick=showHelp;$('#title-saves').onclick=showSaves;$('#title-modes').onclick=showModes;
   if(officeVault.hasPrimary()&&!officeVault.read()&&!saved){const warning=document.createElement('p');warning.className='save-warning';warning.textContent='Your local save could not be read. Open Saves & recovery before starting over.';$('.title-links').before(warning);}
@@ -937,7 +958,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
-window.addEventListener('beforeunload',()=>persist());
+window.addEventListener('beforeunload',()=>{persist();reducedMotionSub.dispose();});
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{
@@ -994,7 +1015,8 @@ function updateWorldReaction(){
 function frame(now:number){
   requestAnimationFrame(frame);
   const elapsed=Math.min(.25,(now-lastFrame)/1000),dt=Math.min(.1,elapsed);lastFrame=now;if(document.hidden)return;
-  worldTime+=dt;
+  const motionHalted=isAmbientMotionHalted({started,paused,titleMotionPaused});
+  worldTime=nextWorldTime(worldTime,dt,motionHalted);
   const active=started&&!modalOpen&&!paused&&!photoMode&&(sim.state.phase==='office'||sim.state.phase==='home');
   if(active){
     let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0)+joystick.x;
@@ -1004,6 +1026,7 @@ function frame(now:number){
     lifeClock+=elapsed;if(lifeClock>.6){syncLife(true);lifeClock=0;}
     saveClock+=dt;if(saveClock>12){persist();saveClock=0;}
   }
+  world.setMotionPaused(motionHalted);
   world.update(dt,worldTime,active);world.setTime(started?sim.state.minute:570);
   if(active&&walkingMoment&&world.visitReady())showSharedMoment(walkingMoment);
   if(active&&homeScene)updateHomeScene(dt);
