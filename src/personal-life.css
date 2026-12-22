@@ -65,7 +65,7 @@
 .personal-person-head>span{font-family:'Libre Caslon Display',Georgia,serif;background:#e3eadc;border-radius:50%;width:2.6rem;height:2.6rem;display:grid;place-items:center;font-size:1.25rem;flex-shrink:0;color:#23433b}
 .personal-person-head h3{margin:0}
 .personal-cast details{margin-top:.85rem;font-size:.88rem}
-.personal-cast summary{cursor:pointer;font-weight:500;color:#314d46}
+.personal-cast summary{cursor:pointer;font-weight:500;color:#314d46;min-height:var(--min-target-size,24px);padding:4px 0}
 .personal-timeline{padding:.75rem 0}
 .personal-timeline article{display:grid;grid-template-columns:5.2rem minmax(0,1fr);gap:1.1rem;padding:1rem 0;border-bottom:1px solid #d9d6ca}
 .personal-timeline article>span{font-size:.8rem;color:#687063;padding-top:.3rem;font-variant-numeric:tabular-nums}

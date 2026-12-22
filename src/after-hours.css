@@ -29,7 +29,7 @@
 .ev-button.ev-primary:hover:not(:disabled){background:#1b383d;border-color:#1b383d}
 .ev-plan>.ev-control{margin-top:20px;max-width:400px}
 .ev-disclosure{border-top:1px solid #d5d7ca;margin-top:20px;padding-top:14px}
-.ev-disclosure summary{cursor:pointer;font-size:14px;color:#445c5a;font-weight:500}
+.ev-disclosure summary{cursor:pointer;font-size:14px;color:#445c5a;font-weight:500;min-height:var(--min-target-size,24px);padding:4px 0}
 .ev-disclosure p{font-size:14px;margin:10px 0}
 .ev-disclosure .ev-control{max-width:360px}
 .ev-section-title{display:flex;justify-content:space-between;align-items:baseline;gap:18px;margin:28px 0 14px}
