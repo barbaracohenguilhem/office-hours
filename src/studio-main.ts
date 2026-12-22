@@ -8,6 +8,7 @@ import './studio-living.css';
 import { StudioEngine } from './studio-engine';
 import { StudioScene } from './studio-scene';
 import { renderStudioPanel } from './studio-panels';
+import { computeStudioPulse } from './studio-next-action';
 import { mountFloorWorkbench } from './floor-workbench';
 import { getStudioStoryViews, getActiveStudioMoment, getStudioWhispers, studioStoryBusy } from './studio-stories';
 import { studioWorkerVoice } from './studio-world-voice';
@@ -56,7 +57,7 @@ function resultAction(action:StudioAction){
 function applyAction(action:StudioAction){const result=engine.act(action);receive(result);if(result.ok&&['train','bond-session','client-care','stage-review'].includes(action.type)){closeModal();return;}if(modalOpen&&currentPanel&&engine.state.phase==='playing')showPanel(currentPanel,selectedFurniture);}
 function renderShell(){
  app.innerHTML=`<header class="studio-header"><a class="studio-back" href="/" aria-label="Return to office life">${icon('back')}</a><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause studio">${icon('pause')}</button><button id="studio-speed" aria-label="Change studio speed">1×</button></div><button class="studio-cash" id="studio-cash-button" aria-label="Open studio finances"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span></button></header>
- <div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div><button id="studio-pulse" class="studio-pulse" hidden></button></div>
+ <div class="studio-floor-stack" id="studio-floor-stack"><div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div></div><button id="studio-pulse" class="studio-pulse" hidden></button><button class="studio-story-invitation" id="studio-story-invitation" hidden></button></div>
  <button class="studio-alert" id="studio-incident" hidden><span>YOUR CALL</span><strong></strong><small></small></button>
  <div class="studio-camera" aria-label="View controls"><button id="studio-rotate" aria-label="Rotate studio camera">${icon('rotate')}</button><button id="studio-zoom-in" aria-label="Zoom studio in">+</button><button id="studio-zoom-out" aria-label="Zoom studio out">−</button><button id="studio-view-reset" aria-label="Reset studio view">⌖</button></div>
  <div class="studio-guide" id="studio-guide"><button id="studio-dismiss-guide" aria-label="Dismiss first-day tip">${icon('close')}</button><span class="studio-kicker">THE FIRST MOVE</span><strong>You have a desk. Now make it a business.</strong><p>Your founder is working on the first client brief. Hire help or take a hands-on session to finish sooner.</p><button id="studio-guide-projects">Open the first project ${icon('work')}</button></div>
@@ -71,7 +72,6 @@ function renderShell(){
  $('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
  const living=document.createElement('div');living.className='studio-living-controls';living.innerHTML=`<button id="studio-chronicle" aria-label="Open studio stories">${icon('story')}<span>Stories</span><i hidden></i></button><button id="studio-sound" aria-label="Turn studio sound on" aria-pressed="false">${icon('sound')}</button>`;app.append(living);
  const atmosphere=document.createElement('div');atmosphere.className='studio-atmosphere';atmosphere.id='studio-atmosphere';app.append(atmosphere);
- const invitation=document.createElement('button');invitation.className='studio-story-invitation';invitation.id='studio-story-invitation';invitation.hidden=true;app.append(invitation);
  $('#studio-chronicle').onclick=()=>showChronicle();$('#studio-story-invitation').onclick=()=>{const next=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');if(next)showStory(next.id);};
  $('#studio-sound').onclick=async()=>{await sound.toggle();const button=$('#studio-sound');button.setAttribute('aria-pressed',String(sound.enabled));button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');};
 }
@@ -94,13 +94,10 @@ function syncView(){
  $('#studio-save-label').textContent=storageOK?'Saved on this device':'Saving is unavailable · keep this tab open';
  document.body.classList.toggle('studio-is-paused',paused);document.body.classList.toggle('studio-is-building',!!activeBuild);
  for(const log of [...s.logs].reverse()){if(!seenLogs.has(log.id)){seenLogs.add(log.id);if(started)notify(log.title,log.text,log.kind==='bad');}}
- const pulse=$('#studio-pulse'),session=s.life?.sessions[0],returning=s.briefs.find(b=>b.returning),flagship=s.briefs.find(b=>b.flagship);
- const request=s.careers?.find(c=>s.workers.some(w=>w.id===c.workerId)&&c.request&&['open','promised'].includes(c.request.status));
- pulse.hidden=!session&&!request&&!returning&&!flagship;pulseTab=undefined;
- if(session){const names=session.workerIds.map(id=>s.workers.find(w=>w.id===id)?.name).filter(Boolean).join(' & ');const activity=session.kind==='training'?'Skill practice':session.kind==='mediation'?'Working things out':session.kind==='project-review'?'Client review':'Client check-in';pulsePanel=session.kind==='project-review'?'projects':session.kind==='client-care'?'market':'team';pulse.textContent=`${activity} · ${names} · ${Math.max(0,Math.ceil(session.ends-((s.day-1)*480+s.minute)))} min${paused?' · paused':''}`;}
- else if(request){pulsePanel='team';pulseTab='ambitions';pulse.textContent=`${s.workers.find(w=>w.id===request.workerId)?.name}: ${request.request!.status==='promised'?'promise due':'wants to talk'} · day ${request.request!.dueDay}`;}
- else if(returning){pulsePanel='market';pulse.textContent=`${returning.client} invited you back`;}
- else if(flagship){pulsePanel='market';pulse.textContent='A major commission is on the market';}
+ const pulse=$('#studio-pulse'),pulseInfo=computeStudioPulse(snap,paused);
+ pulse.hidden=!pulseInfo;pulseTab=pulseInfo?.tab;
+ pulse.classList.toggle('is-urgent',!!pulseInfo?.urgent);
+ if(pulseInfo){pulsePanel=pulseInfo.panel;pulse.textContent=pulseInfo.text;}
  syncStories();
  if(activeBuild)renderBuildDock();
 }
@@ -108,7 +105,7 @@ function syncStories(){
  const views=getStudioStoryViews(engine.state),decisions=views.filter(view=>view.status==='decision');
  const badge=$('#studio-chronicle i');if(badge){badge.hidden=!decisions.length;badge.textContent=String(decisions.length);}
  const moment=getActiveStudioMoment(engine.state)||decisions[0],invitation=$('#studio-story-invitation');
- if(invitation){invitation.hidden=!moment||modalOpen||!!activeBuild||!started||engine.state.phase!=='playing';if(moment){const signature=moment.id+moment.chapter;if(invitation.dataset.story!==signature){invitation.dataset.story=signature;invitation.innerHTML=`<small>A STORY ON THE FLOOR</small><strong>${esc(moment.title)}</strong><span>${esc(moment.chapter)} · Focus on the conversation</span>`;}if(!seenStoryIds.has(signature)){seenStoryIds.add(signature);if(started)sound.cue('turning-point');}}}
+ if(invitation){invitation.hidden=!moment||!!activeBuild||!started||engine.state.phase!=='playing';if(moment){const signature=moment.id+moment.chapter;if(invitation.dataset.story!==signature){invitation.dataset.story=signature;invitation.innerHTML=`<small>A STORY ON THE FLOOR</small><strong>${esc(moment.title)}</strong><span>${esc(moment.chapter)} · Focus on the conversation</span>`;}if(!seenStoryIds.has(signature)){seenStoryIds.add(signature);if(started)sound.cue('turning-point');}}}
  document.body.classList.toggle('studio-has-story',!!moment&&started&&engine.state.phase==='playing');
  const atmosphere=scene.getAtmosphere();$('#studio-atmosphere').textContent=atmosphere.label;
  document.body.dataset.studioPeriod=atmosphere.period;document.body.dataset.studioWeather=atmosphere.weather;
