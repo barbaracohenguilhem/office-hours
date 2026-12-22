@@ -31,10 +31,14 @@ body .studio-primary{background:var(--game-green);color:var(--game-paper);border
 @media(max-width:700px){
  body .studio-mobile-bar{display:flex;position:absolute;left:12px;right:12px;bottom:max(28px,calc(env(safe-area-inset-bottom) + 18px));gap:8px;z-index:5}
  #studio-mobile-next{flex:1;min-width:0;text-align:left;font-size:16px}#studio-mobile-more{min-width:78px;font-size:16px}
- body .studio-nav,body .studio-camera,body .studio-objective,body .studio-floor-caption,body .studio-guide,body .studio-living-controls,body .studio-footer{display:none}
+ body .studio-nav,body .studio-camera,body .studio-objective,body .studio-floor-caption,body .studio-living-controls,body .studio-footer{display:none}
+ body .studio-guide{left:12px;right:12px;bottom:calc(max(28px,env(safe-area-inset-bottom) + 18px) + 60px);max-width:none;padding:14px 16px;box-shadow:4px 4px 0 #ddf377}
+ body .studio-guide>strong{font-size:21px;margin:6px 0 4px}
+ body .studio-guide>p{font-size:12px;margin-bottom:9px}
+ body .studio-guide-steps{margin-bottom:10px;padding-top:8px;gap:4px}
  body.studio-is-building .studio-mobile-bar{display:none}
  body .studio-story-invitation{bottom:110px;max-width:calc(100vw - 24px)}
- body .studio-header{right:12px;left:12px;gap:10px}body .studio-day{top:65px}body .studio-clock-controls{top:68px}
+ body .studio-header{right:12px;left:12px;gap:10px}body .studio-day{top:65px}body .studio-clock-controls{left:auto;right:0;top:102px}body.studio-is-onboarding .studio-atmosphere{top:162px}
  body .studio-alert{top:220px;font-size:14px;max-width:calc(100vw - 24px)}
 }
 
