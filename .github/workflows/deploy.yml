@@ -1,0 +1,131 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub Environment to deploy to
+        required: false
+        default: production
+        type: choice
+        options:
+          - production
+          - staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload built dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke-check:
+    name: Preview HTTP smoke check
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download built dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: deploy-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+
+      - name: Run Vite preview smoke check
+        run: npm run smoke-check
+
+  deploy:
+    name: Deploy to hosting
+    needs: smoke-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    environment:
+      name: ${{ inputs.environment || 'production' }}
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download built dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: deploy-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+
+      - name: Deploy static bundle via Vercel CLI
+        id: deploy
+        env:
+          TARGET_ENV: ${{ inputs.environment || 'production' }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${VERCEL_TOKEN}" ] || [ -z "${VERCEL_ORG_ID}" ] || [ -z "${VERCEL_PROJECT_ID}" ]; then
+            echo "::error::Missing required GitHub Environment secrets: VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID must be configured for environment '${TARGET_ENV}'."
+            exit 1
+          fi
+
+          DEPLOY_ARGS=(deploy dist --yes --token "${VERCEL_TOKEN}")
+          if [ "${TARGET_ENV}" = "production" ]; then
+            DEPLOY_ARGS+=(--prod)
+          fi
+
+          DEPLOY_URL="$(npx --yes vercel@41 "${DEPLOY_ARGS[@]}" | tail -n 1 | tr -d '\r')"
+          if [[ ! "${DEPLOY_URL}" =~ ^https:// ]]; then
+            echo "::error::Unexpected Vercel deployment output: ${DEPLOY_URL}"
+            exit 1
+          fi
+
+          echo "url=${DEPLOY_URL}" >> "${GITHUB_OUTPUT}"
+          echo "Deployed ${TARGET_ENV} build to ${DEPLOY_URL}"

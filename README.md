@@ -219,7 +219,23 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite. Build the static production release with `npm run build`; serve the generated `dist/` folder over HTTP. Sources and exact dependencies are retained in this project and its lockfile.
+Open the local address printed by Vite. To verify tests, type checking, the production bundle, and the live HTTP preview smoke checks locally:
+
+```sh
+npm test
+npm run build
+npm run smoke-check
+```
+
+`npm run build` outputs the static production release (`index.html`, `studio.html`, and hashed assets) into `dist/`. `npm run smoke-check` validates both HTML entries and their referenced assets on disk, starts `npm run preview` on port `4173`, and verifies HTTP 200 responses for `/` and `/studio.html`. Sources and exact dependencies are retained in this project and its lockfile.
+
+## Deployment and releases
+
+- **Continuous deployment (`.github/workflows/deploy.yml`)**: Pushes to `main` (and manual `workflow_dispatch` runs) execute `npm ci`, `npm test`, `npm run build`, and `npm run smoke-check` before deploying `dist/` through a protected GitHub Environment (`production` by default, or `staging` via manual dispatch). Configure these GitHub Environment secrets to enable deployment:
+  - `VERCEL_TOKEN`: Least-privilege Vercel deployment token
+  - `VERCEL_ORG_ID`: Vercel organization/team ID
+  - `VERCEL_PROJECT_ID`: Vercel project ID
+- **Tagged releases (`.github/workflows/release.yml`)**: Pushing a `v*` tag runs `npm ci`, `npm test`, `npm run build`, and `npm run smoke-check`, packages `dist/` into `office-hours-<tag>.tar.gz` with `SHA256SUMS.txt`, generates a GitHub build provenance attestation, and publishes a GitHub Release.
 
 ## Structure
 
