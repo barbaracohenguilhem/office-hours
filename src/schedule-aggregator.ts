@@ -9,7 +9,7 @@ type FloorSnapshot = ReturnType<FloorEngine['getSnapshot']>;
 type AfterHoursSnapshot = ReturnType<AfterHours['getSnapshot']>;
 
 type ScheduleSource = 'office' | 'projects' | 'politics' | 'floor' | 'evening';
-export type ScheduleActionTarget = 'projects' | 'politics' | 'floor' | 'evening';
+type ScheduleActionTarget = 'projects' | 'politics' | 'floor' | 'evening';
 
 interface ScheduleGates {
   contracts?: boolean;
@@ -27,7 +27,7 @@ interface ScheduleInput {
   gates?: ScheduleGates;
 }
 
-export interface ScheduleEntry {
+interface ScheduleEntry {
   id: string;
   day: number;
   title: string;
@@ -43,7 +43,7 @@ export interface ScheduleEntry {
   urgent?: boolean;
 }
 
-export interface AggregatedSchedule {
+interface AggregatedSchedule {
   currentDay: number;
   days: number[];
   entries: ScheduleEntry[];

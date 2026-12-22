@@ -1,6 +1,6 @@
 import type {GameState} from './simulation.ts';
 
-export interface WorldReaction {
+interface WorldReaction {
  id:string;day:number;target:string;speaker:string;cause:string;detail:string;
  line:string;metric:'trust'|'morale'|'standing';delta:number;read:boolean;
 }

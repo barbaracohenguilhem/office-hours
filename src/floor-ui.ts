@@ -2,7 +2,7 @@ import type { ActionResult } from './simulation';
 import type { FloorEngine } from './floor-engine';
 import { FLOOR_DEFINITIONS } from './floor-engine';
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-function renderFloorBoard(host:HTMLElement,engine:FloorEngine,options:{onGo:()=>void;onResult:(r:ActionResult)=>void;onRefresh:()=>void}){
+export function renderFloorBoard(host:HTMLElement,engine:FloorEngine,options:{onGo:()=>void;onResult:(r:ActionResult)=>void;onRefresh:()=>void}){
  const s=engine.getSnapshot(),a=s.active;let mode:'carry'|'extend'=a?.step===2?'extend':'carry';
  host.classList.add('floor-board');
  host.innerHTML=`<div class="floor-overview"><div><span class="floor-eyebrow">${esc(s.tierTitle)}</span><h3>Make this place work.</h3><p>Carry the parts. Get your hands on the problem. Leave the office better than you found it.</p></div><div class="floor-health"><strong>${s.serviceHealth}<small>%</small></strong><span>Office reliability</span><meter min="25" max="100" value="${s.serviceHealth}" aria-label="Office reliability"></meter></div></div>

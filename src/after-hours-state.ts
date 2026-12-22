@@ -1,6 +1,8 @@
-export type EveningVenue='cafe'|'park'|'bookshop';
+import type { EveningVenue } from './after-hours-content.ts';
+import { COWORKER_IDS, type CoworkerId } from './office-contract.ts';
+export type { EveningVenue };
 export type AmbitionId='craft'|'connection'|'independence';
-export type EveningPerson='maya'|'theo'|'jules'|'leon';
+export type EveningPerson=CoworkerId;
 export interface EveningAppointment {id:string;day:number;npcId:EveningPerson;chapterId:string;venue:EveningVenue;status:'planned'|'kept'|'missed'|'cancelled';choice:string}
 interface EveningMemory {id:string;day:number;title:string;body:string}
 export interface AfterHoursData {
@@ -9,7 +11,7 @@ export interface AfterHoursData {
  memories:EveningMemory[];mementos:string[];claimed:string[];practice:number;visits:Record<EveningVenue,number>;
  kept:number;missed:number;activitiesToday:string[];homeSeen:string[];restfulEvenings:number;followups:{id:string;due:number;title:string;body:string}[];
 }
-export const EVENING_PEOPLE:EveningPerson[]=['maya','theo','jules','leon'];
+export const EVENING_PEOPLE:readonly EveningPerson[]=COWORKER_IDS;
 const EVENING_VENUES:EveningVenue[]=['cafe','park','bookshop'];
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const num=(v:unknown,f=0,max=100000)=>typeof v==='number'&&Number.isFinite(v)?Math.floor(Math.max(0,Math.min(max,v))):f;

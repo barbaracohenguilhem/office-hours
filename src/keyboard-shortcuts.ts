@@ -252,14 +252,18 @@ export function isInteractiveActivationTarget(target: EventTarget | null): boole
 
   const candidate = target as {
     tagName?: unknown;
+    getAttribute?: (name: string) => string | null;
     closest?: (selector: string) => unknown;
   };
   if (typeof candidate.tagName === 'string') {
     const tag = candidate.tagName.toUpperCase();
     if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
   }
+  if (typeof candidate.getAttribute === 'function' && candidate.getAttribute('role') === 'button') {
+    return true;
+  }
   if (typeof candidate.closest === 'function') {
-    if (candidate.closest('button, a, summary')) return true;
+    if (candidate.closest('button, a, summary, [role="button"]')) return true;
   }
   return false;
 }
