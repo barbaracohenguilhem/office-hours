@@ -130,7 +130,7 @@ function toast(title:string,message='',tone='good'){
   $('#toast-stack').append(el);setTimeout(()=>{el.classList.add('leaving');setTimeout(()=>el.remove(),300)},5300);
   while($('#toast-stack').children.length>3) $('#toast-stack').firstElementChild?.remove();
 }
-function persist(){if(!started)return;try{life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();sim.save()}catch{} }
+function persist(checkpoint=false,skipSync=false){if(!started)return;try{sim.save(checkpoint,skipSync)}catch{sim.state.storageAvailable=false;} }
 function syncLife(notify=false){
   life.sync();politics.sync();pressure.sync();evenings.sync();floor.sync();personal.sync();const s=life.getSnapshot();
   const floorView=floor.getSnapshot();
@@ -167,7 +167,7 @@ function result(r:ActionResult){
   const rewards=[r.money&&r.money>0?`+${money(r.money)}`:'',r.xp?`+${r.xp} XP`:'',r.quality!==undefined?`${Math.round(r.quality*100)}% quality`:''].filter(Boolean).join(' · ');
   toast(r.title,rewards?`${rewards}. ${r.message}`:r.message,r.ok?'good':'bad');
   if(r.achievement) setTimeout(()=>toast('A little milestone',r.achievement,'gold'),700);
-  world.setDecor(sim.state.inventory);persist();updateHUD();checkPhase();
+  world.setDecor(sim.state.inventory);persist(false,true);updateHUD();checkPhase();
 }
 function setHomeScene(home:boolean){currentActivity='idle';world.setHome(home);world.setDecor(sim.state.inventory);world.setPlayerColor(sim.state.characterColor);syncLife();if(!home)world.setDepartment(life.getSnapshot().department);world.resetCamera();}
 
@@ -733,7 +733,7 @@ function showSummary(){
   const h=sim.state.history.at(-1);if(!h)return;
   const body=openModal('Another day, a little further.','END OF DAY '+h.day,false);
   body.innerHTML=`<div class="day-review"><span class="grade-mark">${escape(h.grade)}</span><h3>${escape(h.headline)}</h3><p>You did ${h.completed} of ${h.total} tasks. Tomorrow gets a fresh page.</p></div><div class="stat-row"><div><strong>${money(h.earned)}</strong><span>EARNED TODAY</span></div><div><strong>${h.completed}/${h.total}</strong><span>TASKS COMPLETE</span></div><div><strong>${Math.round(h.reputation)}</strong><span>REPUTATION</span></div></div><p class="small-note">Salary ${money(h.salary)} + task bonuses ${money(h.bonus)} − rent and daily bills ${money(h.expenses)}. Net income: ${money(h.net)}. Your wallet is already updated.</p><button class="primary full" id="go-home">Leave work at work ${icon('home')}</button>`;
-  $('#go-home').onclick=()=>{sim.goHome();closeModal();setHomeScene(true);lastPhase=sim.state.phase;persist();updateHUD();showHome();};
+  $('#go-home').onclick=()=>{sim.goHome();closeModal();setHomeScene(true);lastPhase=sim.state.phase;persist(false,true);updateHUD();showHome();};
 }
 function showHome(){
   if(evenings.getSnapshot().area==='neighborhood'){changeEveningArea('home',true);return;}
@@ -765,7 +765,7 @@ function showEnding(){
   const title=s.ending?.title||(friends>=2?'The people made the place.':s.xp>=600?'You found your stride.':s.stress<=35?'A life with room to breathe.':'A beginning worth keeping.');
   const body=openModal('Your first week.','FRIDAY · THIS IS ONLY THE BEGINNING',false);
   body.innerHTML=`<div class="ending-mark">${icon('sun')}</div><h3 class="ending-title">${title}</h3><p class="ending-copy">${escape(s.ending?.description||'Five mornings. A desk that started to feel like yours. Your job title is only one part of the story.')}</p><div class="stat-row"><div><strong>${s.completed}</strong><span>TASKS FINISHED</span></div><div><strong>${friends}</strong><span>CLOSE FRIENDS</span></div><div><strong>${money(s.totalEarned)}</strong><span>TOTAL EARNINGS</span></div></div><p class="small-note">The campaign is complete. Stay at Meridian for new workdays, more friendships and the next step in your career.</p><button class="primary full" id="keep-living">Keep living ${icon('chevron')}</button><button class="text-btn full" id="ending-title-screen">Back to the title screen</button>`;
-  $('#keep-living').onclick=()=>{sim.continueEndless();closeModal();setHomeScene(false);lastPhase=sim.state.phase;persist();updateHUD();showMorning();};
+  $('#keep-living').onclick=()=>{sim.continueEndless();closeModal();setHomeScene(false);lastPhase=sim.state.phase;persist(false,true);updateHUD();showMorning();};
   $('#ending-title-screen').onclick=()=>{closeModal();saved=sim;renderTitle()};
 }
 function showNeeds(){
@@ -819,7 +819,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();joystick={x:0,y:0};persist()});
 document.addEventListener('visibilitychange',()=>{lastFrame=performance.now();keys.clear();if(document.hidden)persist()});
-window.addEventListener('beforeunload',persist);
+window.addEventListener('beforeunload',()=>persist());
 let pointerStart={x:0,y:0},drag=false,lastX=0;
 canvas.addEventListener('pointerdown',e=>{pointerStart={x:e.clientX,y:e.clientY};lastX=e.clientX;drag=e.button===2;});
 canvas.addEventListener('pointermove',e=>{

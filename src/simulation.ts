@@ -650,8 +650,8 @@ export class Simulation {
     this.nextDay();
   }
 
-  serialize(): string {
-    this.officeSync?.();
+  serialize(skipSync=false): string {
+    if (!skipSync) this.officeSync?.();
     // Personalized names and colors are normalized before saving, too.
     this.state.name = safeText(this.state.name, 'Alex', 28);
     if (!/^#[0-9a-f]{6}$/i.test(this.state.characterColor)) this.state.characterColor = '#ed6a3e';
@@ -666,8 +666,8 @@ export class Simulation {
     return JSON.stringify(this.state);
   }
 
-  save(checkpoint=false): string {
-    const json=this.serialize();
+  save(checkpoint=false,skipSync=false): string {
+    const json=this.serialize(skipSync);
     this.state.storageAvailable=officeVault.write(json,{checkpoint}).ok;
     return json;
   }
