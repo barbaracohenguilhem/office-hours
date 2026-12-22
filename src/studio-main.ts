@@ -1,12 +1,13 @@
-import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
-import {mountModeChooser,modeGuide} from './game-mode-ui';
-import {studioVault,lastSaved,parseGame} from './save-vault';
-import {mountSaveUI} from './save-ui';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
 import '@fontsource/dm-sans/700.css';
 import '@fontsource/libre-caslon-display/400.css';
+import './game-chrome.css';
+import {SHARED_UI,nextGameSpeed,GAME_MODES} from './game-modes';
+import {mountModeChooser,modeGuide,createModeSwitcher,mountPauseMenu} from './game-mode-ui';
+import {studioVault,lastSaved,parseGame} from './save-vault';
+import {mountSaveUI} from './save-ui';
 import './studio.css';
 import './studio-living.css';
 import { StudioEngine } from './studio-engine';
@@ -41,6 +42,8 @@ let lastWorkerMarkup='';
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
 const sound=new StudioSound();
+let studioShadows=true;
+try{const stored=JSON.parse(localStorage.getItem('office-hours-preferences')||'{}');if(typeof stored.shadows==='boolean')studioShadows=stored.shadows;}catch{}
 let focusedStoryId:string|null=null, seenStoryIds=new Set<string>();
 type Panel='projects'|'team'|'market'|'ledger'|'help'|'build'|'furniture';
 const panelTitles:Record<Panel,string>={projects:'Work in progress',team:'Your people',market:'Win the next client',ledger:'Keep the doors open',help:SHARED_UI.help,build:'Make room for ambition',furniture:'This part of the studio'};
@@ -64,7 +67,7 @@ function showStudioSaves(){
  if(!wasStarted){const close=$('.studio-close',modal);if(close)close.onclick=()=>{forceClose();showIntro();};}
 }
 function renderShell(){
- app.innerHTML=`<header class="studio-header"><button class="studio-back" id="studio-mode-switch" aria-label="Two ways to play">${icon('back')}</button><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="1× · Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span>${srOnly(' · Open studio finances')}</button></header>
+ app.innerHTML=`<header class="studio-header"><div class="studio-brand"><span>OFFICE HOURS</span><strong>Independent.</strong></div><div class="studio-day"><span id="studio-day">DAY 01 / 20</span><strong id="studio-time">09:00</strong></div><div class="studio-clock-controls"><button id="studio-pause" aria-label="Pause game">${icon('pause')}</button><button id="studio-speed" aria-label="1× · Change game speed">1×</button></div><button class="studio-cash" id="studio-cash-button"><small>CASH AVAILABLE</small><strong id="studio-cash">$1,400</strong><span id="studio-burn"></span>${srOnly(' · Open studio finances')}</button></header>
  <div class="studio-objective"><span class="studio-kicker" id="studio-objective-kicker">YOUR FIRST CLIENT</span><button id="studio-objective">Deliver a project. Build a reputation.</button><div class="studio-mini-progress"><i id="studio-goal-fill"></i></div><button id="studio-pulse" class="studio-pulse" hidden></button></div>
  <button class="studio-alert" id="studio-incident" hidden><span>YOUR CALL</span><strong></strong><small></small></button>
  <div class="studio-camera" role="group" aria-label="View controls"><button id="studio-rotate" aria-label="Rotate studio camera">${icon('rotate')}</button><button id="studio-zoom-in" aria-label="Zoom studio in">+</button><button id="studio-zoom-out" aria-label="Zoom studio out">−</button><button id="studio-view-reset" aria-label="Reset studio view">⌖</button></div>
@@ -72,12 +75,13 @@ function renderShell(){
  <div id="studio-build-dock" hidden></div><div class="studio-floor-caption"><span id="studio-name"></span><small id="studio-capacity"></small></div>
  <nav class="studio-nav" aria-label="Studio management"><button data-panel="projects">${icon('work')}<span>Projects</span><i id="studio-project-count">1</i></button><button data-panel="team">${icon('team')}<span>People</span></button><button data-panel="market">${icon('market')}<span>Clients</span></button><button data-panel="build">${icon('build')}<span>Build</span></button><button data-panel="ledger">${icon('ledger')}<span>Finances</span></button><button id="studio-end-day">${icon('sun')}<span>Clock out</span></button></nav>
  <footer class="studio-footer"><button id="studio-help">How to play</button><button id="studio-modes">Two ways to play</button><button id="studio-saves">Saves & recovery</button><span id="studio-save-label">Not saved yet</span></footer>`;
+ $('.studio-header').prepend(createModeSwitcher('studio',showStudioModes,{id:'studio-mode-switch'}));
  $('#studio-pause').onclick=()=>togglePause();$('#studio-speed').onclick=()=>{speed=nextGameSpeed(speed);syncView();};
  $('#studio-cash-button').onclick=()=>showPanel('ledger');$('#studio-objective').onclick=()=>showPanel(engine.getSnapshot().activeProjects.length?'projects':'market');$('#studio-pulse').onclick=()=>showPanel(pulsePanel,undefined,pulseTab);$('#studio-incident').onclick=showIncident;
  $('#studio-rotate').onclick=()=>scene.rotate(Math.PI/4);$('#studio-zoom-in').onclick=()=>scene.zoom(.12);$('#studio-zoom-out').onclick=()=>scene.zoom(-.12);$('#studio-view-reset').onclick=()=>scene.resetCamera();
  $('#studio-guide-projects').onclick=()=>{guideDismissed=true;syncView();showPanel('projects');};$('#studio-dismiss-guide').onclick=()=>{guideDismissed=true;syncView();};
  app.querySelectorAll<HTMLButtonElement>('[data-panel]').forEach(b=>b.onclick=()=>showPanel(b.dataset.panel as Panel));
- $('#studio-mode-switch').onclick=showStudioModes;$('#studio-modes').onclick=showStudioModes;$('#studio-saves').onclick=showStudioSaves;$('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
+ $('#studio-modes').onclick=showStudioModes;$('#studio-saves').onclick=showStudioSaves;$('#studio-help').onclick=()=>showPanel('help');$('#studio-end-day').onclick=()=>confirmEndDay();
  const living=document.createElement('div');living.className='studio-living-controls';living.innerHTML=`<button id="studio-chronicle">${icon('story')}<span>Journal</span><i hidden></i></button><button id="studio-sound" aria-label="Turn studio sound on" aria-pressed="false">${icon('sound')}</button>`;app.append(living);
  const atmosphere=document.createElement('div');atmosphere.className='studio-atmosphere';atmosphere.id='studio-atmosphere';app.append(atmosphere);
  const invitation=document.createElement('button');invitation.className='studio-story-invitation';invitation.id='studio-story-invitation';invitation.hidden=true;app.append(invitation);
@@ -158,11 +162,29 @@ function showStudioCamera(){
  const body=openModal('A different angle.','CAMERA');body.innerHTML='<div class="game-pause-actions"></div>';
  for(const [label,run] of [['Rotate left',()=>scene.rotate(Math.PI/4)],['Zoom in',()=>scene.zoom(.12)],['Zoom out',()=>scene.zoom(-.12)],['Reset view',()=>scene.resetCamera()]] as const){const b=document.createElement('button');b.className='game-action is-secondary';b.textContent=label;b.onclick=run;$('.game-pause-actions',body).append(b);}
 }
+function syncStudioSoundButton(){
+ const button=document.querySelector<HTMLButtonElement>('#studio-sound');
+ if(!button)return;
+ button.setAttribute('aria-pressed',String(sound.enabled));
+ button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');
+}
 function showStudioPause(){
+ paused=true;
  const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
- body.innerHTML='<div class="game-pause-actions"></div>';
- const actions:[string,()=>void][]=[[SHARED_UI.resume,()=>{paused=false;closeModal();}],[SHARED_UI.modes,showStudioModes],[SHARED_UI.saves,showStudioSaves],['Save progress',()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}],[SHARED_UI.help,()=>showPanel('help')],['Sound · '+(sound.enabled?'On':'Off'),async()=>{await sound.toggle();showStudioPause();}]];
- for(const [label,run] of actions){const button=document.createElement('button');button.className='game-action'+(label===SHARED_UI.resume?'':' is-secondary');button.textContent=label;button.onclick=run;$('.game-pause-actions',body).append(button);}
+ mountPauseMenu(body,{
+  resumeId:'studio-resume-game',
+  onResume:()=>{paused=false;closeModal();},
+  items:[
+   {id:'studio-toggle-sound',icon:'sound',label:'Sound',badge:sound.enabled?'ON':'OFF',pressed:sound.enabled,onClick:async btn=>{await sound.toggle();syncStudioSoundButton();const badge=btn.querySelector('.game-pause-row-badge');if(badge)badge.textContent=sound.enabled?'ON':'OFF';btn.setAttribute('aria-pressed',String(sound.enabled));}},
+   {id:'studio-toggle-shadows',icon:'sun',label:'Soft shadows',badge:studioShadows?'ON':'OFF',pressed:studioShadows,onClick:btn=>{studioShadows=!studioShadows;if(scene?.renderer){scene.renderer.shadowMap.enabled=studioShadows;scene.renderer.shadowMap.needsUpdate=true;}const badge=btn.querySelector('.game-pause-row-badge');if(badge)badge.textContent=studioShadows?'ON':'OFF';btn.setAttribute('aria-pressed',String(studioShadows));try{const stored=JSON.parse(localStorage.getItem('office-hours-preferences')||'{}');localStorage.setItem('office-hours-preferences',JSON.stringify({...stored,shadows:studioShadows}));}catch{}}},
+   {id:'studio-save-game',icon:'check',label:'Save progress',badge:'SAVE',badgeTone:'action',onClick:()=>{save();notify(storageOK?'Story saved':'Could not save',lastSaved(studioVault.info()),!storageOK);}},
+   {id:'studio-pause-modes',icon:'modes',label:SHARED_UI.modes,chevron:true,onClick:()=>{paused=false;showStudioModes();}},
+   {id:'studio-pause-saves',icon:'saves',label:SHARED_UI.saves,chevron:true,onClick:()=>{paused=false;showStudioSaves();}},
+   {id:'studio-pause-help',icon:'info',label:SHARED_UI.help,chevron:true,onClick:()=>{paused=false;showPanel('help');}},
+   {id:'studio-return-title',icon:'home',label:SHARED_UI.returnToTitle,chevron:true,onClick:()=>{save();if(!storageOK){notify('Could not save','Export your studio in Saves & recovery before leaving.',true);return;}paused=false;window.location.assign('/');}},
+  ],
+ });
+ requestAnimationFrame(()=>$('#studio-resume-game')?.focus());
 }
 
 function openModal(title:string,kicker:string,closable=true,wide=false){
@@ -174,7 +196,7 @@ function openModal(title:string,kicker:string,closable=true,wide=false){
  requestAnimationFrame(()=>modal.querySelector<HTMLElement>('button,input,select')?.focus());syncView();return $('.studio-dialog-content',modal);
 }
 function disposePanel(){panelCleanup?.();panelCleanup=null;workbenchCleanup?.();workbenchCleanup=null;document.body.classList.remove('studio-workbench-open','studio-story-open');if(focusedStoryId){focusedStoryId=null;scene.focusStory(null);}}
-function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
+function closeModal(){if(!modalClosable)return;if(saveCleanup){saveCleanup();saveCleanup=null;}disposePanel();modal.innerHTML='';modalOpen=false;paused=false;currentPanel=null;app.removeAttribute('inert');canvas.removeAttribute('inert');labels.removeAttribute('inert');if(previousFocus?.isConnected)previousFocus.focus();syncView();if(!started)queueMicrotask(()=>{if(!started&&!modalOpen)showIntro();});}
 function forceClose(){modalClosable=true;closeModal();}
 function showPanel(panel:Panel,furnitureId?:string,initialTab?:string){
  if(!started||engine.state.phase!=='playing'){checkPhase();return;}
@@ -304,4 +326,4 @@ function frame(now:number){
  if(saveClock>4){saveClock=0;if(started)save();}
  requestAnimationFrame(frame);
 }
-try{scene=new StudioScene(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}
+try{scene=new StudioScene(canvas);if(!studioShadows)scene.renderer.shadowMap.enabled=false;renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}

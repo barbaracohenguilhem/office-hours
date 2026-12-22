@@ -1,5 +1,11 @@
+import '@fontsource/dm-sans/400.css';
+import '@fontsource/dm-sans/500.css';
+import '@fontsource/dm-sans/600.css';
+import '@fontsource/dm-sans/700.css';
+import '@fontsource/libre-caslon-display/400.css';
+import './game-chrome.css';
 import {SHARED_UI,nextGameSpeed} from './game-modes';
-import {mountModeChooser,modeGuide} from './game-mode-ui';
+import {mountModeChooser,modeGuide,createModeSwitcher,mountPauseMenu} from './game-mode-ui';
 import {officeVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import {writeDiary} from './evening-diary';
@@ -15,11 +21,6 @@ import { homeSceneFor } from './home-scenes';
 import { CAST, STORIES, type Answer } from './shared-moments';
 import './shared-moments.css';
 import {mountPersonalLife} from './personal-life-ui';
-import '@fontsource/dm-sans/400.css';
-import '@fontsource/dm-sans/500.css';
-import '@fontsource/dm-sans/600.css';
-import '@fontsource/dm-sans/700.css';
-import '@fontsource/libre-caslon-display/400.css';
 import './style.css';
 import './first-day.css';
 import './life-ui.css';
@@ -326,7 +327,7 @@ function renderHUD(){
   app.innerHTML=`<header class="hud-time"><div class="day-stamp"><span id="day-label"></span><span class="time-value" id="time-label"></span></div><div class="day-progress"><i id="day-progress-fill"></i></div><div class="time-sub"><span id="phase-label"></span><button id="speed-button" aria-label="1× · Change game speed">1×</button></div></header>
   <div class="hud-person"><button class="career-chip" id="career-button"><span class="profile-initial" id="profile-initial"></span><span><strong id="player-label"></strong><small id="career-label"></small></span></button><span class="money-chip">${icon('money')}<strong id="money-label"></strong></span><button class="icon-btn" id="pause-button" aria-label="Pause game">${icon('pause')}</button></div>
   <button class="objective" id="objective-button"><span class="objective-icon">${icon('tasks')}</span><span><small id="objective-meta">TODAY’S LITTLE AMBITIONS</small><strong id="objective-text"></strong></span>${icon('chevron')}</button>
-  <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Office</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Your life</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
+  <div class="work-shortcuts"><button class="floor-shortcut" id="floor-button">${icon('settings')}<span>Equipment</span></button><button class="life-shortcut" id="life-button">${icon('moon')}<span>Your life</span></button><button class="projects-shortcut" id="projects-button">${icon('report')}<span>Projects</span><i id="project-alert" hidden></i></button><button class="promotion-shortcut" id="promotion-button">${icon('star')}<span>Director selection</span></button></div>
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
   <div id="station-hover" class="station-hover" hidden></div>
   <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="3D · Switch to follow camera">3D</button></div>
@@ -353,7 +354,7 @@ function renderHUD(){
   $('#first-day-action').onclick=openingAction;$('#first-day-skip').onclick=()=>progressOpening('skip');
   const mobile=document.createElement('nav');mobile.className='mobile-day-bar';mobile.setAttribute('aria-label','Your next step');mobile.innerHTML='<button class="primary" id="mobile-next"></button><button class="secondary" id="mobile-more">More</button>';app.append(mobile);$('#mobile-more').onclick=showMore;$('#mobile-next').onclick=()=>mobileAction().run();
   const reaction=document.createElement('button');reaction.id='world-reaction';reaction.hidden=true;app.append(reaction);
-  const modeButton=document.createElement('button');modeButton.id='office-mode-button';modeButton.className='secondary';modeButton.textContent='Office life · Modes';modeButton.onclick=showModes;app.append(modeButton);
+  const modeButton=createModeSwitcher('office',showModes,{id:'office-mode-button'});app.append(modeButton);
   installJoystick();updateHUD();
 }
 function updateHUD(){
@@ -891,16 +892,21 @@ function showHelp(){
 function toggleSound(){prefs.sound=!prefs.sound;audio.setEnabled(prefs.sound);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{};document.querySelectorAll('.sound-button').forEach(b=>{b.innerHTML=icon(prefs.sound?'sound':'mute');syncToggleState(b,prefs.sound);});}
 function showPause(){
   paused=true;const body=openModal(SHARED_UI.pauseTitle,SHARED_UI.pauseLabel);
-  body.innerHTML=`<button class="primary full" id="resume-game">Back to your day ${icon('play')}</button><div class="settings-list"><button id="toggle-sound" aria-pressed="${prefs.sound}"><span>${icon('sound')} Sound</span><b>${prefs.sound?'ON':'OFF'}</b></button><button id="toggle-shadows" aria-pressed="${prefs.shadows}"><span>${icon('sun')} Soft shadows</span><b>${prefs.shadows?'ON':'OFF'}</b></button><button id="pause-difficulty"><span>${icon('settings')} Difficulty & capacity</span>${icon('chevron')}</button><button id="save-game"><span>${icon('check')} Save progress</span><b>SAVE</b></button><button id="pause-modes"><span>Two ways to play</span></button><button id="pause-saves"><span>Saves & recovery</span></button><button id="pause-help"><span>${icon('info')} How to play</span>${icon('chevron')}</button><button id="return-title"><span>${icon('home')} Return to title</span>${icon('chevron')}</button></div><p class="small-note">Progress saves on this device. Your story will be here when you come back.</p>`;
-  $('#resume-game').onclick=()=>{paused=false;closeModal()};
-  $('#toggle-sound').onclick=()=>{toggleSound();$('#toggle-sound b').textContent=prefs.sound?'ON':'OFF';syncToggleState($('#toggle-sound'),prefs.sound);};
-  $('#toggle-shadows').onclick=()=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}$('#toggle-shadows b').textContent=prefs.shadows?'ON':'OFF';syncToggleState($('#toggle-shadows'),prefs.shadows);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}};
-  $('#pause-difficulty').onclick=()=>{paused=false;showProjects();};
-  $('#save-game').onclick=()=>{persist(true);toast(sim.state.storageAvailable?'Story saved':'Could not save',lastSaved(officeVault.info()),sim.state.storageAvailable?'good':'bad')};
-  $('#pause-modes').onclick=()=>{paused=false;showModes();};
-  $('#pause-saves').onclick=()=>{paused=false;showSaves();};
-  $('#pause-help').onclick=()=>{paused=false;showHelp()};
-  $('#return-title').onclick=()=>{persist();saved=sim;paused=false;closeModal();renderTitle()};
+  mountPauseMenu(body,{
+    resumeId:'resume-game',
+    onResume:()=>{paused=false;closeModal();},
+    items:[
+      {id:'toggle-sound',icon:'sound',label:'Sound',badge:prefs.sound?'ON':'OFF',pressed:prefs.sound,onClick:btn=>{toggleSound();const badge=btn.querySelector('.game-pause-row-badge');if(badge)badge.textContent=prefs.sound?'ON':'OFF';syncToggleState(btn,prefs.sound);}},
+      {id:'toggle-shadows',icon:'sun',label:'Soft shadows',badge:prefs.shadows?'ON':'OFF',pressed:prefs.shadows,onClick:btn=>{prefs.shadows=!prefs.shadows;if(world.renderer){world.renderer.shadowMap.enabled=prefs.shadows;world.renderer.shadowMap.needsUpdate=true;}const badge=btn.querySelector('.game-pause-row-badge');if(badge)badge.textContent=prefs.shadows?'ON':'OFF';syncToggleState(btn,prefs.shadows);try{localStorage.setItem('office-hours-preferences',JSON.stringify(prefs))}catch{}}},
+      {id:'pause-difficulty',icon:'settings',label:'Difficulty & capacity',chevron:true,onClick:()=>{paused=false;showProjects();}},
+      {id:'save-game',icon:'check',label:'Save progress',badge:'SAVE',badgeTone:'action',onClick:()=>{persist(true);toast(sim.state.storageAvailable?'Story saved':'Could not save',lastSaved(officeVault.info()),sim.state.storageAvailable?'good':'bad');}},
+      {id:'pause-modes',icon:'modes',label:SHARED_UI.modes,chevron:true,onClick:()=>{paused=false;showModes();}},
+      {id:'pause-saves',icon:'saves',label:SHARED_UI.saves,chevron:true,onClick:()=>{paused=false;showSaves();}},
+      {id:'pause-help',icon:'info',label:SHARED_UI.help,chevron:true,onClick:()=>{paused=false;showHelp();}},
+      {id:'return-title',icon:'home',label:SHARED_UI.returnToTitle,chevron:true,onClick:()=>{persist();saved=sim;paused=false;closeModal();renderTitle();}},
+    ],
+  });
+  requestAnimationFrame(()=>$('#resume-game')?.focus());
   $('.modal-close').onclick=()=>{paused=false;closeModal()};$('.modal-backdrop').onclick=e=>{if(e.target===e.currentTarget){paused=false;closeModal()}};
 }
 function checkPhase(){

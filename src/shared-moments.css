@@ -20,10 +20,10 @@ body:has(.moment-scene) #app,body:has(.moment-scene) #toast-stack{visibility:hid
 .moment-line{color:#284136}
 .moment-replies{display:grid;gap:6px}
 .moment-answer{display:block;width:100%;min-height:42px;text-align:left;padding:.55rem .8rem;color:#284c3e;background:#eef1e3;border:1px solid #a9bb9f;border-radius:5px;font-size:.94rem;line-height:1.35}
-.moment-answer:hover,.moment-answer:focus-visible{background:#dce6d3;outline-offset:2px}
+.moment-answer:hover,.moment-answer:focus-visible{background:#dce6d3}.moment-answer:focus-visible{outline:var(--game-focus);outline-offset:3px}
 .moment-scene .text-btn{display:block;margin-top:.6rem;color:#52644c}
 .moment-origin{background:#eee7d6;border-left:2px solid #aa8963;padding:.6rem .8rem;line-height:1.5;margin:0 0 .75rem}
 .moment-object-note{display:flex;align-items:flex-start;gap:.55rem;color:#455b4a;font-size:.94rem;line-height:1.45;margin:0 0 .9rem}
 .moment-object-note .icon{width:1.15rem;height:1.15rem;flex:none}
-@media(max-width:650px){.moment-scene.modal-backdrop{padding:0 8px max(6px,env(safe-area-inset-bottom))}.moment-scene .modal-header{padding:12px 14px 3px}.moment-scene .modal-body{padding:5px 14px 12px}.moment-line{font-size:1rem;margin:.25rem 0 .55rem}.inner-thought.has-invite span{display:block}.moment-scene .modal{max-height:62dvh}}
+@media(max-width:700px){.moment-scene.modal-backdrop{padding:0 8px max(6px,env(safe-area-inset-bottom))}.moment-scene .modal-header{padding:12px 14px 3px}.moment-scene .modal-body{padding:5px 14px 12px}.moment-line{font-size:1rem;margin:.25rem 0 .55rem}.inner-thought.has-invite span{display:block}.moment-scene .modal{max-height:62dvh}}
 @media(max-height:530px){.moment-scene.modal-backdrop{align-items:center;justify-content:flex-end}.moment-scene .modal{width:min(410px,55vw);max-height:94dvh}}
