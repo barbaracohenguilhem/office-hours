@@ -1,4 +1,4 @@
-import type { StudioData, StudioProject, StudioResult, StudioSkill } from './studio-contract.ts';
+import type { StudioCareer, StudioData, StudioProject, StudioResult, StudioSkill, StudioWorker } from './studio-contract.ts';
 import type { StudioStories, StudioStory, StudioStoryChoice, StudioStoryView, StudioStoryPlace } from './studio-stories-contract.ts';
 import { recordCareerTraining } from './studio-careers.ts';
 
@@ -23,7 +23,6 @@ const culture=(s:StudioData,key:'care'|'craft'|'voice',n:number)=>{const c=data(
 const morale=(s:StudioData,id:string,n:number)=>{const w=person(s,id);if(w)w.morale=clamp(w.morale+n);};
 const bond=(s:StudioData,a:string,b:string,n:number)=>{const x=s.life.bonds.find(x=>x.a===a&&x.b===b||x.a===b&&x.b===a);if(x)x.trust=clamp(x.trust+n);};
 const trust=(s:StudioData,a:StudioStory,n:number)=>{const c=s.life.clients.find(c=>c.name===a.client);if(c)c.trust=clamp(c.trust+n);};
-const contribution=(s:StudioData,id:string)=>s.projects.reduce((sum,p)=>sum+(p.contributions?.[id]??0),0);
 const workTotal=(s:StudioData,id:string,skill:StudioSkill)=>s.careers.find(c=>c.workerId===id)?.work[skill]??0;
 const actualPeople=(s:StudioData,a:StudioStory)=>[a.workerId,...(a.partnerId?[a.partnerId]:[])].filter(id=>person(s,id));
 const momentPlace=(a:StudioStory):StudioStoryPlace=>a.kind==='credit'?'coffee':a.kind==='offer'?'entrance':a.kind==='client'?'meeting':'desk';
@@ -109,25 +108,89 @@ function expire(s:StudioData,a:StudioStory,emit:Emit){
 }
 
 export function tickStudioStories(s:StudioData,emit:Emit):void {
- const d=data(s),t=clock(s);d.moments=d.moments.filter(m=>m.ends>t&&m.workerIds.every(id=>person(s,id)));
- for(const a of [...d.arcs]){
-  if(a.status==='resolved')continue;
-  if(a.kind==='mentorship'&&a.step===1&&a.status==='waiting'&&has(a,'lesson-complete')&&workTotal(s,a.partnerId??'',a.skill)-a.baseline>=10){a.step=2;a.nextAt=nextMorning(s);}
-  if(a.status==='decision'&&t>=a.dueAt){expire(s,a,emit);continue;}
-  if(a.status!=='waiting'||t+1e-7<a.nextAt)continue;
-  if(a.step===2||a.kind==='mentorship'&&a.step===1&&has(a,'protect-time')&&!has(a,'lesson-complete')||a.kind==='client'&&a.step===1&&has(a,'audit-running')&&!has(a,'audit-complete')){settle(s,a,emit);continue;}
-  if(a.kind==='mentorship'&&a.step===1&&has(a,'lesson-complete')){a.step=2;settle(s,a,emit);continue;}
-  open(s,a,emit);
+ const d=data(s),t=clock(s);
+ if(d.moments.length){
+  let needsPrune=false;
+  for(let i=0;i<d.moments.length;i++){const m=d.moments[i];if(m.ends<=t||!m.workerIds.every(id=>person(s,id))){needsPrune=true;break;}}
+  if(needsPrune)d.moments=d.moments.filter(m=>m.ends>t&&m.workerIds.every(id=>person(s,id)));
  }
- if(s.phase!=='playing'||d.lastStartedDay===s.day||decisionLoad(s)>=2||d.arcs.length>=48||s.minute>DAY-30||s.incident)return;
+ const mayStart=s.phase==='playing'&&d.lastStartedDay!==s.day&&d.arcs.length<48&&s.minute<=DAY-30&&!s.incident;
+ let load=0;
+ let creditWorkers:Set<string>|null=null;
+ let offerWorkers:Set<string>|null=null;
+ let mentorshipPairs:Set<string>|null=null;
+ let resolvedCredits:StudioStory[]|null=null;
+ for(let i=0;i<d.arcs.length;i++){
+  const a=d.arcs[i];
+  if(a.status!=='resolved'){
+   if(a.kind==='mentorship'&&a.step===1&&a.status==='waiting'&&has(a,'lesson-complete')&&workTotal(s,a.partnerId??'',a.skill)-a.baseline>=10){a.step=2;a.nextAt=nextMorning(s);}
+   if(a.status==='decision'&&t>=a.dueAt){expire(s,a,emit);}
+   else if(a.status==='waiting'&&t+1e-7>=a.nextAt){
+    if(a.step===2||a.kind==='mentorship'&&a.step===1&&has(a,'protect-time')&&!has(a,'lesson-complete')||a.kind==='client'&&a.step===1&&has(a,'audit-running')&&!has(a,'audit-complete')){settle(s,a,emit);}
+    else if(a.kind==='mentorship'&&a.step===1&&has(a,'lesson-complete')){a.step=2;settle(s,a,emit);}
+    else open(s,a,emit);
+   }
+   if(a.status==='decision'||a.kind==='client'&&a.step===1&&a.status==='waiting'&&has(a,'audit-running')&&!has(a,'audit-complete'))load++;
+  }
+  if(mayStart){
+   if(a.kind==='credit'){
+    (creditWorkers??=new Set()).add(a.workerId);
+    if(a.status==='resolved'&&s.day>=a.startedDay+3)(resolvedCredits??=[]).push(a);
+   }else if(a.kind==='offer'){
+    (offerWorkers??=new Set()).add(a.workerId);
+   }else if(a.kind==='mentorship'&&s.day>=3){
+    (mentorshipPairs??=new Set()).add(`${a.workerId}\0${a.partnerId??''}`);
+   }
+  }
+ }
+ if(!mayStart||d.lastStartedDay===s.day||load>=2)return;
+ const workersById=new Map<string,StudioWorker>();
+ for(const w of s.workers)workersById.set(w.id,w);
+ const totalContributions=new Map<string,number>();
+ const creditEligible=new Set<string>();
+ const bestProject=new Map<string,{project:StudioProject;amount:number}>();
+ for(const p of s.projects){
+  const contributions=p.contributions;if(!contributions)continue;
+  for(const id in contributions){
+   const amount=contributions[id];if(!amount)continue;
+   totalContributions.set(id,(totalContributions.get(id)??0)+amount);
+   if(amount>=5){
+    if(amount>=15||p.status==='delivered')creditEligible.add(id);
+    const prev=bestProject.get(id);
+    if(!prev||amount>prev.amount)bestProject.set(id,{project:p,amount});
+   }
+  }
+ }
  // Credit is earned from actual contributions, including in-progress work in old saves.
- const contributor=s.workers.filter(w=>!w.founder&&!d.arcs.some(a=>a.kind==='credit'&&a.workerId===w.id)).find(w=>s.projects.some(p=>(p.contributions?.[w.id]??0)>=15||p.status==='delivered'&&(p.contributions?.[w.id]??0)>=5));
- if(contributor){const p=s.projects.filter(p=>(p.contributions?.[contributor.id]??0)>=5).sort((a,b)=>(b.contributions?.[contributor.id]??0)-(a.contributions?.[contributor.id]??0))[0];const a=make(s,'credit',contributor.id,p,'founder');a.baseline=p.contributions?.[contributor.id]??0;d.arcs.push(a);open(s,a,emit);return;}
- const credit=d.arcs.find(a=>a.kind==='credit'&&a.status==='resolved'&&person(s,a.workerId)&&!d.arcs.some(b=>b.kind==='offer'&&b.workerId===a.workerId)&&s.day>=a.startedDay+3);
- if(credit){const w=person(s,credit.workerId)!,skill=[...SKILLS].sort((a,b)=>w.skills[b]-w.skills[a])[0];if(w.skills[skill]>=8&&contribution(s,w.id)>=15){const a=make(s,'offer',w.id,pOf(s,credit)??null,'founder');a.skill=skill;a.rival=s.life.rivals.find(r=>r.specialty===skill)?.name??'Form Bureau';a.path.push(has(credit,'name-author')||has(credit,'correct-record')?'visible-author':'uncredited-specialist');d.arcs.push(a);open(s,a,emit);return;}}
+ for(const w of s.workers){
+  if(w.founder||creditWorkers?.has(w.id)||!creditEligible.has(w.id))continue;
+  const best=bestProject.get(w.id)!;
+  const a=make(s,'credit',w.id,best.project,'founder');a.baseline=best.amount;d.arcs.push(a);open(s,a,emit);return;
+ }
+ if(resolvedCredits){
+  let credit:StudioStory|undefined;
+  for(const a of resolvedCredits){if(workersById.has(a.workerId)&&!offerWorkers?.has(a.workerId)){credit=a;break;}}
+  if(credit){
+   const w=workersById.get(credit.workerId)!;
+   let skill=SKILLS[0];for(let i=1;i<SKILLS.length;i++)if(w.skills[SKILLS[i]]>w.skills[skill])skill=SKILLS[i];
+   if(w.skills[skill]>=8&&(totalContributions.get(w.id)??0)>=15){const a=make(s,'offer',w.id,pOf(s,credit)??null,'founder');a.skill=skill;a.rival=s.life.rivals.find(r=>r.specialty===skill)?.name??'Form Bureau';a.path.push(has(credit,'name-author')||has(credit,'correct-record')?'visible-author':'uncredited-specialist');d.arcs.push(a);open(s,a,emit);return;}
+  }
+ }
  // One genuinely useful handover per mentor/junior pair. A weaker skill, not a job title, defines the junior.
- const pair=s.workers.flatMap(mentor=>SKILLS.filter(skill=>mentor.skills[skill]>=8).flatMap(skill=>s.workers.filter(junior=>junior.id!==mentor.id&&junior.skills[skill]<=6&&junior.deskId).map(junior=>({mentor,junior,skill})))).find(({mentor,junior,skill})=>contribution(s,mentor.id)>=20&&!d.arcs.some(a=>a.kind==='mentorship'&&a.workerId===mentor.id&&a.partnerId===junior.id)&&s.day>=3&&workTotal(s,junior.id,skill)>=5);
- if(pair){const a=make(s,'mentorship',pair.mentor.id,null,pair.junior.id);a.skill=pair.skill;d.arcs.push(a);open(s,a,emit);}
+ if(s.day<3)return;
+ const careersByWorker=new Map<string,StudioCareer>();for(const c of s.careers)careersByWorker.set(c.workerId,c);
+ for(const mentor of s.workers){
+  if((totalContributions.get(mentor.id)??0)<20)continue;
+  for(const skill of SKILLS){
+   if(mentor.skills[skill]<8)continue;
+   for(const junior of s.workers){
+    if(junior.id===mentor.id||!junior.deskId||junior.skills[skill]>6)continue;
+    if(mentorshipPairs?.has(`${mentor.id}\0${junior.id}`))continue;
+    if((careersByWorker.get(junior.id)?.work[skill]??0)<5)continue;
+    const a=make(s,'mentorship',mentor.id,null,junior.id);a.skill=skill;d.arcs.push(a);open(s,a,emit);return;
+   }
+  }
+ }
 }
 
 function sessionReason(s:StudioData,a:StudioStory,duration:number,cost=0):string|undefined {

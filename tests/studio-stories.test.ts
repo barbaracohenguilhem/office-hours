@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {StudioEngine} from '../src/studio-engine.ts';
-import {getStudioStoryViews,getActiveStudioMoment,restoreStudioStories,studioStoryBusy,studioStoryActivity,studioStoryCandidateReason} from '../src/studio-stories.ts';
+import {getStudioStoryViews,getActiveStudioMoment,restoreStudioStories,studioStoryBusy,studioStoryActivity,studioStoryCandidateReason,tickStudioStories} from '../src/studio-stories.ts';
 import type {StudioStory} from '../src/studio-stories-contract.ts';
+const emit=()=>{};
 function setup(){const e=new StudioEngine();e.state.cash=10000;assert.ok(e.act({type:'hire',id:'maya'}).ok);e.act({type:'assign',workerId:'maya',projectId:'starter-project'});return e;}
 function arc(e:StudioEngine,kind:StudioStory['kind']){return e.state.stories!.arcs.find(a=>a.kind===kind)!;}
 function day(e:StudioEngine){e.tick(480);if(e.state.phase==='review')e.act({type:'next-day'});e.tick(16);}
@@ -25,3 +26,22 @@ test('story sessions reject overlap, insufficient funds and crossing closing wit
 test('an unanswered decision expires once and never reserves staff until its deadline',()=>{const e=setup();e.tick(90);const a=arc(e,'credit');e.tick(20);assert.equal(studioStoryBusy(e.state,'maya'),false);a.dueAt=(e.state.day-1)*480+e.state.minute+1;const w=e.state.workers.find(w=>w.id==='maya')!,morale=w.morale;e.tick(1);assert.equal(a.status,'resolved');assert.equal(w.morale,morale-3);const load=new StudioEngine(e.save());load.tick(1);assert.equal(load.state.workers.find(w=>w.id==='maya')!.morale,morale-3);});
 test('one chapter per day and two concurrent decisions suppress the generic opening-day incident',()=>{const e=setup();e.state.day=2;e.state.minute=0;e.tick(90);assert.ok(arc(e,'credit'));e.tick(100);assert.equal(e.state.incident,null);assert.equal(e.state.stories!.arcs.filter(a=>a.status==='decision').length,1);assert.equal(e.state.stories!.lastStartedDay,2);});
 test('restore bounds IDs, culture, memories and reservations without granting any reward',()=>{const e=setup(),cash=e.state.cash,raw={version:1,culture:{care:Infinity,voice:999,craft:-999},lastStartedDay:999,arcs:[{id:'__proto__',kind:'offer',workerId:'maya'},...Array.from({length:60},(_,i)=>({id:`story-credit-${100+i}`,kind:'credit',workerId:'maya',status:'decision',step:99,startedDay:1,dueAt:999999,memories:[{text:'x'.repeat(5000)}]}))],moments:[{storyId:'story-credit-100',workerIds:['maya'],starts:0,ends:999}]};const d=restoreStudioStories(raw,e.state);assert.equal(d.arcs.length,1);assert.equal(d.arcs.filter(a=>a.status==='decision').length,1);assert.deepEqual(d.culture,{care:0,voice:8,craft:-8});assert.equal(d.moments.length,0);assert.equal(e.state.cash,cash);assert.ok(d.arcs.every(a=>a.step<=2&&a.memories[0].text.length<=700));});
+test('mentorship waits until day 3, avoids duplicate pairs, and story ticks short-circuit at the 48-arc cap',()=>{
+ const e=setup();
+ // Prevent credit arc from firing for Maya so mentorship check is exercised directly.
+ fixture(e,'credit',{status:'resolved',step:2,startedDay:1});
+ e.state.projects[0].contributions={maya:25,founder:10};
+ e.state.careers.find(c=>c.workerId==='founder')!.work.design=10;
+ e.state.day=2;e.state.minute=60;e.state.stories!.lastStartedDay=0;
+ tickStudioStories(e.state,emit);
+ assert.equal(arc(e,'mentorship'),undefined);
+ e.state.day=3;e.state.minute=60;e.state.stories!.lastStartedDay=0;
+ tickStudioStories(e.state,emit);
+ const m=arc(e,'mentorship');
+ assert.ok(m);assert.equal(m.workerId,'maya');assert.equal(m.partnerId,'founder');assert.equal(m.skill,'design');assert.equal(m.status,'decision');
+ // Fill up to 48 arcs and ensure tickStudioStories short-circuits without adding more.
+ while(e.state.stories!.arcs.length<48)fixture(e,'client',{status:'resolved',step:2,client:`Client-${e.state.stories!.arcs.length}`});
+ e.state.day=4;e.state.minute=60;e.state.stories!.lastStartedDay=0;
+ tickStudioStories(e.state,emit);
+ assert.equal(e.state.stories!.arcs.length,48);
+});
