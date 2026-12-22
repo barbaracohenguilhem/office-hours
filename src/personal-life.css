@@ -1,5 +1,5 @@
-.personal-book{color:var(--ink,#203531);font-size:15.5px;line-height:1.62;font-variant-numeric:tabular-nums}
-.personal-book h3{font-family:'Libre Caslon Display',Georgia,serif;font-size:1.85rem;line-height:1.12;margin:0 0 .55rem;text-wrap:balance}
+.personal-book{color:var(--game-ink);font-size:15.5px;line-height:1.62;font-variant-numeric:tabular-nums}
+.personal-book h3{font-family:var(--game-font-display);font-size:1.85rem;line-height:1.12;margin:0 0 .55rem;text-wrap:balance}
 .personal-book h4{font-size:1.02rem;font-weight:600;line-height:1.38;margin:.4rem 0}
 .personal-book p{margin:.45rem 0 .9rem;color:#4a5d58}
 .personal-book small,.personal-meta{font-size:.84rem;line-height:1.5;color:#5b6b65}
@@ -11,12 +11,12 @@
 .personal-tabs button span{margin-left:.4rem;font-size:.8rem;color:#78857d}
 .personal-opening{padding:1rem 0 1.5rem;border-bottom:1px solid #d9d6ca}
 .personal-opening h3{font-size:2.55rem;margin-top:.55rem}
-.personal-opening blockquote{font-family:'Libre Caslon Display',Georgia,serif;font-size:1.55rem;line-height:1.32;max-width:34rem;margin:.75rem 0;color:#3d5649}
+.personal-opening blockquote{font-family:var(--game-font-display);font-size:1.55rem;line-height:1.32;max-width:34rem;margin:.75rem 0;color:#3d5649}
 .personal-opening p{max-width:40rem;margin-bottom:0}
 .personal-studio-dispatch{margin:1.35rem 0 0;padding:1.1rem 1.25rem;background:#f2eee4;border:1px solid #d4cfbe;border-radius:10px;display:grid;gap:.35rem}
 .personal-studio-dispatch.is-proud{background:#ecf2ea;border-color:#c2d4c2}
 .personal-studio-dispatch.is-busy{background:#f3efe3;border-color:#d8cbb0}
-.personal-studio-dispatch h4{font-family:'Libre Caslon Display',Georgia,serif;font-size:1.45rem;font-weight:400;margin:.1rem 0;color:#1f3531}
+.personal-studio-dispatch h4{font-family:var(--game-font-display);font-size:1.45rem;font-weight:400;margin:.1rem 0;color:#1f3531}
 .personal-studio-dispatch p{margin:0;font-size:.9rem;color:#4f615b}
 .personal-dispatch-link{justify-self:start;font-size:.84rem;font-weight:600;color:#21464b;text-decoration:none;border-bottom:1px solid #9db0a7;padding-bottom:1px;margin-top:.3rem}
 .personal-dispatch-link:hover{border-color:#21464b}
@@ -62,7 +62,7 @@
 .personal-cast{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.15rem;margin:1rem 0 1.8rem}
 .personal-cast article{background:#fffdf8;border:1px solid #d4d7c9;padding:1.25rem;border-radius:10px;box-shadow:0 6px 18px #182b3308}
 .personal-person-head{display:flex;gap:.8rem;align-items:center;margin-bottom:.85rem}
-.personal-person-head>span{font-family:'Libre Caslon Display',Georgia,serif;background:#e3eadc;border-radius:50%;width:2.6rem;height:2.6rem;display:grid;place-items:center;font-size:1.25rem;flex-shrink:0;color:#23433b}
+.personal-person-head>span{font-family:var(--game-font-display);background:#e3eadc;border-radius:50%;width:2.6rem;height:2.6rem;display:grid;place-items:center;font-size:1.25rem;flex-shrink:0;color:#23433b}
 .personal-person-head h3{margin:0}
 .personal-cast details{margin-top:.85rem;font-size:.88rem}
 .personal-cast summary{cursor:pointer;font-weight:500;color:#314d46}
@@ -76,6 +76,6 @@
 .inner-thought span{display:block;font-size:.75rem;letter-spacing:.04em;font-weight:600;color:#546762}
 .inner-thought em{display:block;font-size:.86rem;line-height:1.42;margin-top:.3rem;max-width:20rem}
 .inner-thought:hover em{text-decoration:underline}
-.personal-book button:focus-visible,.personal-book a:focus-visible{outline:2px solid #9d5f3e;outline-offset:2px}
-@media(max-width:600px){.personal-opening h3{font-size:2.05rem}.personal-opening blockquote{font-size:1.32rem}.personal-projects,.personal-cast{grid-template-columns:1fr}.personal-needs,.personal-values{gap:.8rem;grid-template-columns:1fr}.personal-rituals{grid-template-columns:1fr}.personal-tabs{gap:1.1rem}.personal-tabs button{font-size:.86rem}.personal-section-line{align-items:flex-start;flex-direction:column}.personal-timeline article{grid-template-columns:4rem minmax(0,1fr);gap:.7rem}.personal-habits{grid-template-columns:1fr}.inner-thought em{max-width:100%}}
+.personal-book button:focus-visible,.personal-book summary:focus-visible,.personal-book a:focus-visible{outline:var(--game-focus);outline-offset:3px}
+@media(max-width:700px){.personal-opening h3{font-size:2.05rem}.personal-opening blockquote{font-size:1.32rem}.personal-projects,.personal-cast{grid-template-columns:1fr}.personal-needs,.personal-values{gap:.8rem;grid-template-columns:1fr}.personal-rituals{grid-template-columns:1fr}.personal-tabs{gap:1.1rem}.personal-tabs button{font-size:.86rem}.personal-section-line{align-items:flex-start;flex-direction:column}.personal-timeline article{grid-template-columns:4rem minmax(0,1fr);gap:.7rem}.personal-habits{grid-template-columns:1fr}.inner-thought em{max-width:100%}}
 @media(max-height:740px){.inner-thought em{display:none}.inner-thought{padding-top:.4rem;margin-top:.4rem}}

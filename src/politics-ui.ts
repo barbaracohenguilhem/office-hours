@@ -54,7 +54,7 @@ let instanceId=0;
 export function mountPolitics(container:HTMLElement, bridge:PoliticsBridge, options:PoliticsOptions):()=>void {
   const uid=`po-${++instanceId}`;
   const root=document.createElement('section');
-  root.className='po';root.setAttribute('aria-label','Career and office notebook');
+  root.className='po';root.setAttribute('aria-label','Director selection');
   container.replaceChildren(root);container.classList.add('po-host');
   const modal=container.closest('.modal');modal?.classList.add('po-modal');
   let disposed=false;
@@ -106,7 +106,7 @@ export function mountPolitics(container:HTMLElement, bridge:PoliticsBridge, opti
     const scroll=container.scrollTop;
     const savedFocus=focusKey || (root.contains(document.activeElement)?(document.activeElement as HTMLElement)?.dataset.poFocus:undefined);
     const tabs:[PoliticsTab,string,string][]=[['promotion','The promotion',String(snapshot.candidates.length)],['notes','Field notes',String(snapshot.clues.length)],['results','The record','']];
-    root.innerHTML=`<nav class="po-tabs" role="tablist" aria-label="Career notebook">${tabs.map(([id,label,count])=>`<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active===id}" tabindex="${active===id?0:-1}" data-po-tab="${id}" data-po-focus="tab-${id}" class="${active===id?'is-active':''}">${esc(label)}${count?`<span>${count}</span>`:''}</button>`).join('')}</nav>${notice?`<div class="po-notice ${noticeBad?'is-warning':''}" role="status">${glyph(noticeBad?'clock':'check')}<span>${esc(notice)}</span><button type="button" data-po-dismiss data-po-focus="dismiss-notice" aria-label="Dismiss update">×</button></div>`:''}<div class="po-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active==='promotion'?promotion():active==='notes'?notes():results()}</div>`;
+    root.innerHTML=`<nav class="po-tabs" role="tablist" aria-label="Director selection">${tabs.map(([id,label,count])=>`<button type="button" role="tab" id="${uid}-tab-${id}" aria-controls="${uid}-panel" aria-selected="${active===id}" tabindex="${active===id?0:-1}" data-po-tab="${id}" data-po-focus="tab-${id}" class="${active===id?'is-active':''}">${esc(label)}${count?`<span>${count}</span>`:''}</button>`).join('')}</nav>${notice?`<div class="po-notice ${noticeBad?'is-warning':''}" role="status">${glyph(noticeBad?'clock':'check')}<span>${esc(notice)}</span><button type="button" data-po-dismiss data-po-focus="dismiss-notice" aria-label="Dismiss update">×</button></div>`:''}<div class="po-panel" role="tabpanel" id="${uid}-panel" aria-labelledby="${uid}-tab-${active}" tabindex="0">${active==='promotion'?promotion():active==='notes'?notes():results()}</div>`;
     container.scrollTop=scroll;
     if(savedFocus){const focusable=[...root.querySelectorAll<HTMLElement>('[data-po-focus]')].find(el=>el.dataset.poFocus===savedFocus && !(el as HTMLButtonElement).disabled);if(focusable)focusable.focus({preventScroll:true});else if(notice)root.querySelector<HTMLElement>('[data-po-dismiss]')?.focus({preventScroll:true});}
   }
