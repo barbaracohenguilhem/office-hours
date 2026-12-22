@@ -210,6 +210,6 @@ export function sanitizePolitics(
         consequence: text(v.consequence, '', 1500),
       }))
       .filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i)
-      .filter((v, i, a) => a.filter((x) => x.day === v.day).indexOf(v) < 2),
+      .filter((v, _i, a) => a.filter((x) => x.day === v.day).indexOf(v) < 2),
   };
 }

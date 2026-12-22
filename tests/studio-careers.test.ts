@@ -10,7 +10,7 @@ import {
   settleCareerRequests,
   syncCareers,
 } from '../src/studio-careers.ts';
-import type { StudioData, StudioSkill, StudioWorker } from '../src/studio-contract.ts';
+import type { StudioData, StudioWorker } from '../src/studio-contract.ts';
 
 const events: { title: string; text: string; kind: string }[] = [];
 const emit = (title: string, text: string, kind: string) => events.push({ title, text, kind });

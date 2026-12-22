@@ -6,7 +6,6 @@ import type {
   PoliticsCandidate,
   PoliticsClue,
   PoliticsEncounter,
-  PoliticsSnapshot,
   PoliticsVerdict,
 } from './politics-contract';
 import type { ActionResult } from './simulation';

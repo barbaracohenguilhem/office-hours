@@ -25,12 +25,7 @@ import {
 } from './studio-stories';
 import { renderStudioChronicle, renderStudioStory } from './studio-stories-ui';
 import './studio-stories-ui.css';
-import type {
-  StudioAction,
-  StudioFurnitureKind,
-  StudioProject,
-  StudioResult,
-} from './studio-contract';
+import type { StudioAction, StudioFurnitureKind, StudioResult } from './studio-contract';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document) =>
   root.querySelector<T>(selector)!;

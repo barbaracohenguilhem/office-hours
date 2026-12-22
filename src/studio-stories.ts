@@ -65,8 +65,6 @@ const trust = (s: StudioData, a: StudioStory, n: number) => {
   const c = s.life.clients.find((c) => c.name === a.client);
   if (c) c.trust = clamp(c.trust + n);
 };
-const contribution = (s: StudioData, id: string) =>
-  s.projects.reduce((sum, p) => sum + (p.contributions?.[id] ?? 0), 0);
 const workTotal = (s: StudioData, id: string, skill: StudioSkill) =>
   s.careers.find((c) => c.workerId === id)?.work[skill] ?? 0;
 const actualPeople = (s: StudioData, a: StudioStory) =>

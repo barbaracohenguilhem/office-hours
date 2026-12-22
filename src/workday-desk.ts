@@ -1,10 +1,9 @@
 import { createLiveRegion, renderProgressBar } from './a11y-ui';
 import type { FloorEngine } from './floor-engine';
-import type { FloorPerson, FloorUpgrade } from './floor-state';
+import type { FloorUpgrade } from './floor-state';
 import type { Department, OfficeBridge, OfficeCase, OfficePolicy } from './office-contract';
 import type {
   PressureBridge,
-  PressureDifficulty,
   PressureProjectView,
   ProjectScope,
   WorkApproach,

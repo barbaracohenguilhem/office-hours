@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { StudioEngine } from '../src/studio-engine.ts';
 import {
-  actStudioStory,
   getActiveStudioMoment,
   getStudioStoryViews,
   restoreStudioStories,
@@ -168,8 +167,7 @@ test('a planned departure preserves work and alumni, and prevents instant rehire
 test('client evidence reserves actual time, survives reload, then reopens the same decision immediately', () => {
   let e = setup();
   const a = fixture(e, 'client', { step: 1, path: ['publish-claim'] });
-  const w = e.state.workers.find((w) => w.id === 'maya')!,
-    cash = e.state.cash;
+  const cash = e.state.cash;
   answer(e, a, 'follow-through');
   assert.equal(e.state.cash, cash - 80);
   assert.ok(studioStoryBusy(e.state, 'maya'));
