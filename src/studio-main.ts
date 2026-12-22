@@ -21,7 +21,7 @@ import { srOnly } from './a11y-ui';
 import { dispatchShortcut } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
-import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
+import type { StudioAction,StudioFurnitureKind,StudioResult } from './studio-contract';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));

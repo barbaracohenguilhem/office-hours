@@ -4,6 +4,7 @@ import {mountModeChooser,modeGuide} from './game-mode-ui';
 import {officeVault,lastSaved,parseGame} from './save-vault';
 import {mountSaveUI} from './save-ui';
 import {writeDiary} from './evening-diary';
+import {aggregateSchedule} from './schedule-aggregator';
 import './mobile-day.css';
 import {latestReaction,reactionWhy} from './world-reactions';
 import './world-reactions.css';
@@ -247,13 +248,40 @@ function showCameraTools(){
  for(const [label,run] of [['Rotate left',()=>world.rotate(Math.PI/4)],['Zoom in',()=>world.zoom(.15)],['Zoom out',()=>world.zoom(-.15)],['Reset view',()=>world.resetCamera()],['Switch camera',toggleCamera]] as const){const b=document.createElement('button');b.className='secondary full';b.textContent=label;b.onclick=run;body.append(b);}
 }
 function showDiary(){
- const page=sim.state.diary?.find(p=>p.day===sim.state.day)??sim.state.diary?.at(-1);
- const body=openModal(page?'What I’m taking home.':'A page for tonight.',page?`MY DIARY · DAY ${page.day}`:'MY DIARY');
- if(!page){body.innerHTML='<p>The page will be here when you clock out. There is still a little of today to live.</p>';return;}
- renderDiary(body,page);
+ const pages=[...(sim.state.diary??[])].sort((a,b)=>a.day-b.day);
+ if(!pages.length){
+  const body=openModal('A page for tonight.','MY DIARY');
+  body.innerHTML='<p>The page will be here when you clock out. There is still a little of today to live.</p>';
+  return;
+ }
+ const todayIdx=pages.findIndex(p=>p.day===sim.state.day);
+ let index=todayIdx>=0?todayIdx:pages.length-1;
+ const body=openModal('What I’m taking home.',`MY DIARY · DAY ${pages[index].day}`);
+ const kicker=body.closest('.modal')?.querySelector<HTMLElement>('.modal-header .eyebrow');
+ const draw=(focusStep?:number)=>{
+  const page=pages[index];
+  if(kicker)kicker.textContent=`MY DIARY · DAY ${page.day}`;
+  renderDiary(body,page,{index,total:pages.length,onStep:delta=>{
+   const next=Math.max(0,Math.min(pages.length-1,index+delta));
+   if(next===index)return;
+   index=next;draw(delta);
+  }});
+  if(focusStep!==undefined){
+   const preferred=body.querySelector<HTMLButtonElement>(`[data-diary-step="${focusStep}"]`);
+   const fallback=body.querySelector<HTMLButtonElement>(`[data-diary-step="${-focusStep}"]`);
+   (preferred&&!preferred.disabled?preferred:fallback)?.focus({preventScroll:true});
+  }
+ };
+ draw();
 }
-function renderDiary(body:HTMLElement,page:ReturnType<typeof writeDiary>){
- body.innerHTML=`<article class="evening-diary"><section><span>ONE THING I DID</span><p>${escape(page.accomplishment)}</p></section><section><span>WHO STAYED WITH ME</span><p>${escape(page.connection)}</p></section><section><span>A THREAD FOR TOMORROW</span><p>${escape(page.tomorrow)}</p></section></article>`;
+function renderDiary(body:HTMLElement,page:ReturnType<typeof writeDiary>,nav?:{index:number;total:number;onStep:(delta:number)=>void}){
+ const controls=nav?`<nav class="diary-nav" aria-label="Diary pages"><button type="button" class="secondary diary-nav-btn" data-diary-step="-1"${nav.index<=0?' disabled':''} aria-label="Previous diary day">← Previous</button><span class="diary-counter" aria-live="polite">Day ${page.day} · Page ${nav.index+1} of ${nav.total}</span><button type="button" class="secondary diary-nav-btn" data-diary-step="1"${nav.index>=nav.total-1?' disabled':''} aria-label="Next diary day">Next →</button></nav>`:'';
+ body.innerHTML=`${controls}<article class="evening-diary"><section><span>ONE THING I DID</span><p>${escape(page.accomplishment)}</p></section><section><span>WHO STAYED WITH ME</span><p>${escape(page.connection)}</p></section><section><span>A THREAD FOR TOMORROW</span><p>${escape(page.tomorrow)}</p></section></article>`;
+ if(nav){
+  body.querySelectorAll<HTMLButtonElement>('[data-diary-step]').forEach(btn=>{
+   btn.onclick=()=>nav.onStep(Number(btn.dataset.diaryStep));
+  });
+ }
 }
 function mobileAction(){
  const discovery=nextDiscovery(sim.state),issue=floor.getSnapshot().active;
@@ -331,7 +359,7 @@ function renderHUD(){
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
   <div id="station-hover" class="station-hover" hidden></div>
   <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="3D · Switch to follow camera">3D</button></div>
-  <div class="needs-tray" role="region" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[['energy','energy','Energy'],['hunger','food','Fullness'],['stress','sun','Calm'],['social','heart','Social']].map(([key,ico,label])=>`<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div>${renderProgressBar({label,value:0,className:'need-track',id:`track-${key}`,fillId:`bar-${key}`})}</div>`).join('')}</div></div>
+  <div class="needs-tray" role="region" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[['energy','energy','Energy'],['hunger','food','Fullness'],['stress','sun','Calm'],['social','heart','Social']].map(([key,ico,label])=>`<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div>${renderProgressBar({label,value:0,className:'need-track',id:`track-${key}`,fillId:`bar-${key}`})}</div>`).join('')}</div><button type="button" class="fatigue-chip" id="fatigue-chip" hidden><span class="fatigue-chip-main"><strong>Fatigue</strong><b id="fatigue-value">0 / 100</b></span><small id="fatigue-penalty">No quality penalty</small></button></div>
   <nav class="game-dock" aria-label="Game menus"><button id="tasks-button">${icon('tasks')}<span>Tasks</span><i id="task-count"></i></button><button id="places-button">${icon('map')}<span>Places</span></button><button id="people-button">${icon('people')}<span>People</span></button><button id="shop-button">${icon('shop')}<span>Shop</span></button><button id="computer-button">${icon('computer')}<span>Computer</span><i id="mail-count"></i></button></nav>
   <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">Click to walk <b>·</b> WASD to move <b>·</b> E to interact</span></div>
   <div class="touch-joystick" id="joystick" role="application" aria-label="Drag to move"><div id="joystick-knob"></div></div>
@@ -343,6 +371,7 @@ function renderHUD(){
   $('#listen-button').onclick=listenNearby;
   $('#promotion-button').onclick=()=>showPolitics();
   $('#projects-button').onclick=()=>showProjects();
+  $('#fatigue-chip').onclick=()=>showProjects();
   $('#interact-button').onclick=()=>{if(nearFloorStep()){performFloorStep();return;}if(nearest)interact(nearest);else if(sim.state.phase==='home'){if(sim.state.afterHours?.area==='neighborhood')showEvening();else showHome()}};
   const photo=document.createElement('div');photo.className='photo-controls';photo.innerHTML='<span>OFFICE HOURS / A MOMENT OF YOUR OWN</span><button id="photo-save">Take photo</button><button id="photo-exit">Back to your life</button>';app.append(photo);
   $('#photo-save').onclick=savePhoto;$('#photo-exit').onclick=()=>togglePhoto(false);$('#photo-button').onclick=()=>togglePhoto(true);
@@ -394,6 +423,18 @@ function updateHUD(){
   $('#task-count').textContent=String(s.tasks.length-done);$('#task-count').hidden=s.phase!=='office';
   const unread=life.getSnapshot().messages.filter(m=>!m.read).length;$('#mail-count').textContent=String(unread);$('#mail-count').hidden=s.phase!=='office'||!unread;$('#computer-button span').textContent=s.phase==='home'?'Style':'Computer';
   for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);$(`#value-${key}`).textContent=String(val);updateProgressBar($(`#track-${key}`),val,{fill:$(`#bar-${key}`),valueText:`${val}%`});$(`#need-${key}`).classList.toggle('low',val<25);}
+  const fatigueChip=document.querySelector<HTMLButtonElement>('#fatigue-chip');
+  if(fatigueChip){
+    const showFatigue=workload.active;
+    fatigueChip.hidden=!showFatigue;
+    if(showFatigue){
+      const f=Math.round(workload.fatigue),pts=Math.round(workload.qualityPenalty*100);
+      fatigueChip.classList.toggle('is-warning',workload.qualityPenalty>0);
+      $('#fatigue-value').textContent=`${f} / 100`;
+      $('#fatigue-penalty').textContent=pts>0?`−${pts} pts quality`:'No quality penalty';
+      fatigueChip.setAttribute('aria-label',pts>0?`Fatigue ${f} out of 100, minus ${pts} points quality penalty`:`Fatigue ${f} out of 100, no quality penalty`);
+    }
+  }
   const pauseIcon=paused?'play':'pause',pauseButton=$('#pause-button');if(pauseButton.dataset.icon!==pauseIcon){pauseButton.dataset.icon=pauseIcon;pauseButton.innerHTML=icon(pauseIcon);}pauseButton.setAttribute('aria-label',paused?'Resume game':'Pause game');
   $('#save-label').textContent=lastSaved({...officeVault.info(),ok:sim.state.storageAvailable&&officeVault.info().ok});
 }
@@ -482,7 +523,18 @@ function useComputer(initialApp:ComputerApp='mail'){
 function showComputer(initialApp:ComputerApp='mail',initialChannel?:string){
   const body=openModal('Meridian OS',sim.state.phase==='home'?'YOUR NOTEBOOK · OFF THE CLOCK':'YOUR DESKTOP · YOUR WORKDAY',true,true);
   body.closest('.modal')?.classList.add('computer-modal');currentActivity='typing';world.setPlayerActivity('typing');
-  computerCleanup=mountComputer(body,life,{initialApp,initialChannel,onWorkdayDesk:tab=>showWorkdayDesk(tab||'queue'),onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onResult:result,onClose:closeModal});
+  const getSchedule=()=>{
+    const gates={contracts:featureKnown(sim.state,'contracts'),elections:featureKnown(sim.state,'elections'),equipment:featureKnown(sim.state,'equipment'),ambitions:featureKnown(sim.state,'ambitions')};
+    return aggregateSchedule({
+      office:life.getSnapshot(),
+      pressure:gates.contracts?pressure.getSnapshot():null,
+      politics:gates.elections?politics.getSnapshot():null,
+      floor:gates.equipment?floor.getSnapshot():null,
+      evening:gates.ambitions?evenings.getSnapshot():null,
+      gates,
+    });
+  };
+  computerCleanup=mountComputer(body,life,{initialApp,initialChannel,getSchedule,onWorkdayDesk:tab=>showWorkdayDesk(tab||'queue'),onProjects:featureKnown(sim.state,'contracts')?()=>showProjects():undefined,onPolitics:featureKnown(sim.state,'elections')?()=>showPolitics():undefined,onFloor:featureKnown(sim.state,'equipment')?()=>showFloorBoard():undefined,onEvening:featureKnown(sim.state,'ambitions')?()=>showEvening():undefined,onResult:result,onClose:closeModal});
 }
 function showFloorBoard(){
   if(showDiscovery('equipment'))return;

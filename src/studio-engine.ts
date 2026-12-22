@@ -1,8 +1,8 @@
 import { formatCurrency } from './format.ts';
-import { studioResult, type StudioSkill, type StudioFurnitureKind, type StudioPolicy, type StudioPhase, type StudioFurniture, type StudioWorker, type StudioBrief, type StudioProject, type StudioIncident, type StudioData, type StudioCatalogItem, type StudioResult, type StudioAction, type StudioBidPreview, type StudioSnapshot, type StudioEngineAPI, type StudioLife, type StudioClient, type StudioBond, type StudioSession, type StudioStage, type StudioProduction, type StudioCareer } from './studio-contract.ts';
+import { studioResult, type StudioSkill, type StudioFurnitureKind, type StudioFurniture, type StudioWorker, type StudioBrief, type StudioProject, type StudioIncident, type StudioData, type StudioCatalogItem, type StudioResult, type StudioAction, type StudioBidPreview, type StudioSnapshot, type StudioEngineAPI, type StudioLife, type StudioClient, type StudioBond, type StudioSession, type StudioStage, type StudioProduction, type StudioCareer } from './studio-contract.ts';
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
-import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason, studioStoryActivity } from './studio-stories.ts';
+import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason } from './studio-stories.ts';
 
 const DAY = 480;
 const CLIENT_NAMES = ['Common Ground Café','Clover Books','Juniper Health','Northline Bikes','Saffron Market','Civic Lab','Moss & Co.','Lumen Studio','Good Hours'];
