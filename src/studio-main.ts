@@ -21,7 +21,7 @@ import { dispatchShortcut } from './keyboard-shortcuts';
 import { createModalFocusManager } from './modal-focus';
 import './studio-stories-ui.css';
 import { advanceStudioOnboarding, studioOnboardingActive, STUDIO_ONBOARDING_COPY, STUDIO_ONBOARDING_STEPS, type StudioOnboardingActiveStep, type StudioOnboardingEvent } from './studio-onboarding';
-import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
+import type { StudioAction,StudioFurnitureKind,StudioResult } from './studio-contract';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
