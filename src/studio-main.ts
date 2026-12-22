@@ -18,7 +18,8 @@ import { renderStudioStory, renderStudioChronicle } from './studio-stories-ui';
 import { StudioSound } from './studio-sound';
 import { srOnly } from './a11y-ui';
 import './studio-stories-ui.css';
-import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult } from './studio-contract';
+import type { StudioAction,StudioFurnitureKind,StudioProject,StudioResult,StudioSnapshot } from './studio-contract';
+import type { StudioStoryView } from './studio-stories-contract';
 
 const $=<T extends HTMLElement=HTMLElement>(selector:string,root:ParentNode=document)=>root.querySelector<T>(selector)!;
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -33,11 +34,13 @@ let saveCleanup:(()=>void)|null=null;
 let previousFocus:HTMLElement|null=null,panelCleanup:(()=>void)|null=null,workbenchCleanup:(()=>void)|null=null;
 let currentPanel:Panel|null=null,selectedFurniture:string|undefined;
 let visualTime=0,lastFrame=performance.now(),hudClock=0,saveClock=0,lastPhase=engine.state.phase;
+let rafId:number|null=null,dirtySave=false;
 let seenLogs=new Set(engine.state.logs.map(log=>log.id));
 let activeBuild:{kind:StudioFurnitureKind;id?:string;col:number;row:number;rotation:0|1}|null=null;
 let pointerDown:{x:number;y:number}|null=null;
 let guideDismissed=!!restored;
-let lastWorkerMarkup='';
+type LabelEntry={el:HTMLElement;transform:string;className?:string;primary?:string;secondary?:string;storyId?:string};
+const labelNodes=new Map<string,LabelEntry>();
 let pulsePanel:'projects'|'team'|'market'='team';
 let pulseTab:string|undefined;
 const sound=new StudioSound();
@@ -49,7 +52,7 @@ const icon=(id:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 paths.story='M4 4h6l2 2 2-2h6v16h-6l-2 2-2-2H4zM12 6v16M7 9h2M15 9h2M7 13h2M15 13h2';
 paths.sound='M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14';
 
-function save(){storageOK=studioVault.write(engine.save()).ok;}
+function save(){const res=studioVault.write(engine.save());storageOK=res.ok;if(res.ok)dirtySave=false;}
 function notify(title:string,message:string,bad=false){const toast=document.createElement('div');toast.className=`studio-toast game-feedback ${bad?'bad':''}`;toast.innerHTML=`<small class="feedback-label">${bad?'NEEDS ATTENTION':'UPDATE'}</small><strong>${esc(title)}</strong><span>${esc(message)}</span>`;$('#studio-toasts').append(toast);setTimeout(()=>toast.remove(),6500);while($('#studio-toasts').children.length>3)$('#studio-toasts').firstElementChild?.remove();}
 function receive(result:StudioResult){for(const log of engine.state.logs)seenLogs.add(log.id);notify(result.title,result.message,!result.ok);save();syncView();if(engine.state.phase!=='playing')checkPhase();}
 function resultAction(action:StudioAction){
@@ -86,7 +89,9 @@ function renderShell(){
  $('#studio-sound').onclick=async()=>{await sound.toggle();const button=$('#studio-sound');button.setAttribute('aria-pressed',String(sound.enabled));button.setAttribute('aria-label',sound.enabled?'Turn studio sound off':'Turn studio sound on');};
 }
 function syncView(){
- const snap=engine.getSnapshot(),s=snap.state;scene.sync(snap);
+ const snap=engine.getSnapshot(),s=snap.state;
+ const storyViews=getStudioStoryViews(s),activeMoment=getActiveStudioMoment(s);
+ scene.sync(snap,storyViews);
  const minutes=Math.floor(s.minute),hour=9+Math.floor(minutes/60);$('#studio-time').textContent=`${String(hour).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;
  $('#studio-day').textContent=`DAY ${String(s.day).padStart(2,'0')}${s.wonCelebrated?' / OPEN ENDED':' / 20'}`;
  $('#studio-speed').textContent=`${speed}×`;$('#studio-speed').setAttribute('aria-label',`${speed}× · Change game speed`);const pauseIcon=paused?'play':'pause',pauseButton=$('#studio-pause');if(pauseButton.dataset.icon!==pauseIcon){pauseButton.dataset.icon=pauseIcon;pauseButton.innerHTML=icon(pauseIcon);}pauseButton.setAttribute('aria-label',paused?'Resume game':'Pause game');
@@ -98,7 +103,7 @@ function syncView(){
  const stage=project?.production?.stages.find(stage=>stage.status!=='signed');
  $('#studio-objective-kicker').textContent=held?'PRODUCTION NEEDS YOUR CALL':ready?'READY FOR DELIVERY':project?'ON THE FLOOR':'YOUR NEXT MOVE';
  $('#studio-objective').textContent=project?`${project.production?.change?.status==='pending'?'Scope decision':stage?.status==='approval'?'Review '+stage.title:stage?.title||project.brief.title} · ${Math.min(100,Math.floor(project.workDone/project.workTotal*100))}%`:'Find a client who fits your team';
- $('#studio-mobile-next').textContent=studioNextAction().label;
+ $('#studio-mobile-next').textContent=studioNextAction(snap,storyViews,activeMoment).label;
  $('#studio-goal-fill').style.width=`${Math.min(100,project?project.workDone/project.workTotal*100:0)}%`;
  const incident=$('#studio-incident');incident.hidden=!s.incident;if(s.incident){$('strong',incident).textContent=s.incident.title;$('small',incident).textContent='A decision is waiting';}
  $('#studio-guide').hidden=guideDismissed||!!activeBuild||modalOpen||!started;
@@ -112,13 +117,13 @@ function syncView(){
  else if(request){pulsePanel='team';pulseTab='ambitions';pulse.textContent=`${s.workers.find(w=>w.id===request.workerId)?.name}: ${request.request!.status==='promised'?'promise due':'wants to talk'} · day ${request.request!.dueDay}`;}
  else if(returning){pulsePanel='market';pulse.textContent=`${returning.client} invited you back`;}
  else if(flagship){pulsePanel='market';pulse.textContent='A major commission is on the market';}
- syncStories();
- if(activeBuild)renderBuildDock();
+ syncStories(storyViews,activeMoment);
+ if(activeBuild)renderBuildDock(snap);
 }
-function syncStories(){
- const views=getStudioStoryViews(engine.state),decisions=views.filter(view=>view.status==='decision');
+function syncStories(storyViews:StudioStoryView[]=getStudioStoryViews(engine.state),activeMoment:StudioStoryView|null=getActiveStudioMoment(engine.state)){
+ const decisions=storyViews.filter(view=>view.status==='decision');
  const badge=$('#studio-chronicle i');if(badge){badge.hidden=!decisions.length;badge.textContent=String(decisions.length);}
- const moment=getActiveStudioMoment(engine.state)||decisions[0],invitation=$('#studio-story-invitation');
+ const moment=activeMoment||decisions[0],invitation=$('#studio-story-invitation');
  if(invitation){invitation.hidden=!moment||modalOpen||!!activeBuild||!started||engine.state.phase!=='playing';if(moment){const signature=moment.id+moment.chapter;if(invitation.dataset.story!==signature){invitation.dataset.story=signature;invitation.innerHTML=`<small>A STORY ON THE FLOOR</small><strong>${esc(moment.title)}</strong><span>${esc(moment.chapter)} · Focus on the conversation</span>`;}if(!seenStoryIds.has(signature)){seenStoryIds.add(signature);if(started)sound.cue('turning-point');}}}
  document.body.classList.toggle('studio-has-story',!!moment&&started&&engine.state.phase==='playing');
  const atmosphere=scene.getAtmosphere();$('#studio-atmosphere').textContent=atmosphere.label;
@@ -141,11 +146,11 @@ function showStudioModes(){
  const body=openModal(SHARED_UI.modes,'OFFICE HOURS',true,true);
  mountModeChooser(body,'studio',{beforeSwitch:()=>{if(!started)return true;save();return storageOK;},onBack:closeModal,onSaves:showStudioSaves});
 }
-function studioNextAction(){
- if(engine.state.incident)return {label:engine.state.incident.title,run:showIncident};
- const moment=getActiveStudioMoment(engine.state)||getStudioStoryViews(engine.state).find(view=>view.status==='decision');
+function studioNextAction(snap:StudioSnapshot=engine.getSnapshot(),storyViews?:StudioStoryView[],activeMoment?:StudioStoryView|null){
+ if(snap.state.incident)return {label:snap.state.incident.title,run:showIncident};
+ const moment=(activeMoment!==undefined?activeMoment:getActiveStudioMoment(snap.state))||(storyViews??getStudioStoryViews(snap.state)).find(view=>view.status==='decision');
  if(moment)return {label:moment.title,run:()=>showStory(moment.id)};
- const project=engine.getSnapshot().activeProjects[0];
+ const project=snap.activeProjects[0];
  if(project)return {label:project.status==='review'?'Review the client work':'Continue the client work',run:()=>showPanel('projects')};
  return {label:'Find the next client',run:()=>showPanel('market')};
 }
@@ -248,12 +253,12 @@ function beginBuild(kind:StudioFurnitureKind){
 }
 function beginMove(id:string){const furniture=engine.state.furniture.find(item=>item.id===id);if(!furniture)return;closeModal();activeBuild={kind:furniture.kind,id,col:furniture.col,row:furniture.row,rotation:furniture.rotation};scene.setBuildMode(true);scene.setSelection(id);syncView();updateGhost();$('#studio-build-confirm')?.focus();}
 function cancelBuild(){if(!activeBuild)return;activeBuild=null;scene.clearGhost();scene.setBuildMode(false);scene.setSelection(null);const dock=$('#studio-build-dock');if(dock){dock.hidden=true;dock.innerHTML='';}document.body.classList.remove('studio-is-building');}
-function updateGhost(){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(engine.getSnapshot().catalog.find(item=>item.kind===b.kind)?.price||0)}`:valid.reason;}
-function renderBuildDock(){
- const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,item=engine.getSnapshot().catalog.find(i=>i.kind===b.kind);
+function updateGhost(snap:StudioSnapshot=engine.getSnapshot()){if(!activeBuild)return;const b=activeBuild,valid=engine.canPlace(b.kind,b.col,b.row,b.rotation,b.id);scene.setGhost(b.kind,b.col,b.row,b.rotation,valid.ok);const button=$<HTMLButtonElement>('#studio-build-confirm');if(button)button.disabled=!valid.ok;const note=$('#studio-build-note');if(note)note.textContent=valid.ok?`Tile ${b.col+1}, ${b.row+1} · ${b.id?'Moving existing furniture':money(snap.catalog.find(item=>item.kind===b.kind)?.price||0)}`:valid.reason;}
+function renderBuildDock(snap:StudioSnapshot=engine.getSnapshot()){
+ const dock=$('#studio-build-dock');if(!activeBuild){dock.hidden=true;return;}dock.hidden=false;const b=activeBuild,item=snap.catalog.find(i=>i.kind===b.kind);
  const signature=`${b.kind}:${b.id||''}`;if(dock.dataset.signature!==signature||!dock.innerHTML){dock.dataset.signature=signature;dock.innerHTML=`<div><span class="studio-kicker">${b.id?'REARRANGE':'BUILD MODE'}</span><strong>${esc(item?.name||b.kind)}</strong><p id="studio-build-note"></p></div><div class="studio-build-directions" role="group" aria-label="Move placement cursor"><button data-grid="0,-1" aria-label="Move placement back">↑</button><button data-grid="-1,0" aria-label="Move placement left">←</button><button data-grid="0,1" aria-label="Move placement forward">↓</button><button data-grid="1,0" aria-label="Move placement right">→</button></div><button id="studio-build-rotate" class="studio-secondary">Rotate <kbd>R</kbd></button><button id="studio-build-confirm" class="studio-primary">${b.id?'Move here':'Place here'}</button><button id="studio-build-cancel" class="studio-secondary">Cancel</button><small>Tap a floor tile · Arrows move · Enter confirms</small>`;
  $('#studio-build-rotate').onclick=()=>{if(activeBuild){activeBuild.rotation=activeBuild.rotation?0:1;updateGhost();}};$('#studio-build-confirm').onclick=commitBuild;$('#studio-build-cancel').onclick=()=>{cancelBuild();syncView();};dock.querySelectorAll<HTMLButtonElement>('[data-grid]').forEach(button=>button.onclick=()=>{const [x,z]=button.dataset.grid!.split(',').map(Number);moveGhost(x,z);});}
- updateGhost();
+ updateGhost(snap);
 }
 function moveGhost(dx:number,dz:number){if(!activeBuild)return;const snap=engine.getSnapshot();activeBuild.col=Math.max(0,Math.min(snap.cols-1,activeBuild.col+dx));activeBuild.row=Math.max(0,Math.min(snap.rows-1,activeBuild.row+dz));updateGhost();}
 function commitBuild(){if(!activeBuild)return;const b={...activeBuild};const action:StudioAction=b.id?{type:'move',id:b.id,col:b.col,row:b.row,rotation:b.rotation}:{type:'place',kind:b.kind,col:b.col,row:b.row,rotation:b.rotation};const r=engine.act(action);if(r.ok){cancelBuild();guideDismissed=true;}receive(r);}
@@ -281,27 +286,111 @@ window.addEventListener('resize',()=>scene?.resize());window.addEventListener('p
 function updateWorkerLabels(){
  if(!started||modalOpen||activeBuild){labels.hidden=true;return;}labels.hidden=false;
  const visible=scene.getWorkers().filter(worker=>worker.x>30&&worker.x<innerWidth-30&&worker.y>145&&worker.y<innerHeight-160);
- let markup=visible.map(worker=>{const person=engine.state.workers.find(w=>w.id===worker.id);if(!person)return'';const project=engine.state.projects.find(p=>p.id===person.projectId);const session=engine.state.life?.sessions.find(item=>item.workerIds.includes(person.id));const remaining=session?Math.max(0,Math.ceil(session.ends-((engine.state.day-1)*480+engine.state.minute))):0;const status=session?`${session.kind==='training'?'Practising '+session.skill:session.kind==='mediation'?'Working things out':session.kind==='project-review'?'Client review':'Client check-in'} · ${remaining} min`:person.onBreak?'Taking a break':project&&['Working','Planning','Reviewing work'].includes(worker.activity)?`${Math.floor(project.workDone/project.workTotal*100)}% · ${project.brief.skill}`:worker.activity;return`<button class="studio-person ${session?'in-session':person.fatigue>75?'tired':''}" data-person="${esc(worker.id)}" style="left:${Math.round(worker.x)}px;top:${Math.round(worker.y)}px"><span>${esc(person.founder?'You':person.name)}</span><small>${esc(status)}</small></button>`;}).join('');
+ const seen=new Set<string>();
+ for(const worker of visible){
+  const person=engine.state.workers.find(w=>w.id===worker.id);if(!person)continue;
+  const project=engine.state.projects.find(p=>p.id===person.projectId);
+  const session=engine.state.life?.sessions.find(item=>item.workerIds.includes(person.id));
+  const remaining=session?Math.max(0,Math.ceil(session.ends-((engine.state.day-1)*480+engine.state.minute))):0;
+  const status=session?`${session.kind==='training'?'Practising '+session.skill:session.kind==='mediation'?'Working things out':session.kind==='project-review'?'Client review':'Client check-in'} · ${remaining} min`:person.onBreak?'Taking a break':project&&['Working','Planning','Reviewing work'].includes(worker.activity)?`${Math.floor(project.workDone/project.workTotal*100)}% · ${project.brief.skill}`:worker.activity;
+  const key=`person:${worker.id}`;seen.add(key);
+  const className=`studio-person${session?' in-session':person.fatigue>75?' tired':''}`;
+  const nameText=person.founder?'You':person.name;
+  const transform=`translate3d(${Math.round(worker.x)}px, ${Math.round(worker.y)}px, 0) translate(-50%, -100%)`;
+  let entry=labelNodes.get(key);
+  if(!entry){
+   const el=document.createElement('button');el.className=className;el.dataset.person=worker.id;el.style.transform=transform;
+   const nameEl=document.createElement('span');nameEl.textContent=nameText;
+   const statusEl=document.createElement('small');statusEl.textContent=status;
+   el.append(nameEl,statusEl);labels.append(el);
+   entry={el,transform,className,primary:nameText,secondary:status};labelNodes.set(key,entry);
+  }else{
+   if(entry.className!==className){entry.className=className;entry.el.className=className;}
+   if(entry.primary!==nameText){entry.primary=nameText;entry.el.children[0].textContent=nameText;}
+   if(entry.secondary!==status){entry.secondary=status;entry.el.children[1].textContent=status;}
+   if(entry.transform!==transform){entry.transform=transform;entry.el.style.transform=transform;}
+  }
+ }
  const board=scene.getProductionBoardLabel?.();
- if(board&&board.x>80&&board.x<innerWidth-80&&board.y>120&&board.y<innerHeight-155)markup+=`<button class="studio-board-label" data-production-board style="left:${Math.round(board.x)}px;top:${Math.round(board.y)}px"><span>PRODUCTION</span><strong>${esc(board.label)}</strong>${srOnly(' · Open production board')}</button>`;
+ if(board&&board.x>80&&board.x<innerWidth-80&&board.y>120&&board.y<innerHeight-155){
+  const key='production-board';seen.add(key);
+  const transform=`translate3d(${Math.round(board.x)}px, ${Math.round(board.y)}px, 0) translate(-50%, -100%)`;
+  let entry=labelNodes.get(key);
+  if(!entry){
+   const el=document.createElement('button');el.className='studio-board-label';el.dataset.productionBoard='';el.style.transform=transform;
+   el.innerHTML=`<span>PRODUCTION</span><strong></strong>${srOnly(' · Open production board')}`;
+   el.children[1].textContent=board.label;labels.append(el);
+   entry={el,transform,primary:board.label};labelNodes.set(key,entry);
+  }else{
+   if(entry.primary!==board.label){entry.primary=board.label;entry.el.children[1].textContent=board.label;}
+   if(entry.transform!==transform){entry.transform=transform;entry.el.style.transform=transform;}
+  }
+ }
  const marker=scene.getStoryMarker();
- if(marker&&marker.x>50&&marker.x<innerWidth-50&&marker.y>150&&marker.y<innerHeight-130)markup+=`<button class="studio-story-marker" data-story="${esc(marker.storyId)}" style="left:${Math.round(marker.x)}px;top:${Math.round(marker.y)}px">${icon('story')}<span>Listen</span>${srOnly(`: ${marker.title}`)}</button>`;
+ if(marker&&marker.x>50&&marker.x<innerWidth-50&&marker.y>150&&marker.y<innerHeight-130){
+  const key='story-marker';seen.add(key);
+  const srText=`: ${marker.title}`;
+  const transform=`translate3d(${Math.round(marker.x)}px, ${Math.round(marker.y)}px, 0) translate(-50%, -100%)`;
+  let entry=labelNodes.get(key);
+  if(!entry){
+   const el=document.createElement('button');el.className='studio-story-marker';el.dataset.story=marker.storyId;el.style.transform=transform;
+   el.innerHTML=`${icon('story')}<span>Listen</span><span class="sr-only"></span>`;
+   el.children[2].textContent=srText;labels.append(el);
+   entry={el,transform,primary:srText,storyId:marker.storyId};labelNodes.set(key,entry);
+  }else{
+   if(entry.storyId!==marker.storyId){entry.storyId=marker.storyId;entry.el.dataset.story=marker.storyId;}
+   if(entry.primary!==srText){entry.primary=srText;entry.el.children[2].textContent=srText;}
+   if(entry.transform!==transform){entry.transform=transform;entry.el.style.transform=transform;}
+  }
+ }
  const whisper=getStudioWhispers(engine.state)[0],speaker=whisper&&visible.find(worker=>worker.id===whisper.workerId);
- if(speaker&&!marker)markup+=`<div class="studio-whisper" style="left:${Math.round(speaker.x)}px;top:${Math.round(speaker.y+10)}px"><q>${esc(whisper.text)}</q></div>`;
- if(markup!==lastWorkerMarkup){lastWorkerMarkup=markup;labels.innerHTML=markup;}
+ if(speaker&&!marker){
+  const key='whisper';seen.add(key);
+  const transform=`translate3d(${Math.round(speaker.x)}px, ${Math.round(speaker.y+10)}px, 0) translateX(-50%)`;
+  let entry=labelNodes.get(key);
+  if(!entry){
+   const el=document.createElement('div');el.className='studio-whisper';el.style.transform=transform;
+   const q=document.createElement('q');q.textContent=whisper.text;el.append(q);labels.append(el);
+   entry={el,transform,primary:whisper.text};labelNodes.set(key,entry);
+  }else{
+   if(entry.primary!==whisper.text){entry.primary=whisper.text;entry.el.children[0].textContent=whisper.text;}
+   if(entry.transform!==transform){entry.transform=transform;entry.el.style.transform=transform;}
+  }
+ }
+ for(const [key,entry] of labelNodes){if(!seen.has(key)){entry.el.remove();labelNodes.delete(key);}}
 }
 function updateSound(){
  const s=engine.state,working=s.workers.filter(worker=>worker.projectId&&!worker.onBreak&&!studioStoryBusy(s,worker.id)&&!s.life.sessions.some(session=>session.workerIds.includes(worker.id))&&s.projects.some(project=>project.id===worker.projectId&&project.status==='active'&&(!project.production||project.production.change?.status!=='pending'&&project.production.stages.some(stage=>stage.status==='working')))).length;
  sound.update({minute:s.minute,day:s.day,weather:scene.getAtmosphere().weather,working,inConversation:!!focusedStoryId||!!getActiveStudioMoment(s),paused:!started||document.hidden||paused||!!activeBuild||s.phase!=='playing'||modalOpen&&!focusedStoryId});
 }
-document.addEventListener('visibilitychange',()=>{if(scene)updateSound();});
+function scheduleFrame(){
+ if(rafId!==null||document.hidden||!scene)return;
+ rafId=requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!scene)return;
+ if(document.hidden){
+  if(rafId!==null){cancelAnimationFrame(rafId);rafId=null;}
+  updateSound();
+ }else{
+  lastFrame=performance.now();
+  updateSound();
+  scheduleFrame();
+ }
+});
 document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='j'&&!modalOpen&&!activeBuild&&started&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLSelectElement))showChronicle();});
 function frame(now:number){
+ rafId=null;
+ if(document.hidden)return;
  const dt=Math.min(.1,Math.max(0,(now-lastFrame)/1000));lastFrame=now;visualTime+=dt;
- if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'&&!document.hidden)engine.tick(dt*4*speed);
+ if(started&&!paused&&!modalOpen&&!activeBuild&&engine.state.phase==='playing'){
+  const prevMinute=engine.state.minute,prevDay=engine.state.day,prevPhase=engine.state.phase;
+  engine.tick(dt*4*speed);
+  if(engine.state.minute!==prevMinute||engine.state.day!==prevDay||engine.state.phase!==prevPhase)dirtySave=true;
+ }
  scene.update(dt,visualTime,speed);scene.render();hudClock+=dt;saveClock+=dt;
  if(hudClock>.3){hudClock=0;syncView();updateWorkerLabels();updateSound();if(started&&engine.state.phase!=='playing')checkPhase();}
- if(saveClock>4){saveClock=0;if(started)save();}
- requestAnimationFrame(frame);
+ if(saveClock>4){saveClock=0;if(started&&dirtySave)save();}
+ scheduleFrame();
 }
-try{scene=new StudioScene(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();requestAnimationFrame(frame);}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}
+try{scene=new StudioScene(canvas);renderShell();syncView();if(!started)showIntro();else checkPhase();scheduleFrame();}catch(error){app.innerHTML=`<div class="studio-boot-error"><h1>The studio could not open.</h1><p>Please reload to try again. Your saved game has not been replaced.</p><a href="/">Return to Office Hours</a></div>`;console.error(error);}

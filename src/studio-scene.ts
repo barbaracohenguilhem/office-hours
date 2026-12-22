@@ -372,9 +372,9 @@ export class StudioScene {
     if(this.focusedStory?.workerIds.includes(workerId))return this.focusedStory;
     return this.activeStories().find(view=>view.workerIds.includes(workerId))??null;
   }
-  private syncStories() {
+  private syncStories(storyViews?:StudioStoryView[]) {
     const state=this.snapshot?.state;if(!state)return;
-    this.storyViews=getStudioStoryViews(state);
+    this.storyViews=storyViews??getStudioStoryViews(state);
     for(const key of this.storyStages.keys())if(!this.storyViews.some(view=>view.id===key)&&this.focusedStory?.id!==key)this.storyStages.delete(key);
     if(this.focusedStory){const fresh=this.storyViews.find(view=>view.id===this.focusedStory!.id);if(fresh)this.focusedStory=fresh;}
     const active=this.focusedStory??this.activeStories().find(view=>view.visitor)??null;
@@ -577,7 +577,7 @@ export class StudioScene {
     visual.root.position.set(xOf(data.col+(w-1)/2),.055,zOf(data.row+(h-1)/2));
     visual.root.rotation.y=data.rotation?Math.PI/2:0;visual.root.userData.furnitureId=data.id;visual.data={...data};
   }
-  sync(snapshot:StudioSnapshot) {
+  sync(snapshot:StudioSnapshot,storyViews?:StudioStoryView[]) {
     this.snapshot=snapshot;
     this.syncProductionBoard(snapshot);
     this.deliveryTokens.forEach((token,index)=>{token.visible=index<Math.min(8,snapshot.state.delivered);});
@@ -611,7 +611,7 @@ export class StudioScene {
       if(layoutChanged){actor.destination='';actor.path=[];actor.wait=0;}
     }
     if(layoutChanged){this.sessionSlots.clear();this.storyStages.clear();}
-    this.syncStories();this.updateAtmosphere(this.time);
+    this.syncStories(storyViews);this.updateAtmosphere(this.time);
     this.updateSelection();
   }
   private makeWorker(data:StudioWorker):WorkerVisual {

@@ -96,3 +96,32 @@ test('legal overspending and ignored promises exhaust the rescue credit and clos
 test('saved identifiers cannot collide with the next purchased item',()=>{
  const e=new StudioEngine();const raw=JSON.parse(e.save());raw.serial=1;raw.furniture[2].id='furniture-900';const loaded=new StudioEngine(raw);assert.ok(loaded.state.serial>900);assert.equal(loaded.act({type:'place',kind:'plant',col:0,row:0,rotation:0}).ok,true);assert.equal(new Set(loaded.state.furniture.map(f=>f.id)).size,loaded.state.furniture.length);
 });
+test('getSnapshot avoids JSON cloning, freezes static catalog/candidates, and isolates alumni copies',()=>{
+ const e=new StudioEngine();
+ assert.equal(e.act({type:'hire',id:'maya'}).ok,true);
+ e.state.workers.find(w=>w.id==='maya')!.morale=55;
+ assert.equal(e.act({type:'dismiss',id:'maya'}).ok,true);
+ const origParse=JSON.parse,origStringify=JSON.stringify;
+ let parseCalls=0,stringifyCalls=0;
+ JSON.parse=((...args:Parameters<typeof JSON.parse>)=>{parseCalls++;return origParse(...args);}) as typeof JSON.parse;
+ JSON.stringify=((...args:Parameters<typeof JSON.stringify>)=>{stringifyCalls++;return origStringify(...args);}) as typeof JSON.stringify;
+ try{
+  const snap=e.getSnapshot();
+  assert.equal(parseCalls,0);
+  assert.equal(stringifyCalls,0);
+  assert.equal(Object.isFrozen(snap.catalog),true);
+  assert.equal(snap.catalog.every(item=>Object.isFrozen(item)),true);
+  const staticCandidate=snap.candidates.find(c=>c.id==='theo')!;
+  assert.equal(Object.isFrozen(staticCandidate),true);
+  assert.equal(Object.isFrozen(staticCandidate.skills),true);
+  const alumCandidate=snap.candidates.find(c=>c.id==='maya')!;
+  assert.equal(alumCandidate.morale,55);
+  alumCandidate.morale=10;
+  alumCandidate.skills.design=1;
+  assert.equal(e.state.life.alumni.find(w=>w.id==='maya')!.morale,55);
+  assert.equal(e.state.life.alumni.find(w=>w.id==='maya')!.skills.design,9);
+ }finally{
+  JSON.parse=origParse;
+  JSON.stringify=origStringify;
+ }
+});
