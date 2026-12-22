@@ -293,3 +293,12 @@
   .studio-panels .stp-request-options > div { grid-template-columns: 1fr; }
   .studio-panels .stp-request-options .stp-button { grid-column: 1; grid-row: auto; justify-self: start; max-width: none; margin-top: 12px; }
 }
+.studio-panels .stp-voice { margin: 14px 0 16px; padding: 13px 15px; border: 1px solid var(--stp-line); background: #f4f5ec; }
+.studio-panels .stp-voice.is-warm { background: #eaf0e5; border-color: #b7cbbd; }
+.studio-panels .stp-voice.is-guarded { background: #f4efe1; border-color: #d6c8a8; }
+.studio-panels .stp-voice.is-strained { background: #f5e8e2; border-color: #d7b6a8; }
+.studio-panels .stp-voice-quote { margin: 4px 0 6px; font-size: 15px; line-height: 1.5; color: var(--stp-ink); font-weight: 500; }
+.studio-panels .stp-voice-why { margin: 0; font-size: 13px; line-height: 1.45; color: var(--stp-muted); }
+.studio-panels .stp-voice-echo { display: block; margin-top: 7px; padding-top: 6px; border-top: 1px solid #17233414; font-size: 12px; line-height: 1.45; font-style: italic; color: #475563; }
+.studio-panels .stp-tag.is-guarded { background: #f3ebda; color: #755627; border-color: #d7c39c; }
+

@@ -1,22 +1,29 @@
-import {reactionWhy} from './world-reactions';
 import type { OfficeBridge, Department, OfficeAction } from './office-contract';
-import type { ActionResult } from './simulation';
+import type { ActionResult, GameState } from './simulation';
+import { officeColleagueGreeting, officeMoodBadge } from './office-world-voice';
 
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 type Result=(r:ActionResult)=>void;
 
-export function renderCoworkers(host:HTMLElement,life:OfficeBridge,onMeet:(id:string,topic?:string)=>void){
-  const snap=life.getSnapshot();
-  host.innerHTML=`<p class="modal-intro">People have their own deadlines, routines and ambitions. What you do together becomes part of your history.</p><div class="living-people">${snap.coworkers.map(p=>`<article class="living-person"><div class="living-person-top"><span class="person-avatar" style="background:${esc(p.color)}">${esc(p.name[0])}</span><div><h3>${esc(p.name)}</h3><p>${esc(p.role)}</p></div><span class="mood-pill">${esc(p.mood)}</span></div><p>${esc(p.personality)}</p>${p.reaction?`<aside class="remembered-greeting"><p>${esc(p.reaction.line)}</p><small>About: ${esc(p.reaction.cause)} · Day ${p.reaction.day}</small><details><summary>Why the greeting changed</summary><p>${esc(reactionWhy(p.reaction))}</p></details></aside>`:''}<p class="ambition"><strong>Working toward</strong> ${esc(p.ambition)}</p><div class="person-status"><span>${esc(p.activity)}</span><span>${esc(p.station.replaceAll('-',' '))}</span></div><div class="social-metrics"><span>Connection <b>${Math.round(p.relationship)}</b></span><span>Trust <b>${Math.round(p.trust)}</b></span><span>Rivalry <b>${Math.round(p.rivalry)}</b></span></div>${p.memories.length?`<details class="memory-details"><summary>What ${esc(p.name)} remembers</summary>${p.memories.slice(-4).map(m=>`<p>${esc(m)}</p>`).join('')}</details>`:'<p class="small-note">Your shared history starts with a conversation.</p>'}<div class="person-actions"><button class="secondary" data-meet="${p.id}">Find ${esc(p.name)}</button><button class="text-btn" data-profile="${p.id}">Talk about work</button></div></article>`).join('')}</div>`;
-  host.querySelectorAll<HTMLButtonElement>('[data-meet]').forEach(b=>b.onclick=()=>onMeet(b.dataset.meet!));
-  host.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach(b=>b.onclick=()=>renderPersonTopics(host,life,b.dataset.profile!,onMeet));
+function renderVoiceEcho(voice:ReturnType<typeof officeColleagueGreeting>):string{
+  const notes=[voice.keepsakeNote,voice.promiseNote].filter(Boolean);
+  return notes.length?`<span class="person-voice-echo">${esc(notes.join(' '))}</span>`:'';
 }
 
-function renderPersonTopics(host:HTMLElement,life:OfficeBridge,id:string,onMeet:(id:string,topic?:string)=>void){
+export function renderCoworkers(host:HTMLElement,life:OfficeBridge,onMeet:(id:string,topic?:string)=>void,state?:GameState){
+  const snap=life.getSnapshot();
+  host.innerHTML=`<p class="modal-intro">People have their own deadlines, routines and ambitions. What you do together becomes part of your history.</p><div class="living-people">${snap.coworkers.map(p=>{const voice=state?officeColleagueGreeting(state,p.id):null;const badge=voice?officeMoodBadge(voice,p.mood):{label:p.mood,tone:'steady' as const};return`<article class="living-person"><div class="living-person-top"><span class="person-avatar" style="background:${esc(p.color)}">${esc(p.name[0])}</span><div><h3>${esc(p.name)}</h3><p>${esc(p.role)}</p></div><span class="mood-pill is-${badge.tone}">${esc(badge.label)}</span></div>${voice?`<div class="person-voice is-${voice.tone}"><q>${esc(voice.greeting.replace(/^[“"]|[”"]$/g,''))}</q><small>${esc(voice.reason)}</small>${renderVoiceEcho(voice)}</div>`:''}<p>${esc(p.personality)}</p><p class="ambition"><strong>Working toward</strong> ${esc(p.ambition)}</p><div class="person-status"><span>${esc(p.activity)}</span><span>${esc(p.station.replaceAll('-',' '))}</span></div><div class="social-metrics"><span>Connection <b>${Math.round(p.relationship)}</b></span><span>Trust <b>${Math.round(p.trust)}</b></span><span>Rivalry <b>${Math.round(p.rivalry)}</b></span></div>${p.memories.length?`<details class="memory-details"><summary>What ${esc(p.name)} remembers</summary>${p.memories.slice(-4).map(m=>`<p>${esc(m)}</p>`).join('')}</details>`:'<p class="small-note">Your shared history starts with a conversation.</p>'}<div class="person-actions"><button class="secondary" data-meet="${p.id}">Find ${esc(p.name)}</button><button class="text-btn" data-profile="${p.id}">Talk about work</button></div></article>`;}).join('')}</div>`;
+  host.querySelectorAll<HTMLButtonElement>('[data-meet]').forEach(b=>b.onclick=()=>onMeet(b.dataset.meet!));
+  host.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach(b=>b.onclick=()=>renderPersonTopics(host,life,b.dataset.profile!,onMeet,state));
+}
+
+function renderPersonTopics(host:HTMLElement,life:OfficeBridge,id:string,onMeet:(id:string,topic?:string)=>void,state?:GameState){
   const p=life.getSnapshot().coworkers.find(p=>p.id===id);if(!p)return;
+  const voice=state?officeColleagueGreeting(state,p.id):null;
+  const badge=voice?officeMoodBadge(voice,p.mood):{label:p.mood,tone:'steady' as const};
   const choices=[['help','Offer practical help','Share the load. Support takes time and affects trust.'],['credit','Give them credit','Make someone’s contribution visible to the team.'],['coffee','Invite them for coffee','Step away from work together and reconnect.'],['boundary','Set a clear boundary','Protect your time without pretending you have unlimited capacity.']];
-  host.innerHTML=`<button class="text-btn" id="back-to-coworkers">← Everyone at Meridian</button><div class="profile-intro"><span class="person-avatar large" style="background:${esc(p.color)}">${esc(p.name[0])}</span><div><h3>${esc(p.name)}</h3><p>${esc(p.mood)} · ${esc(p.activity)}</p></div></div><p class="modal-intro">${esc(p.personality)} Your conversation happens where ${esc(p.name)} is spending this part of the day.</p><div class="action-list">${choices.map(([topic,title,detail])=>`<button class="action-card" data-topic="${topic}"><span><strong>${title}</strong><small>${detail}</small></span><span aria-hidden="true">→</span></button>`).join('')}</div>`;
-  host.querySelector<HTMLButtonElement>('#back-to-coworkers')!.onclick=()=>renderCoworkers(host,life,onMeet);
+  host.innerHTML=`<button class="text-btn" id="back-to-coworkers">← Everyone at Meridian</button><div class="profile-intro"><span class="person-avatar large" style="background:${esc(p.color)}">${esc(p.name[0])}</span><div><h3>${esc(p.name)}</h3><p>${esc(badge.label)} · ${esc(p.activity)}</p></div></div>${voice?`<div class="person-voice is-${voice.tone}"><q>${esc(voice.greeting.replace(/^[“"]|[”"]$/g,''))}</q><small>${esc(voice.reason)}</small>${renderVoiceEcho(voice)}</div>`:''}<p class="modal-intro">${esc(p.personality)} Your conversation happens where ${esc(p.name)} is spending this part of the day.</p><div class="action-list">${choices.map(([topic,title,detail])=>`<button class="action-card" data-topic="${topic}"><span><strong>${title}</strong><small>${detail}</small></span><span aria-hidden="true">→</span></button>`).join('')}</div>`;
+  host.querySelector<HTMLButtonElement>('#back-to-coworkers')!.onclick=()=>renderCoworkers(host,life,onMeet,state);
   host.querySelectorAll<HTMLButtonElement>('[data-topic]').forEach(b=>b.onclick=()=>onMeet(id,b.dataset.topic));
 }
 

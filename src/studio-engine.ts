@@ -2,6 +2,7 @@ import type { StudioSkill, StudioFurnitureKind, StudioPolicy, StudioPhase, Studi
 
 import { restoreCareers, syncCareers, openCareerRequests, recordCareerWork, recordCareerRest, recordCareerTraining, settleCareerRequests, actStaffRequest } from './studio-careers.ts';
 import { restoreStudioStories, tickStudioStories, actStudioStory, recordStudioStoryDelivery, studioStoryBusy, studioStoryDecisionToday, studioStoryCandidateReason, studioStoryActivity } from './studio-stories.ts';
+import { applyOfficeLegacyToStudio, sanitizeOfficeLegacy, type OfficeCareerLegacy } from './career-bridge.ts';
 
 const DAY = 480;
 const CLIENT_NAMES = ['Common Ground Café','Clover Books','Juniper Health','Northline Bikes','Saffron Market','Civic Lab','Moss & Co.','Lumen Studio','Good Hours'];
@@ -52,9 +53,10 @@ function fresh(name='Second Floor Studio'):StudioData {
 /** Deterministic simulation. Minutes are elapsed office time; it never reads a wall clock. */
 export class StudioEngine implements StudioEngineAPI {
   state:StudioData;
-  constructor(saved?:unknown,name?:string) {
+  constructor(saved?:unknown,name?:string,legacy?:OfficeCareerLegacy) {
     if(typeof saved==='string'){try{saved=JSON.parse(saved);}catch{saved=undefined;}}
     this.state=this.restore(saved,name);
+    if(!Object.keys(obj(saved)).length&&legacy){applyOfficeLegacyToStudio(this.state,legacy,{fresh:true});}
     if(!Array.isArray(obj(saved).briefs)&&this.state.phase==='playing')this.refreshBriefs();
     this.assignDesks();syncCareers(this.state);this.state.stories=restoreStudioStories(obj(saved).stories,this.state);
   }
@@ -284,6 +286,15 @@ export class StudioEngine implements StudioEngineAPI {
     const s=this.state;
     if(!action||typeof action!=='object')return this.result(false,'Choose an action','No action was supplied.');
     if(s.phase==='closed')return this.result(false,'The studio has closed','This run is complete. Start a new studio to try a different strategy.');
+    if(action.type==='sync-legacy'){
+      const clean=sanitizeOfficeLegacy(action.legacy);
+      if(!clean)return this.result(false,'No Meridian save found','Visit Meridian Office first to create a save you can bring here.');
+      const sync=applyOfficeLegacyToStudio(s,clean,{fresh:false});
+      const detail=sync.keepsakesAdded||sync.memoriesAdded
+        ? `Brought over ${clean.keepsakes.length} keepsake${clean.keepsakes.length===1?'':'s'} and ${clean.memories.length} memor${clean.memories.length===1?'y':'ies'} from Meridian.`
+        : `Already up to date with ${clean.playerName}’s Day ${clean.day} Meridian save.`;
+      return this.result(true,'Synced from Meridian',detail);
+    }
     if(action.type==='continue'){
       if(s.phase!=='won')return this.result(false,'Keep building','Endless mode opens after you meet all three launch goals.');
       s.wonCelebrated=true;s.phase=s.minute>=DAY?'review':'playing';this.addLog('The next chapter','Your studio has proved itself. Keep building without the 20-day deadline.','good');return this.result(true,'Build beyond the launch','Endless mode is now open.');
@@ -489,7 +500,9 @@ export class StudioEngine implements StudioEngineAPI {
     const known=new Set<string>();s.workers=[];
     for(const item of (Array.isArray(raw.workers)?raw.workers:defaults.workers).slice(0,9)){const x=obj(item);const base=x.id==='founder'?defaults.workers[0]:CANDIDATES.find(c=>c.id===x.id);if(!base||known.has(base.id))continue;known.add(base.id);
       const skills={...base.skills};for(const skill of SKILLS)skills[skill]=finite(obj(x.skills)[skill],skills[skill],skills[skill],10);
-      s.workers.push({...clone(base),name:base.name,salary:base.founder?0:finite(x.salary,base.salary,base.salary,100000),skills,morale:finite(x.morale,78,0,100),fatigue:finite(x.fatigue,8,0,100),projectId:typeof x.projectId==='string'?x.projectId.slice(0,80):null,deskId:typeof x.deskId==='string'?x.deskId.slice(0,80):null,onBreak:x.onBreak===true,warningDays:integer(x.warningDays,0,0,3)});}
+      const restoredName=base.founder?str(x.name,base.name,28):base.name;
+      const restoredColor=base.founder&&typeof x.color==='string'&&/^#[0-9a-fA-F]{6}$/.test(x.color)?x.color:base.color;
+      s.workers.push({...clone(base),name:restoredName,color:restoredColor,salary:base.founder?0:finite(x.salary,base.salary,base.salary,100000),skills,morale:finite(x.morale,78,0,100),fatigue:finite(x.fatigue,8,0,100),projectId:typeof x.projectId==='string'?x.projectId.slice(0,80):null,deskId:typeof x.deskId==='string'?x.deskId.slice(0,80):null,onBreak:x.onBreak===true,warningDays:integer(x.warningDays,0,0,3)});}
     if(!s.workers.some(w=>w.founder))s.workers.unshift({...defaults.workers[0],projectId:null,deskId:null});
     // Old or malformed layouts never strand paid staff without enough seats.
     if(s.workers.length>s.furniture.filter(f=>f.kind==='desk').length)s.workers=s.workers.sort((a,b)=>Number(b.founder)-Number(a.founder)).slice(0,s.furniture.filter(f=>f.kind==='desk').length);
@@ -504,6 +517,7 @@ export class StudioEngine implements StudioEngineAPI {
     s.logs=[];const logIds=new Set<string>();for(const item of(Array.isArray(raw.logs)?raw.logs:defaults.logs).slice(0,120)){const x=obj(item),id=str(x.id,`log-${s.serial++}`,100);if(logIds.has(id))continue;logIds.add(id);s.logs.push({id,day:integer(x.day,s.day,1,s.day),title:str(x.title,'Studio update',120),text:str(x.text,'',700),kind:oneOf(x.kind,['good','bad','info'],'info')});}
     s.reviews=[];const reviewDays=new Set<number>();for(const item of(Array.isArray(raw.reviews)?raw.reviews:[]).slice(0,120)){const x=obj(item),day=integer(x.day,s.day,1,s.day);if(reviewDays.has(day))continue;reviewDays.add(day);s.reviews.push({day,revenue:finite(x.revenue,0,0,1e8),wages:finite(x.wages,0,0,1000000),rent:finite(x.rent,85,0,100000),net:finite(x.net,0,-1e6,1e8),cash:finite(x.cash,0,-1e6,1e8),delivered:integer(x.delivered,0,0,100),missed:integer(x.missed,0,0,100),headline:str(x.headline,'A day in your studio',140)});}
     s.life=this.restoreLife(raw.life,s);s.careers=restoreCareers(s,raw.careers);
+    const legacy=sanitizeOfficeLegacy(raw.legacy);if(legacy)s.legacy=legacy;
     // Incident content is regenerated from its day, not trusted as executable save data.
     s.incident=null;const inc=obj(raw.incident);
     if(typeof inc.id==='string'&&inc.id===`incident-${s.day}`&&s.day>=2&&s.phase==='playing'&&finite(inc.expires,0)>now(s)){
