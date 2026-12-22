@@ -1,3 +1,5 @@
+import './game-chrome.css';
+import {renderStatusCue} from './status-cue';
 import {PersonalLife} from './personal-life';
 import type { Person } from './personal-life';
 import type { PersonalAction } from './personal-life';
@@ -222,7 +224,7 @@ function renderHUD(){
   <button id="floor-marker" class="floor-marker" hidden><span class="floor-marker-step"></span><strong></strong></button><div id="floor-speech" class="floor-speech" hidden></div>
   <div id="station-hover" class="station-hover" hidden></div>
   <div class="camera-tools"><button class="small-icon" id="photo-button" aria-label="Photo mode">${icon('camera')}</button><button class="small-icon" id="rotate-left" aria-label="Rotate camera left">${icon('rotate')}</button><button class="small-icon" id="zoom-in" aria-label="Zoom in">+</button><button class="small-icon" id="zoom-out" aria-label="Zoom out">−</button><button class="small-icon" id="camera-reset" aria-label="Reset camera">${icon('map')}</button><button class="small-icon camera-mode-button" id="camera-mode" aria-label="Switch to follow camera">3D</button></div>
-  <div class="needs-tray" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[['energy','energy','Energy'],['hunger','food','Fullness'],['stress','sun','Calm'],['social','heart','Social']].map(([key,ico,label])=>`<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span><strong id="value-${key}"></strong></div><div class="need-track"><i id="bar-${key}"></i></div></div>`).join('')}</div></div>
+  <div class="needs-tray" aria-label="Your wellbeing"><button class="needs-heading" id="needs-help"><span>HOW YOU’RE DOING</span>${icon('info')}</button><div class="needs-grid">${[['energy','energy','Energy'],['hunger','food','Fullness'],['stress','sun','Calm'],['social','heart','Social']].map(([key,ico,label])=>`<div class="need" id="need-${key}"><div>${icon(ico)}<span>${label}</span>${renderStatusCue({label:'Low',tone:'danger',icon:'low',className:'need-low-badge',compact:true,id:`low-${key}`,hidden:true})}<strong id="value-${key}"></strong></div><div class="need-track"><i id="bar-${key}"></i></div></div>`).join('')}</div></div>
   <nav class="game-dock" aria-label="Game menus"><button id="tasks-button">${icon('tasks')}<span>Tasks</span><i id="task-count"></i></button><button id="places-button">${icon('map')}<span>Places</span></button><button id="people-button">${icon('people')}<span>People</span></button><button id="shop-button">${icon('shop')}<span>Shop</span></button><button id="computer-button">${icon('computer')}<span>Computer</span><i id="mail-count"></i></button></nav>
   <div class="interaction-wrap"><button class="interact-prompt listen-prompt" id="listen-button" hidden><kbd>F</kbd><span>Listen nearby</span>${icon('people')}</button><button class="interact-prompt" id="interact-button" hidden><kbd>E</kbd><span></span>${icon('chevron')}</button><span class="movement-hint" id="movement-hint">Click to walk <b>·</b> WASD to move <b>·</b> E to interact</span></div>
   <div class="touch-joystick" id="joystick" aria-label="Drag to move"><div id="joystick-knob"></div></div>
@@ -269,7 +271,7 @@ function updateHUD(){
   if(s.phase==='office'&&issue){$('#objective-text').textContent=issue.instruction;$('#objective-meta').textContent=`LIVE · ${Math.ceil(issue.remaining)} MIN LEFT · ${issue.step+1}/3`;$('#objective-button').setAttribute('aria-label',`${issue.title}. ${issue.instruction}. ${Math.ceil(issue.remaining)} minutes left`);}else $('#objective-button').removeAttribute('aria-label');
   $('#task-count').textContent=String(s.tasks.length-done);$('#task-count').hidden=s.phase!=='office';
   const unread=life.getSnapshot().messages.filter(m=>!m.read).length;$('#mail-count').textContent=String(unread);$('#mail-count').hidden=s.phase!=='office'||!unread;$('#computer-button span').textContent=s.phase==='home'?'Style':'Computer';
-  for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);$(`#value-${key}`).textContent=String(val);$(`#bar-${key}`).style.width=`${val}%`;$(`#need-${key}`).classList.toggle('low',val<25);}
+  for(const key of ['energy','hunger','stress','social'] as const){const val=Math.round(key==='stress'?100-s.stress:s[key]);const low=val<25;$(`#value-${key}`).textContent=String(val);$(`#bar-${key}`).style.width=`${val}%`;$(`#need-${key}`).classList.toggle('low',low);$(`#low-${key}`).hidden=!low;}
   $('#pause-button').innerHTML=icon(paused?'play':'pause');
   $('#save-label').innerHTML=sim.state.storageAvailable?`${icon('check')} Saved on this device`:`${icon('info')} Saving unavailable in this browser`;
 }

@@ -89,7 +89,9 @@
 .studio-panels .stp-assignment { padding-top: 18px; }
 .studio-panels label { display: block; font-size: 14px; font-weight: 700; line-height: 1.35; }
 .studio-panels .stp-assignment > div { display: flex; gap: 8px; margin-top: 7px; }
-.studio-panels select { display: block; width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--stp-line); border-radius: 0; background: var(--stp-white); color: var(--stp-ink); padding: 10px 32px 10px 11px; font-size: 16px; line-height: 1.35; text-overflow: ellipsis; }
+.studio-panels select { display: block; width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--game-border-control); border-radius: 0; background: var(--stp-white); color: var(--stp-ink); padding: 10px 32px 10px 11px; font-size: 16px; line-height: 1.35; text-overflow: ellipsis; }
+.studio-panels select:hover:not(:disabled) { border-color: var(--game-border-control-hover); }
+.studio-panels select:focus-visible { border-color: var(--game-border-active); }
 .studio-panels .stp-candidate-grid, .studio-panels .stp-ledger-decisions, .studio-panels .stp-build-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .studio-panels .stp-candidate-grid .stp-button { width: 100%; }
 .studio-panels .stp-market { display: grid; grid-template-columns: minmax(170px,.68fr) minmax(0,1.7fr); gap: 20px; align-items: start; }
@@ -127,12 +129,12 @@
 .studio-panels .stp-table thead th { background: var(--stp-ink); color: var(--stp-paper); font-weight: 600; }
 .studio-panels .stp-table tr > :first-child { text-align: left; }
 .studio-panels .stp-log { list-style: none; padding: 0; margin: 0; }
-.studio-panels .stp-log > li { display: grid; grid-template-columns: 58px minmax(0,1fr) 8px; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--stp-line); }
+.studio-panels .stp-log > li { display: grid; grid-template-columns: 58px minmax(0,1fr) auto; align-items: start; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--stp-line); }
 .studio-panels .stp-log-day { color: var(--stp-muted); font-size: 11px; font-weight: 800; letter-spacing: .06em; margin-top: 3px; }
 .studio-panels .stp-log p { margin: 5px 0 0; color: var(--stp-muted); font-size: 14px; }
-.studio-panels .stp-log-dot { width: 7px; height: 7px; background: var(--stp-muted); margin-top: 8px; }
-.studio-panels .stp-log-dot.good { background: var(--stp-good); }
-.studio-panels .stp-log-dot.bad { background: var(--stp-red); }
+.studio-panels .stp-log-dot { margin-top: 2px; border-color: var(--game-status-neutral-border); background: var(--game-status-neutral-bg); color: var(--game-status-neutral-fg); }
+.studio-panels .stp-log-dot.good { border-color: var(--game-status-good-border); background: var(--game-status-good-bg); color: var(--game-status-good-fg); }
+.studio-panels .stp-log-dot.bad { border-color: var(--game-status-danger-border); background: var(--game-status-danger-bg); color: var(--game-status-danger-fg); }
 .studio-panels .stp-budget-strip { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; background: var(--stp-ink); color: var(--stp-paper); margin-bottom: 18px; }
 .studio-panels .stp-budget-strip > span { font-size: 14px; }
 .studio-panels .stp-budget-strip > strong { font-size: 25px; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
@@ -193,7 +195,8 @@
   .studio-panels .stp-assignment .stp-button { width: 100%; }
   .studio-panels .stp-actions > .stp-button { flex: 1 1 135px; }
   .studio-panels .stp-row > .stp-caption { margin: 0 0 12px; }
-  .studio-panels .stp-log > li { grid-template-columns: 44px minmax(0,1fr) 7px; gap: 9px; }
+  .studio-panels .stp-log > li { grid-template-columns: 44px minmax(0,1fr); gap: 6px 9px; }
+  .studio-panels .stp-log-dot { grid-column: 2; justify-self: start; margin-top: 2px; }
   .studio-panels .stp-guide > li { grid-template-columns: 32px minmax(0,1fr); gap: 12px; }
   .studio-panels .stp-guide > li > span { font-size: 23px; }
 }
