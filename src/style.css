@@ -54,3 +54,14 @@
 .action-card.more-item>.more-badge{flex:0 0 auto;margin-left:auto;padding:4px 10px;border-radius:999px;background:#e4ead9;border:1px solid #c9d6be;color:var(--green);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 .action-card.more-item>.more-badge.is-alert{background:#f9e4d8;border-color:#e4b49c;color:#9d3c1c}
 @media(max-width:700px){.needs-live-list{grid-template-columns:1fr}}
+.fatigue-chip{margin-top:10px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:6px;background:#edf1e5;border:1px solid #d3dcc8;color:#355042;font-size:10px;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.fatigue-chip[hidden]{display:none!important}
+.fatigue-chip:hover{background:#e3ead9}
+.fatigue-chip-main{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.fatigue-chip-main strong{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#5b6e5c;font-weight:650}
+.fatigue-chip-main b{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:#274437}
+.fatigue-chip small{font-size:10px;color:#5a6e5c;font-weight:550;text-align:right;overflow-wrap:anywhere}
+.fatigue-chip.is-warning{background:#f8e6d8;border-color:#d89c78;color:#7e3e22}
+.fatigue-chip.is-warning:hover{background:#f4dbc7}
+.fatigue-chip.is-warning .fatigue-chip-main strong,.fatigue-chip.is-warning .fatigue-chip-main b,.fatigue-chip.is-warning small{color:#8a3d1e}
+.fatigue-chip.is-warning small{font-weight:650}
