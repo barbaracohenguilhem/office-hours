@@ -12,7 +12,7 @@ const zOf = (row:number) => (row-3.5)*CELL;
 const clamp = (n:number,min:number,max:number) => Math.max(min,Math.min(max,n));
 const hash = (s:string) => [...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
 type Cell = {col:number;row:number};
-type WorkerVisual = {root:THREE.Group; body:THREE.Group; head:THREE.Group; leftArm:THREE.Group;rightArm:THREE.Group;leftLeg:THREE.Group;rightLeg:THREE.Group;cup:THREE.Group;book:THREE.Group;phone:THREE.Group;portfolio:THREE.Group;working:boolean;holding:boolean;shadow:THREE.Mesh; data:StudioWorker; path:THREE.Vector3[]; destination:string; activity:string; wait:number; sitting:boolean; targetYaw:number;arrivalYaw:number;session:StudioSession|null; story:StudioStoryView|null; storyArrivalBy:number; sessionArrivalBy:number; sessionRouteSpeed:number; phase:number;};
+type WorkerVisual = {root:THREE.Group; body:THREE.Group; head:THREE.Group; leftArm:THREE.Group;rightArm:THREE.Group;leftLeg:THREE.Group;rightLeg:THREE.Group;cup:THREE.Group;book:THREE.Group;phone:THREE.Group;portfolio:THREE.Group;working:boolean;holding:boolean;shadow:THREE.Mesh; data:StudioWorker; path:THREE.Vector3[]; destination:string; activity:string; wait:number; sitting:boolean; targetYaw:number;arrivalYaw:number;session:StudioSession|null; story:StudioStoryView|null; storyArrivalBy:number; sessionArrivalBy:number; sessionRouteSpeed:number; phase:number; seed:number; routineBucket:number;};
 type FurnitureVisual = {root:THREE.Group; screens:THREE.Mesh[]; leaves:THREE.Group[]; data:StudioFurniture};
 export interface StudioPick {col:number;row:number;furnitureId?:string;workerId?:string;}
 export interface StudioWorkerLabel {id:string;x:number;y:number;activity:string;progress:number;}
@@ -40,6 +40,22 @@ export class StudioScene {
   private world = new THREE.Group();
   private canopy = new THREE.Group();
   private furniture = new Map<string,FurnitureVisual>();
+  private furnitureById = new Map<string,StudioFurniture>();
+  private furnitureByKind = new Map<StudioFurnitureKind,StudioFurniture>();
+  private screenFurniture:FurnitureVisual[] = [];
+  private leafFurniture:FurnitureVisual[] = [];
+  private plantCount = 0;
+  private averageMorale = 60;
+  private liveProjectsById = new Map<string,StudioProject>();
+  private liveProjectSignature = '';
+  private activeSessionByWorker = new Map<string,StudioSession>();
+  private storyByWorker = new Map<string,StudioStoryView>();
+  private workingDeskIds = new Set<string>();
+  private routingDirty = true;
+  private lastMomentCount = 0;
+  private lastMomentId = '';
+  private nextStoryEventAt = Infinity;
+  private lastSessionKey = '';
   private workers = new Map<string,WorkerVisual>();
   private floorTiles:THREE.Mesh[] = [];
   private construction = new THREE.Group();
@@ -570,15 +586,70 @@ export class StudioScene {
     return views;
   }
   private storyForWorker(workerId:string):StudioStoryView|null {
-    if(this.focusedStory?.workerIds.includes(workerId))return this.focusedStory;
-    return this.activeStories().find(view=>view.workerIds.includes(workerId))??null;
+    return this.storyByWorker.get(workerId)??null;
+  }
+  private rebuildStoryLookup(activeViews:StudioStoryView[]=this.activeStories()) {
+    this.storyByWorker.clear();
+    for(const view of activeViews)for(const workerId of view.workerIds)if(!this.storyByWorker.has(workerId))this.storyByWorker.set(workerId,view);
+    if(this.focusedStory)for(const workerId of this.focusedStory.workerIds)this.storyByWorker.set(workerId,this.focusedStory);
+    const state=this.snapshot?.state,stories=state?.stories,moments=stories?.moments??[];
+    this.lastMomentCount=moments.length;
+    this.lastMomentId=moments[0]?.id??'';
+    let nextAt=Infinity;
+    const now=state?(state.day-1)*480+state.minute:0;
+    for(const m of moments){
+      if(m.starts>now&&m.starts<nextAt)nextAt=m.starts;
+      if(m.ends>now&&m.ends<nextAt)nextAt=m.ends;
+    }
+    if(stories?.arcs){
+      for(const a of stories.arcs){
+        if(a.status==='waiting'&&a.step===1&&a.nextAt>now&&a.nextAt<nextAt)nextAt=a.nextAt;
+      }
+    }
+    this.nextStoryEventAt=nextAt;
+  }
+  private computeLiveProjectSignature():string {
+    let sig='';
+    for(const p of this.liveProjectsById.values()){
+      const stage=p.production?.stages.find(st=>st.status==='working'||st.status==='approval');
+      sig+=`${p.id}:${p.status}:${p.production?.change?.status??''}:${stage?.id??''}:${stage?.status??''}|`;
+    }
+    return sig;
+  }
+  private rebuildActiveSessions():boolean {
+    const state=this.snapshot?.state,sessions=state?.life?.sessions;
+    if(!state||!sessions?.length){
+      const changed=this.activeSessionByWorker.size>0||this.lastSessionKey!=='';
+      if(changed){this.activeSessionByWorker.clear();this.lastSessionKey='';}
+      return changed;
+    }
+    const now=(state.day-1)*480+state.minute;
+    let key='';
+    for(const s of sessions)if(s.starts<=now&&s.ends>now)key+=`${s.id}|`;
+    if(key===this.lastSessionKey)return false;
+    this.lastSessionKey=key;
+    this.activeSessionByWorker.clear();
+    for(const s of sessions)if(s.starts<=now&&s.ends>now)for(const id of s.workerIds)if(!this.activeSessionByWorker.has(id))this.activeSessionByWorker.set(id,s);
+    return true;
+  }
+  private rebuildWorkingDesks() {
+    this.workingDeskIds.clear();
+    const state=this.snapshot?.state;if(!state)return;
+    for(const worker of state.workers){
+      if(!worker.deskId||worker.onBreak||!worker.projectId)continue;
+      if(this.activeSessionByWorker.has(worker.id)||this.storyByWorker.has(worker.id))continue;
+      const project=this.liveProjectsById.get(worker.projectId);
+      if(project&&this.workAvailable(project))this.workingDeskIds.add(worker.deskId);
+    }
   }
   private syncStories() {
     const state=this.snapshot?.state;if(!state)return;
     this.storyViews=getStudioStoryViews(state);
     for(const key of this.storyStages.keys())if(!this.storyViews.some(view=>view.id===key)&&this.focusedStory?.id!==key)this.storyStages.delete(key);
     if(this.focusedStory){const fresh=this.storyViews.find(view=>view.id===this.focusedStory!.id);if(fresh)this.focusedStory=fresh;}
-    const active=this.focusedStory??this.activeStories().find(view=>view.visitor)??null;
+    const activeViews=this.activeStories();
+    this.rebuildStoryLookup(activeViews);
+    const active=this.focusedStory??activeViews.find(view=>view.visitor)??null;
     const key=active?.visitor?`${active.id}:${active.visitor.name}:${active.visitor.color}`:'';
     if(key!==this.visitorKey) {
       if(this.visitor)this.world.remove(this.visitor.root);this.visitor=null;this.visitorKey=key;
@@ -645,6 +716,10 @@ export class StudioScene {
       for(const actor of this.workers.values())if(actor.story){actor.story=null;actor.destination='';actor.path=[];}
     }
     this.syncStories();
+    this.rebuildActiveSessions();
+    this.rebuildWorkingDesks();
+    if(!view){for(const actor of this.workers.values())this.routeWorker(actor);this.routingDirty=false;}
+    else this.routingDirty=true;
     if(view&&this.visitor){const point=this.visitor.path.at(-1);if(point)this.visitor.root.position.copy(point);this.visitor.path=[];this.visitor.root.rotation.y=this.visitor.arrivalYaw;}
     if(this.reducedMotion&&this.cameraTarget){this.focus.copy(this.cameraTarget.focus);this.angle=this.cameraTarget.angle;this.elevation=this.cameraTarget.elevation;this.cameraZoom=this.cameraTarget.zoom;this.storyFraming=view?1:0;this.updateCamera();}
   }
@@ -802,16 +877,28 @@ export class StudioScene {
       this.updateCamera();
     }
     let layoutChanged=false;
-    for(const [id,visual] of this.furniture)if(!snapshot.state.furniture.some(f=>f.id===id)){this.disposeOwnedGeometry(visual.root);this.world.remove(visual.root);this.furniture.delete(id);layoutChanged=true;}
+    this.furnitureById.clear();this.furnitureByKind.clear();this.screenFurniture.length=0;this.leafFurniture.length=0;this.plantCount=0;
+    const furnitureIds=new Set<string>();
+    for(const item of snapshot.state.furniture){
+      furnitureIds.add(item.id);this.furnitureById.set(item.id,item);
+      if(!this.furnitureByKind.has(item.kind))this.furnitureByKind.set(item.kind,item);
+      if(item.kind==='plant')this.plantCount++;
+    }
+    for(const [id,visual] of this.furniture)if(!furnitureIds.has(id)){this.disposeOwnedGeometry(visual.root);this.world.remove(visual.root);this.furniture.delete(id);layoutChanged=true;}
     for(const item of snapshot.state.furniture) {
       let visual=this.furniture.get(item.id);
       if(!visual){visual=this.model(item.kind);this.furniture.set(item.id,visual);this.world.add(visual.root);layoutChanged=true;}
       if(visual.data.col!==item.col||visual.data.row!==item.row||visual.data.rotation!==item.rotation)layoutChanged=true;
       this.positionFurniture(visual,item);
+      if(visual.screens.length)this.screenFurniture.push(visual);
+      if(visual.leaves.length)this.leafFurniture.push(visual);
     }
     this.blocked.clear();
     for(const item of snapshot.state.furniture){const [bw,bh]=SIZES[item.kind],w=item.rotation?bh:bw,h=item.rotation?bw:bh;for(let r=item.row;r<item.row+h;r++)for(let c=item.col;c<item.col+w;c++)this.blocked.add(`${c},${r}`);}
-    for(const [id,actor]of this.workers)if(!snapshot.state.workers.some(w=>w.id===id)){this.world.remove(actor.root);this.workers.delete(id);}
+    const workerIds=new Set<string>();let moraleSum=0;
+    for(const data of snapshot.state.workers){workerIds.add(data.id);moraleSum+=data.morale;}
+    this.averageMorale=snapshot.state.workers.length?moraleSum/snapshot.state.workers.length:60;
+    for(const [id,actor]of this.workers)if(!workerIds.has(id)){this.world.remove(actor.root);this.workers.delete(id);}
     for(const data of snapshot.state.workers) {
       let actor=this.workers.get(data.id);
       if(!actor) {
@@ -821,8 +908,16 @@ export class StudioScene {
       actor.data=data;
       if(layoutChanged){actor.destination='';actor.path=[];actor.wait=0;}
     }
+    this.liveProjectsById.clear();
+    for(const p of snapshot.state.projects)if(p.status==='active'||p.status==='review')this.liveProjectsById.set(p.id,p);
+    this.liveProjectSignature=this.computeLiveProjectSignature();
     if(layoutChanged){this.sessionSlots.clear();this.storyStages.clear();}
-    this.syncStories();this.updateAtmosphere(this.time);
+    this.syncStories();
+    this.rebuildActiveSessions();
+    this.rebuildWorkingDesks();
+    for(const actor of this.workers.values())this.routeWorker(actor);
+    this.routingDirty=false;
+    this.updateAtmosphere(this.time);
     this.updateSelection();
   }
   private makeWorker(data:StudioWorker):WorkerVisual {
@@ -848,7 +943,7 @@ export class StudioScene {
     for(let i=0;i<3;i++)this.box(portfolio,.07,.008,.06+i*.05,-.1+i*.1,.049,.065-i*.025,['#739f99','#d8cc8e','#a9ba74'][i]);
     portfolio.visible=false;
     const shadow=this.cylinder(root,.31,.014,0,.025,0,'#a68c65');shadow.scale.z=.26;
-    return {root,body,head,leftArm,rightArm,leftLeg,rightLeg,cup,book,phone,portfolio,working:false,holding:false,shadow,data,path:[],destination:'',activity:'Arriving',wait:0,sitting:false,targetYaw:0,arrivalYaw:0,session:null,story:null,storyArrivalBy:0,sessionArrivalBy:0,sessionRouteSpeed:1,phase:(seed%100)/13};
+    return {root,body,head,leftArm,rightArm,leftLeg,rightLeg,cup,book,phone,portfolio,working:false,holding:false,shadow,data,path:[],destination:'',activity:'Arriving',wait:0,sitting:false,targetYaw:0,arrivalYaw:0,session:null,story:null,storyArrivalBy:0,sessionArrivalBy:0,sessionRouteSpeed:1,phase:(seed%100)/13,seed,routineBucket:-1};
   }
   private free(cell:Cell) {return !!this.snapshot&&cell.col>=0&&cell.row>=0&&cell.col<this.snapshot.cols&&cell.row<this.snapshot.rows&&!this.blocked.has(`${cell.col},${cell.row}`);}
   private nearestFree(cell:Cell) {
@@ -895,9 +990,7 @@ export class StudioScene {
     return {cell,point,face,sit:canSit};
   }
   private activeSession(workerId:string):StudioSession|null {
-    const state=this.snapshot?.state;if(!state)return null;
-    const now=(state.day-1)*480+state.minute;
-    return state.life?.sessions.find(session=>session.workerIds.includes(workerId)&&session.starts<=now&&session.ends>now)??null;
+    return this.activeSessionByWorker.get(workerId)??null;
   }
   private mediationSlots(session:StudioSession,item:StudioFurniture):Cell[] {
     const cached=this.sessionSlots.get(session.id);if(cached)return cached;
@@ -941,40 +1034,41 @@ export class StudioScene {
   }
   private routeWorker(actor:WorkerVisual,simulationSpeed=1) {
     if(!this.snapshot)return;
-    const story=this.storyForWorker(actor.data.id);if(story&&this.routeStory(actor,story))return;actor.story=null;
-    const state=this.snapshot.state,data=actor.data,seed=hash(data.id);
+    const state=this.snapshot.state,data=actor.data,seed=actor.seed;
     const routine=Math.floor((state.minute+seed%31)/27)%5;
+    actor.routineBucket=routine;
+    const story=this.storyForWorker(data.id);if(story&&this.routeStory(actor,story))return;actor.story=null;
     let activity='Thinking',target:StudioFurniture|undefined,atBoard=false;
-    const project=state.projects.find(p=>p.id===data.projectId&&(p.status==='active'||p.status==='review'));
+    const project=data.projectId?this.liveProjectsById.get(data.projectId):undefined;
     const stage=project?.production?.stages.find(stage=>stage.status==='working'||stage.status==='approval');
     const session=this.activeSession(data.id),restoreSession=!!session&&actor.activity==='Arriving';actor.session=session;actor.working=false;actor.holding=false;
-    if(session?.kind==='training') {target=state.furniture.find(f=>f.id===data.deskId);activity=`Practicing ${session.skill??'skills'}`;}
-    else if(session?.kind==='mediation') {target=state.furniture.find(f=>f.kind==='meeting');activity='Team conversation';}
+    if(session?.kind==='training') {target=data.deskId?this.furnitureById.get(data.deskId):undefined;activity=`Practicing ${session.skill??'skills'}`;}
+    else if(session?.kind==='mediation') {target=this.furnitureByKind.get('meeting');activity='Team conversation';}
     else if(session?.kind==='project-review') {
-      target=state.furniture.find(f=>f.kind==='meeting');atBoard=!target;
-      const reviewing=state.projects.find(project=>project.id===session.projectId)?.production?.stages.find(stage=>stage.id===session.stageId);
+      target=this.furnitureByKind.get('meeting');atBoard=!target;
+      const reviewing=(session.projectId?this.liveProjectsById.get(session.projectId)??state.projects.find(project=>project.id===session.projectId):undefined)?.production?.stages.find(stage=>stage.id===session.stageId);
       activity=`Reviewing ${reviewing?.title.toLowerCase()??'commission'}`;actor.holding=true;
     }
-    else if(session?.kind==='client-care') {target=state.furniture.find(f=>f.kind==='coffee')??state.furniture.find(f=>f.kind==='lounge');activity=`Calling ${session.client??'a client'}`;}
-    else if(data.onBreak) {target=state.furniture.find(f=>f.kind==='lounge')??state.furniture.find(f=>f.kind==='coffee');activity='Taking a break';}
+    else if(session?.kind==='client-care') {target=this.furnitureByKind.get('coffee')??this.furnitureByKind.get('lounge');activity=`Calling ${session.client??'a client'}`;}
+    else if(data.onBreak) {target=this.furnitureByKind.get('lounge')??this.furnitureByKind.get('coffee');activity='Taking a break';}
     else if(project&&!this.workAvailable(project)) {
       atBoard=true;actor.holding=true;
       activity=project.production?.change?.status==='pending'?'Waiting for scope decision':stage?.status==='approval'?`${stage.title} ready for review`:'Ready to deliver';
     }
     else if(project&&data.deskId) {
-      target=state.furniture.find(f=>f.id===data.deskId);actor.working=true;
+      target=this.furnitureById.get(data.deskId);actor.working=true;
       activity=stage?`${stage.skill[0].toUpperCase()+stage.skill.slice(1)} · ${stage.title}`:'Working';
     }
-    else if(routine===0){target=state.furniture.find(f=>f.kind==='coffee');activity='Coffee break';}
-    else if(routine===1){target=state.furniture.find(f=>f.kind==='meeting');activity='Sketching ideas';}
-    else {target=state.furniture.find(f=>f.id===data.deskId)??state.furniture.find(f=>f.kind==='lounge');activity='Planning';}
+    else if(routine===0){target=this.furnitureByKind.get('coffee');activity='Coffee break';}
+    else if(routine===1){target=this.furnitureByKind.get('meeting');activity='Sketching ideas';}
+    else {target=(data.deskId?this.furnitureById.get(data.deskId):undefined)??this.furnitureByKind.get('lounge');activity='Planning';}
     const destination=`${target?.id??(atBoard?'production-board':'idle')}:${session?.id??activity}`;
     if(actor.destination===destination)return;
     let start=this.cellAt(actor.root.position);
     const exit:THREE.Vector3[]=[];
     if(!this.free(start)) {
       // A worker seated inside their own desk footprint first retraces to its open front aisle.
-      const previous=state.furniture.find(f=>f.id===actor.destination.split(':')[0]);
+      const previous=this.furnitureById.get(actor.destination.split(':')[0]);
       const access=previous?this.furnitureAccess(previous,this.nearestFree(start)):null;
       const free=access?.cell??this.nearestFree(start);
       exit.push(new THREE.Vector3(xOf(free.col),.055,zOf(free.row)));start=free;
@@ -1016,10 +1110,30 @@ export class StudioScene {
       this.storyFraming+=((this.focusedStory?1:0)-this.storyFraming)*amount;this.updateCamera();
       if(!this.focusedStory&&this.focus.distanceTo(target.focus)<.003&&Math.abs(this.cameraZoom-target.zoom)<.003&&this.storyFraming<.003){this.cameraTarget=null;this.storyFraming=0;this.updateCamera();}
     }
-    const actors=[...this.workers.values()];if(this.visitor)actors.push(this.visitor);
-    for(const actor of actors) {
+    const state=this.snapshot?.state;
+    let dynamicChanged=this.routingDirty;
+    if(state){
+      const now=(state.day-1)*480+state.minute;
+      const moments=state.stories?.moments;
+      const momentCount=moments?.length??0;
+      const momentId=moments?.[0]?.id??'';
+      if(momentCount!==this.lastMomentCount||momentId!==this.lastMomentId||now>=this.nextStoryEventAt){
+        this.syncStories();dynamicChanged=true;
+      }
+      if(this.rebuildActiveSessions())dynamicChanged=true;
+      if(this.liveProjectsById.size){
+        const projSig=this.computeLiveProjectSignature();
+        if(projSig!==this.liveProjectSignature){this.liveProjectSignature=projSig;dynamicChanged=true;}
+      }
+      if(dynamicChanged){this.rebuildWorkingDesks();this.routingDirty=false;}
+    }
+    const animateActor=(actor:WorkerVisual)=>{
       actor.wait-=dt;
-      if(actor===this.visitor&&actor.story)this.routeStory(actor,actor.story,actor.story.workerIds.length);else this.routeWorker(actor,simulationSpeed);
+      if(actor===this.visitor){if(dynamicChanged&&actor.story)this.routeStory(actor,actor.story,actor.story.workerIds.length);}
+      else if(state){
+        const routine=Math.floor((state.minute+actor.seed%31)/27)%5;
+        if(dynamicChanged||routine!==actor.routineBucket)this.routeWorker(actor,simulationSpeed);
+      }
       const walking=actor.path.length>0;
       if(walking) {
         let step=(actor.data.onBreak?.92:1.16)*dt;
@@ -1061,18 +1175,20 @@ export class StudioScene {
       actor.rightArm.rotation.x=calling?-2.55:training?-1.2:conversation?-.45+Math.sin(time*2.1+actor.phase+2)*.25:work?-1.35+Math.sin(time*12+actor.phase+1)*.07:walking?Math.sin(phase)*.42:actor.activity.includes('Coffee')?-1.0+Math.sin(time*1.7)*.2:0;
       actor.head.rotation.y=walking||this.reducedMotion?0:Math.sin(time*.7+actor.phase)*.1;actor.head.rotation.x=training?.14:conversation&&!this.reducedMotion?Math.sin(time*2+actor.phase)*.035:0;
       actor.book.visible=training;actor.portfolio.visible=actor.holding;actor.phone.visible=calling;actor.cup.visible=!walking&&actor.activity.includes('Coffee');
-    }
-    const plants=this.snapshot?.state.furniture.filter(f=>f.kind==='plant').length??0;
-    const morale=(this.snapshot?.state.workers.reduce((sum,w)=>sum+w.morale,0)??60)/(this.snapshot?.state.workers.length||1);
-    for(const visual of this.furniture.values()) {
-      const working=this.snapshot?.state.workers.some(worker=>{
-        const project=this.snapshot?.state.projects.find(project=>project.id===worker.projectId);
-        return worker.deskId===visual.data.id&&!worker.onBreak&&!this.activeSession(worker.id)&&!this.storyForWorker(worker.id)&&!!project&&this.workAvailable(project);
-      });
+    };
+    for(const actor of this.workers.values())animateActor(actor);
+    if(this.visitor)animateActor(this.visitor);
+    const deskActiveColor=this.atmosphere.period==='evening'?'#edcf9d':'#a0d4c5';
+    for(const visual of this.screenFurniture) {
+      const isServer=visual.data.kind==='server';
+      const working=!isServer&&this.workingDeskIds.has(visual.data.id);
       for(let i=0;i<visual.screens.length;i++){
-        const screen=visual.screens[i];screen.material=this.material(visual.data.kind==='server'?(this.reducedMotion||Math.sin(time*3+i*2)>.25?'#c9ed8b':'#729996'):working?(this.atmosphere.period==='evening'?'#edcf9d':'#a0d4c5'):'#688e92',true);
+        const screen=visual.screens[i];screen.material=this.material(isServer?(this.reducedMotion||Math.sin(time*3+i*2)>.25?'#c9ed8b':'#729996'):working?deskActiveColor:'#688e92',true);
       }
-      for(let i=0;i<visual.leaves.length;i++)visual.leaves[i].rotation.z=(this.reducedMotion?0:Math.sin(time*1.1+i)*.038)-(morale<30?.21:0)+(plants>3?.04:0);
+    }
+    const leafBase=-(this.averageMorale<30?.21:0)+(this.plantCount>3?.04:0);
+    for(const visual of this.leafFurniture) {
+      for(let i=0;i<visual.leaves.length;i++)visual.leaves[i].rotation.z=(this.reducedMotion?0:Math.sin(time*1.1+i)*.038)+leafBase;
     }
     if(this.selection.visible)this.selection.position.y=.05+(this.reducedMotion?0:Math.sin(time*3)*.015);
   }
@@ -1105,7 +1221,7 @@ export class StudioScene {
   getWorkers():StudioWorkerLabel[] {
     return [...this.workers.values()].map(actor=>{
       const p=this.projectWorld(actor.root.position.x,actor.root.position.y+1.8,actor.root.position.z);
-      const project=this.snapshot?.state.projects.find(p=>p.id===actor.data.projectId);
+      const project=actor.data.projectId?this.liveProjectsById.get(actor.data.projectId)??this.snapshot?.state.projects.find(p=>p.id===actor.data.projectId):undefined;
       const session=actor.session,now=this.snapshot?((this.snapshot.state.day-1)*480+this.snapshot.state.minute):0;
       const stage=project?.production?.stages.find(stage=>stage.status==='working'||stage.status==='approval');
       const progress=session?clamp((now-session.starts)/Math.max(1,session.ends-session.starts),0,1):stage?clamp(stage.workDone/Math.max(1,stage.workTotal),0,1):project?clamp(project.workDone/Math.max(1,project.workTotal),0,1):0;
@@ -1167,6 +1283,6 @@ export class StudioScene {
     for(const g of [this.boxGeo,this.cylinderGeo,this.sphereGeo,this.coneGeo])geometries.add(g);
     for(const mat of this.materials.values())materials.add(mat);materials.add(this.ghostMaterial);
     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.renderer.dispose();
-    this.furniture.clear();this.workers.clear();this.scene.clear();
+    this.furniture.clear();this.furnitureById.clear();this.furnitureByKind.clear();this.screenFurniture.length=0;this.leafFurniture.length=0;this.liveProjectsById.clear();this.activeSessionByWorker.clear();this.storyByWorker.clear();this.workingDeskIds.clear();this.workers.clear();this.scene.clear();
   }
 }
